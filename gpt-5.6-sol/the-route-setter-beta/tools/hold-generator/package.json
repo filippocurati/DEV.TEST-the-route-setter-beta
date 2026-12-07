@@ -1,0 +1,22 @@
+{
+  "name": "hold-generator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Genera modelli GLB di prese/volumi da spec JSON parametriche, li verifica e ne produce l'anteprima.",
+  "bin": {
+    "hold-generator": "./src/cli.js"
+  },
+  "scripts": {
+    "generate": "node src/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@kninnug/constrainautor": "4.0.0",
+    "delaunator": "5.0.1",
+    "playwright-core": "1.44.0",
+    "three": "0.161.0"
+  }
+}
