@@ -325,19 +325,9 @@ public static class PanelEstimator
         var measuredAspect = longUnits / shortUnits;
         var declaredAspect = declaredLongMm / declaredShortMm;
         var warnings = new List<string>();
-        if (Math.Abs(measuredAspect / declaredAspect - 1) > parameters.AspectTolerance)
+        if (AspectWarning(longUnits, shortUnits, declaredLongMm, declaredShortMm, mmPerUnit, alternativeMmPerUnit, useShort, null, parameters.AspectTolerance) is { } aspectWarning)
         {
-            warnings.Add(string.Format(
-                CultureInfo.InvariantCulture,
-                "La proporzione misurata del pannello ({0:0.000}:1) differisce di oltre il {1:0}% da quella dichiarata ({2:0.000}:1). " +
-                "Con la scala calcolata dal lato {3}, il lato {4} risulterebbe {5:0.0} mm invece di {6:0.0} mm. " +
-                "{7}",
-                measuredAspect, parameters.AspectTolerance * 100, declaredAspect,
-                useShort ? "corto" : "lungo",
-                useShort ? "lungo" : "corto",
-                useShort ? longUnits * mmPerUnit : shortUnits * mmPerUnit,
-                useShort ? declaredLongMm : declaredShortMm,
-                DescribeAlternative(useShort, mmPerUnit, alternativeMmPerUnit)));
+            warnings.Add(aspectWarning);
         }
 
         if (!reader.HasVertexColor)
@@ -391,6 +381,46 @@ public static class PanelEstimator
         };
         progress.Report("pannello", 1.0, "Pannello stimato");
         return new PanelEstimate { Frame = frame, Document = document, VerticesInsideEstimate = inside * step };
+    }
+
+    /// <summary>Inizio del testo dell'avviso sulla proporzione, per riconoscerlo tra gli avvisi.</summary>
+    public const string AspectWarningPrefix = "La proporzione misurata del pannello";
+
+    /// <summary>
+    /// Avviso sulla proporzione (§6.3), oppure <c>null</c> se la proporzione misurata è entro la tolleranza.
+    /// </summary>
+    /// <param name="longUnits">Lato lungo misurato, unità del file.</param>
+    /// <param name="shortUnits">Lato corto misurato, unità del file.</param>
+    /// <param name="declaredLongMm">Lato lungo dichiarato.</param>
+    /// <param name="declaredShortMm">Lato corto dichiarato.</param>
+    /// <param name="mmPerUnit">Scala usata.</param>
+    /// <param name="alternativeMmPerUnit">Scala alternativa.</param>
+    /// <param name="usedShort">Vero se la scala usata viene dal lato corto.</param>
+    /// <param name="scaleDescription">Origine della scala, se non è un lato dichiarato (ad esempio la misura dell'utente).</param>
+    /// <param name="tolerance">Tolleranza relativa.</param>
+    public static string? AspectWarning(
+        double longUnits, double shortUnits, double declaredLongMm, double declaredShortMm,
+        double mmPerUnit, double alternativeMmPerUnit, bool usedShort, string? scaleDescription, double tolerance = 0.03)
+    {
+        var measuredAspect = longUnits / shortUnits;
+        var declaredAspect = declaredLongMm / declaredShortMm;
+        if (Math.Abs(measuredAspect / declaredAspect - 1) <= tolerance)
+        {
+            return null;
+        }
+
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            AspectWarningPrefix + " ({0:0.000}:1) differisce di oltre il {1:0}% da quella dichiarata ({2:0.000}:1). " +
+            "Con la scala calcolata {3}, il lato lungo risulterebbe {4:0.0} mm (dichiarato {5:0.0}) e il lato corto risulterebbe {6:0.0} mm (dichiarato {7:0.0}). " +
+            "{8}",
+            measuredAspect, tolerance * 100, declaredAspect,
+            scaleDescription ?? (usedShort ? "dal lato corto" : "dal lato lungo"),
+            longUnits * mmPerUnit, declaredLongMm, shortUnits * mmPerUnit, declaredShortMm,
+            scaleDescription is null
+                ? DescribeAlternative(usedShort, mmPerUnit, alternativeMmPerUnit)
+                : string.Format(CultureInfo.InvariantCulture, "Dal lato {0} dichiarato la scala sarebbe {1:0.####} mm per unità ({2:+0.0;-0.0;0.0}%).",
+                    usedShort ? "corto" : "lungo", alternativeMmPerUnit, (alternativeMmPerUnit / mmPerUnit - 1) * 100));
     }
 
     /// <summary>

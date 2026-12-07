@@ -26,7 +26,25 @@ public static class PngWriter
             throw new ArgumentException("Dimensioni dell'immagine non coerenti con i dati.");
         }
 
-        using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+        // File temporaneo e sostituzione: chi sta leggendo l'immagine precedente (l'API) non blocca la scrittura.
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
+            {
+                Encode(file, width, height, rgb);
+            }
+
+            SafeFile.Replace(temporary, path);
+        }
+        finally
+        {
+            SafeFile.TryDelete(temporary);
+        }
+    }
+
+    private static void Encode(Stream file, int width, int height, ReadOnlySpan<byte> rgb)
+    {
         file.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
 
         Span<byte> header = stackalloc byte[13];

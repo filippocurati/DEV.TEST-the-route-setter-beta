@@ -6,7 +6,7 @@ goup-models/
 *.png
 
 # Dati di lavoro delle sessioni.
-sessions/
+/sessions/
 
 # Ambiente virtuale Python e cache.
 .venv/

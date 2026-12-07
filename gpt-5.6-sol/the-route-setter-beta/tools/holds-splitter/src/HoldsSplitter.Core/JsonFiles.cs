@@ -34,14 +34,11 @@ public static class JsonFiles
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporary, path, overwrite: true);
+            SafeFile.Replace(temporary, path);
         }
         finally
         {
-            if (File.Exists(temporary))
-            {
-                File.Delete(temporary);
-            }
+            SafeFile.TryDelete(temporary);
         }
     }
 

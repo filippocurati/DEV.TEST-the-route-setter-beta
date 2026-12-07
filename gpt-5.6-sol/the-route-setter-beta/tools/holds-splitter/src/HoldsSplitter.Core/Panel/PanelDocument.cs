@@ -88,6 +88,9 @@ public sealed class PanelDocument
     /// <summary>Rotazione del rettangolo nel piano rispetto alla base di partenza, in gradi.</summary>
     public double RotationDeg { get; set; }
 
+    /// <summary>Origine del rettangolo: <c>automatico</c> oppure <c>angoliUtente</c> (correzione dei quattro angoli, §6.2).</summary>
+    public string RectangleSource { get; set; } = "automatico";
+
     /// <summary>Lato della cella richiesto, in mm.</summary>
     public double CellMmRequested { get; set; }
 
@@ -139,7 +142,7 @@ public sealed class PanelDocument
         /// <summary>Lato corto dichiarato diviso lato corto misurato.</summary>
         public const string ShortSide = "latoCortoDichiarato";
 
-        /// <summary>Distanza indicata dall'utente tra due punti (fasi successive).</summary>
+        /// <summary>Distanza indicata dall'utente tra due punti (§6.3).</summary>
         public const string UserMeasure = "misuraUtente";
     }
 }

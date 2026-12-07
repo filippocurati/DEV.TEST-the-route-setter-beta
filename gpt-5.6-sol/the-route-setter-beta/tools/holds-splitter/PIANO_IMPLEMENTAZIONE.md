@@ -743,4 +743,36 @@ Nuove istruzioni dell'utente, recepite nel piano:
 
 Prossimo passo: su comando dell'utente, commit delle fasi 0 e 1, poi fase 2. All'inizio della fase 2 va accertato il test instabile `HistoryKeepsTenVersions`.
 
-Nota precedente, superata: attendere l'esito del checkpoint 1. Se segnala problemi di qualità, correggerli prima di avviare la fase 2.
+Nota precedente, superata: attendere l'esito del checkpoint 1.
+
+### 2026-12-07 — Commit delle fasi 0 e 1
+
+Commit `a691dd3` sul branch `holds-splittere-generator`, confermato dall'utente come branch giusto. Difetto scoperto in fase 2: la regola `sessions/` del `.gitignore`, non ancorata, escludeva anche `src/HoldsSplitter.Core/Sessions/` (su Windows i nomi non distinguono le maiuscole), quindi quel commit non contiene tre file del nucleo e non compila da un checkout pulito. Regola corretta in `/sessions/`; i file entrano nel commit della fase 2.
+
+### 2026-12-07 — Fase 2: completata
+
+Esito verificato dal coordinatore: `dotnet build` senza avvisi; `dotnet test` 104 superati (87 Core, 17 Api) in tre esecuzioni consecutive, circa 20 s l'una; `pytest` 20 superati; in `web/` build riuscita e 32 test vitest superati. Lette le conversioni di coordinate (`web/src/identify/coords.ts`, conformi al §5.2) e la risoluzione degli identificativi di sessione (`SessionService`). Viste le schermate della prova nel browser fatta dall'agente con Playwright su un modello sintetico: creazione, analisi, correzione degli angoli, misura di scala, dividi, unisci, elimina, aggiungi, annulla, riavvio del server con stato identico.
+
+Test instabile della fase 1: causa accertata, un altro processo di Windows teneva aperto per un istante un file appena scritto e la sostituzione di `labels.bin` falliva, lasciando la storia a metà. Corretto nel prodotto: `SafeFile.Replace` con brevi ripetizioni, storia delle etichette con indice e nomi mai riusati, operazioni sulle regioni transazionali.
+
+Come è stata implementata (da tenere presente nelle fasi successive):
+
+- `Api/Jobs/JobManager` gestisce il lavoro unico (`TryStart`, 409 se occupato, avanzamento, annullamento): la fase 3 lo riusa per estrazione, ricostruzione ed export;
+- le modifiche alle regioni sono sincrone e fuori dal gestore dei lavori; rispondono 409 se un lavoro sta elaborando la sessione;
+- le correzioni del pannello (quattro angoli, misura tra due punti) sono salvate in `session.json` in coordinate del file e riapplicate a ogni analisi; `panel.json` ha `rectangleSource`;
+- ogni nuova analisi, anche per una correzione del pannello o della scala, sostituisce le modifiche manuali alle regioni e svuota la storia: l'interfaccia chiede conferma;
+- la misura tra due punti ha la precedenza sulla scelta del lato; scegliere un lato la rimuove;
+- il server accetta solo gli host `127.0.0.1` e `localhost`;
+- il pulsante "Conferma e dividi" esiste ma è disattivato: lo attiva la fase 3;
+- avvio per l'utente: `npm install` e `npm run build` in `web/`, poi `dotnet run --project src\HoldsSplitter.Api` e pagina http://127.0.0.1:5090.
+
+Decisioni del coordinatore: accettati gli scostamenti elencati nel README ("Scostamenti dal piano – Fase 2"); accettato che la rianalisi sostituisca le modifiche manuali, coerente con "Ricalcola" del §6.6.
+
+Limiti noti, da riferire all'utente al checkpoint 2:
+
+- gli angoli del pannello si possono indicare solo dentro il raster, quindi la correzione manuale può restringere il rettangolo ma non allargarlo;
+- la fluidità della vista dall'alto e il costo della riscrittura di `labels-preview.png` a ogni modifica non sono misurati sui raster reali da 2400×1150 celle: da osservare nella prova leggera della fase 3;
+- "Ricalcola" e l'annullamento di un lavoro sono provati solo nei test dell'API, non dal browser;
+- gli avvisi nati in fase 1 usano il punto decimale, i testi nuovi la virgola.
+
+Prossimo passo: commit della fase 2, poi fase 3. Se segnala problemi di qualità, correggerli prima di avviare la fase 2.

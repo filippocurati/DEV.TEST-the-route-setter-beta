@@ -113,6 +113,21 @@ public sealed class RegionEditTests(AnalyzedSyntheticFixture fixture) : IClassFi
     }
 
     [Fact]
+    public void UndoDescribesTheUndoneOperation()
+    {
+        var workspace = CopyWorkspace();
+        var ids = workspace.Document.Regions.Select(region => region.Id).ToArray();
+        workspace.Delete(ids[0]);
+        var deleteOperation = workspace.Document.LastOperation;
+        workspace.Delete(ids[1]);
+        var secondOperation = workspace.Document.LastOperation;
+        Assert.True(workspace.Undo());
+        Assert.Equal($"annullamento di: {secondOperation}", workspace.Document.LastOperation);
+        Assert.True(workspace.Undo());
+        Assert.Equal($"annullamento di: {deleteOperation}", workspace.Document.LastOperation);
+    }
+
+    [Fact]
     public void HistoryKeepsTenVersions()
     {
         var workspace = CopyWorkspace();
@@ -121,6 +136,8 @@ public sealed class RegionEditTests(AnalyzedSyntheticFixture fixture) : IClassFi
             workspace.Add([new PointMm(10 + k * 12, 10), new PointMm(18 + k * 12, 10), new PointMm(18 + k * 12, 18), new PointMm(10 + k * 12, 18)]);
         }
 
+        Assert.Equal(RegionWorkspace.HistoryLength, workspace.UndoDepth);
+        Assert.Equal(RegionWorkspace.HistoryLength, RegionWorkspace.Load(workspace.AnalysisDirectory).UndoDepth);
         var history = Directory.GetFiles(Path.Combine(workspace.AnalysisDirectory, RegionWorkspace.HistoryDirectory), "*.bin");
         Assert.Equal(RegionWorkspace.HistoryLength, history.Length);
         var undone = 0;
@@ -130,6 +147,81 @@ public sealed class RegionEditTests(AnalyzedSyntheticFixture fixture) : IClassFi
         }
 
         Assert.Equal(RegionWorkspace.HistoryLength, undone);
+        Assert.Equal(0, workspace.UndoDepth);
+    }
+
+    /// <summary>
+    /// Causa del test instabile della fase 1: un file appena scritto tenuto aperto da un altro processo
+    /// (antivirus, indicizzazione, l'API che lo serve) non deve far fallire le operazioni né alterare la storia.
+    /// </summary>
+    [Fact]
+    public async Task LockedFilesDoNotBreakOperationsOrHistory()
+    {
+        var workspace = CopyWorkspace();
+        PointMm[] Square(int k) => [new(10 + k * 12, 10), new(18 + k * 12, 10), new(18 + k * 12, 18), new(10 + k * 12, 18)];
+        workspace.Add(Square(0));
+        var historyDirectory = Path.Combine(workspace.AnalysisDirectory, RegionWorkspace.HistoryDirectory);
+        var oldest = Directory.GetFiles(historyDirectory, "*.bin").Single();
+
+        // Versione più vecchia bloccata senza condivisione dell'eliminazione: quando esce dalla storia non si può cancellare.
+        using (new FileStream(oldest, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            for (var k = 1; k < 12; k++)
+            {
+                workspace.Add(Square(k));
+            }
+
+            Assert.True(File.Exists(oldest), "il file bloccato resta su disco");
+            Assert.Equal(RegionWorkspace.HistoryLength, workspace.UndoDepth);
+        }
+
+        // labels.bin bloccato per un attimo durante il salvataggio: la sostituzione viene ripetuta.
+        var labelsPath = Path.Combine(workspace.AnalysisDirectory, RegionWorkspace.LabelsFile);
+        var reader = new FileStream(labelsPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var release = Task.Delay(150).ContinueWith(_ => reader.Dispose());
+        workspace.Add(Square(12));
+        await release;
+        Assert.Equal(workspace.Labels.Labels, RegionWorkspace.Load(workspace.AnalysisDirectory).Labels.Labels);
+
+        var undone = 0;
+        while (workspace.Undo())
+        {
+            undone++;
+        }
+
+        Assert.Equal(RegionWorkspace.HistoryLength, undone);
+        workspace.Delete(workspace.Document.Regions[0].Id);
+        Assert.False(File.Exists(oldest), "il file rimasto orfano viene eliminato alla prima occasione");
+    }
+
+    [Fact]
+    public void FailedOperationLeavesStateAndHistoryUnchanged()
+    {
+        var workspace = CopyWorkspace();
+        var before = (ushort[])workspace.Labels.Labels.Clone();
+        var region = Largest(workspace);
+        var inside = new[]
+        {
+            new PointMm(region.BoundsMm[0] + 1, region.BoundsMm[1] + 1), new PointMm(region.BoundsMm[0] + 2, region.BoundsMm[1] + 1),
+            new PointMm(region.BoundsMm[0] + 2, region.BoundsMm[1] + 1.5),
+        };
+        var nextId = workspace.Document.NextId;
+        Assert.ThrowsAny<Exception>(() => workspace.Add(inside));
+        Assert.Equal(before, workspace.Labels.Labels);
+        Assert.Equal(nextId, workspace.Document.NextId);
+        Assert.Equal(0, workspace.UndoDepth);
+    }
+
+    [Fact]
+    public void NewDetectionClearsHistory()
+    {
+        var workspace = CopyWorkspace();
+        workspace.Delete(workspace.Document.Regions[0].Id);
+        Assert.Equal(1, workspace.UndoDepth);
+        var detected = RegionWorkspace.Detect(workspace.AnalysisDirectory, workspace.Raster, new RegionParameters(), 5);
+        Assert.Equal(0, detected.UndoDepth);
+        Assert.False(detected.Undo());
+        Assert.True(detected.Document.Regions.Min(region => region.Id) >= workspace.Document.NextId, "gli identificativi proseguono");
     }
 
     [Fact]

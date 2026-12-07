@@ -2,7 +2,7 @@
 
 Strumento locale che divide un modello GLB di fotogrammetria, con molte prese montate su un pannello, in modelli GLB di singole prese per TheRouteSetter. Il piano di sviluppo è in [`PIANO_IMPLEMENTAZIONE.md`](PIANO_IMPLEMENTAZIONE.md).
 
-Stato: **fase 1 (nucleo senza interfaccia)**. Sono implementati, nel nucleo C# e nel worker Python, tutti gli stadi della pipeline per prese a finitura unica: lettura a flusso del GLB, stima del pannello e della scala, raster e superficie, regioni e loro modifiche (come libreria), estrazione, ricostruzione, export, sessioni su disco e riga di comando. Non ci sono ancora API (oltre a `/api/health`), interfaccia e zone lucide (fase 4).
+Stato: **fase 2 (API, sessioni e identificazione nel browser)**. Il nucleo C# e il worker Python della fase 1 implementano tutti gli stadi della pipeline per prese a finitura unica (lettura a flusso del GLB, pannello e scala, raster, regioni, estrazione, ricostruzione, export, sessioni, riga di comando). In fase 2 si aggiungono l'API delle sessioni, dell'analisi e delle regioni con un lavoro lungo alla volta, e le schermate Sessioni, Nuova sessione e Identificazione. Mancano ancora le schermate Prese ed Esporta con le relative API (fase 3) e le zone lucide (fase 4).
 
 ## Struttura
 
@@ -18,7 +18,10 @@ src/HoldsSplitter.Core/        libreria del nucleo (nessuna dipendenza da ASP.NE
   Sessions/                    sessioni su disco e pipeline
   Ply/ Geometry/ Synthetic/    PLY, geometria, generatore del modello sintetico
 src/HoldsSplitter.Cli/         riga di comando (eseguibile holds-splitter)
-src/HoldsSplitter.Api/         ASP.NET Core, porta 5090; serve anche web/dist
+src/HoldsSplitter.Api/         ASP.NET Core, 127.0.0.1:5090; serve anche web/dist
+  Endpoints/                   file system, sessioni, analisi e regioni, lavoro corrente
+  Jobs/JobManager.cs           un solo lavoro lungo alla volta, avanzamento e annullamento (riusabile in fase 3)
+  Sessions/SessionService.cs   risoluzione sicura delle sessioni, controllo "occupato", cache delle regioni
 tests/HoldsSplitter.Core.Tests/
 tests/HoldsSplitter.Api.Tests/
 tests/default.runsettings      esclude il test di collegamento; tests/link.runsettings lo esegue
@@ -26,6 +29,9 @@ worker/holds_worker/           pacchetto Python della ricostruzione (§6.8)
 worker/tests/                  test pytest del worker
 worker/requirements.txt        versioni Python fissate
 web/                           interfaccia: Vite, TypeScript, three.js, vitest; porta 5174
+  src/screens/                 Sessioni, Nuova sessione, Identificazione
+  src/identify/                conversioni schermo ↔ raster ↔ pannello, sovrapposizione, vista dall'alto, richieste
+  src/api/ src/jobBar.ts       client dell'API, barra del lavoro in corso
 ```
 
 ## Prerequisiti
@@ -90,6 +96,45 @@ Il worker scrive standard output e standard error sempre in UTF-8, indipendentem
 
 Il test di collegamento ha il tratto `Category=Collegamento`. L'esclusione predefinita viene da `tests/default.runsettings` (filtro `Category!=Collegamento`), collegato al progetto di test con `RunSettingsFilePath`; `tests/link.runsettings` contiene il filtro opposto e, passato con `--settings`, sostituisce quello predefinito.
 
+## Uso dell'interfaccia
+
+```powershell
+cd web
+npm install        # solo la prima volta
+npm run build
+cd ..
+dotnet run --project src\HoldsSplitter.Api
+```
+
+Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta solo gli host `127.0.0.1` e `localhost`.
+
+- **Sessioni**: elenco con stato degli stadi, apertura ed eliminazione (cancella solo la cartella della sessione, mai il GLB sorgente).
+- **Nuova sessione**: scelta del GLB sfogliando le cartelle del PC o incollando il percorso, riepilogo del file (vertici, triangoli, ingombro), lati del pannello, prese attese, prese lucide, scala dal lato lungo o corto e, nelle opzioni avanzate, il lato della cella. "Crea e analizza" avvia l'analisi come lavoro in corso.
+- **Identificazione**: vista dall'alto del pannello (foto, rilievo e regioni, con zoom con la rotella, spostamento trascinando e "Adatta"). Strumenti: seleziona (clic, Maiusc o Ctrl per più regioni), unisci, dividi con una spezzata, elimina, aggiungi con un poligono, ricalcola con nuovi parametri (con conferma), annulla (Ctrl+Z). Ogni modifica è salvata subito sul server. Correzioni del pannello: quattro angoli del rettangolo e misura di scala tra due punti; entrambe rieseguono l'analisi (con conferma, perché le modifiche manuali alle regioni vengono sostituite). Gli avvisi mostrano la scala usata e l'alternativa, i dati fuori dal rettangolo e il confronto con le prese attese. Le impostazioni della sessione (nome, prese lucide, prese attese, lato della scala) si modificano dal pannello laterale. "Conferma e dividi" è disattivato fino alla fase 3.
+- La barra in alto mostra il lavoro in corso con avanzamento e "Annulla lavoro", su ogni schermata.
+
+### API (§9.2)
+
+| Metodo e percorso | Uso |
+|---|---|
+| `GET /api/health` | stato e versione |
+| `GET /api/fs?path=` | unità e cartella home se `path` manca; altrimenti cartelle e file `.glb` |
+| `POST /api/inspect` | `{ path }` → riepilogo del GLB (400 non `.glb`, 404 assente, 422 non valido) |
+| `GET /api/sessions` | elenco delle sessioni |
+| `POST /api/sessions` | crea la sessione; con `analyze: true` avvia anche l'analisi (202) |
+| `GET /api/sessions/{id}` | sessione, stato degli stadi, avvisi della sorgente, profondità di "annulla" |
+| `PATCH /api/sessions/{id}` | chiavi `name`, `hasGlossyHolds`, `expectedHolds`, `panelLongMm`, `panelShortMm`, `scaleFrom`, `cellMm` |
+| `DELETE /api/sessions/{id}` | elimina la cartella della sessione (409 se ha un lavoro in corso) |
+| `POST /api/sessions/{id}/analyze` | avvia o riavvia l'analisi (202; 409 se c'è già un lavoro) |
+| `GET /api/sessions/{id}/analysis/{file}` | solo `panel.json`, `regions.json`, `orthophoto.png`, `hillshade.png`, `labels-preview.png`, `labels.bin` |
+| `POST /api/sessions/{id}/panel` | angoli del rettangolo, misura di scala, ripristini, lato della scala; poi rianalisi (202) |
+| `POST /api/sessions/{id}/regions/ops` | `merge`, `split`, `delete`, `add`, `recompute` |
+| `POST /api/sessions/{id}/regions/undo` | annulla l'ultima modifica (409 se non c'è nulla) |
+| `GET /api/jobs/current` | lavoro corrente o ultimo terminato |
+| `POST /api/jobs/current/cancel` | chiede l'annullamento (409 se nessun lavoro è in corso) |
+
+Gli errori sono JSON `{ "error": "…" }` in italiano. Un solo lavoro lungo alla volta: un secondo avvio risponde 409. Le modifiche alle regioni sono rapide e restano sincrone, ma sono rifiutate (409) mentre la stessa sessione ha un lavoro in corso. All'avvio del server le sessioni rimaste "in corso" vengono segnate "interrotte" e si possono rilanciare.
+
 ## Riga di comando
 
 ```powershell
@@ -129,7 +174,8 @@ Esempio completo su un modello sintetico:
 
 ```
 sessions/<aaaaMMgg-HHmmss>-<nome>/
-  session.json            stato: sorgente (percorso, dimensione, data), dati utente, parametri, stato degli stadi
+  session.json            stato: sorgente (percorso, dimensione, data), dati utente, parametri
+                          (anche le correzioni del pannello, in coordinate del file), stato degli stadi
   analysis/
     panel.json            riferimento del pannello, scala, superficie, raster, avvisi
     height.bin count.bin  raster float32 (quota in mm, NaN senza dati) e int32 (vertici per cella), indice j·W+i
@@ -137,7 +183,8 @@ sessions/<aaaaMMgg-HHmmss>-<nome>/
     orthophoto.png hillshade.png labels-preview.png
     labels.bin            etichette uint16 per cella; 0 = sfondo
     regions.json          regioni (id, impronta, ingombro, area, statistiche) e parametri
-    labels.history/       ultime 10 versioni per "annulla"
+    labels.history/       ultime 10 versioni per "annulla": index.json (ordine e operazioni) e
+                          coppie <nnnnnn>.bin/.json con nomi mai riutilizzati
   holds/<id>/
     hold.json             stato, contorni, origine nel pannello, impostazioni e ultima ricostruzione
     raw.ply               mesh estratta, mm, riferimento della presa
@@ -266,6 +313,34 @@ Osservazioni:
 L'API è sufficiente per l'export del §6.10: lo scrittore GLB scritto a mano non serve.
 
 ## Scostamenti dal piano
+
+### Fase 2
+
+Nucleo:
+
+- **Test instabile `HistoryKeepsTenVersions` (difetto del prodotto)**: su Windows un altro processo (antivirus, indicizzatore) può tenere aperto per un attimo un file appena scritto. `File.Move` su `labels.bin` falliva allora con `UnauthorizedAccessException`, e la storia veniva prima ruotata rinominando i file (anche questo fallibile) e lasciata a metà. Correzione: sostituzioni atomiche con brevi ripetizioni (`SafeFile.Replace`, usata da `JsonFiles.WriteAtomic`, `PngWriter`, `HoldExtractor` e dalle regioni); storia con un indice `labels.history/index.json` e file con nomi sempre nuovi, così nessun file viene rinominato o sovrascritto e le cancellazioni sono "al meglio" (i file orfani sono ripuliti dopo); ogni operazione sulle regioni lavora su copie e ripristina lo stato in caso di errore, e la storia registra solo le operazioni riuscite. Le cartelle di storia della fase 1 senza indice sono importate dai file esistenti.
+- Una nuova analisi svuota la storia di "annulla": il raster può avere dimensioni diverse e le versioni precedenti non sarebbero più valide. Rieseguire l'analisi (anche per correggere il pannello o la scala) sostituisce quindi le modifiche manuali alle regioni; l'interfaccia lo chiede prima.
+- `Recompute` è annullabile come le altre modifiche. "Aggiungi" con un poligono che non contiene celle di sfondo è rifiutato invece di registrare un'operazione vuota.
+- Correzioni del pannello (`Panel/PanelCorrection.cs`): gli angoli e i punti della misura di scala sono salvati in `session.json` in coordinate del file GLB, non del pannello, perché il riferimento del pannello cambia a ogni correzione. Il rettangolo dagli angoli è adattato ai quattro punti proiettati sul piano (lati opposti mediati), mantenendo l'orientamento automatico. La misura di scala ha precedenza sulla scelta del lato (`scaleSource` = `misuraUtente`). `panel.json` ha il campo in più `rectangleSource` (`automatico` o `angoliUtente`).
+- Un'analisi annullata dall'utente finisce nello stato `interrupted` (rilanciabile), come una interrotta dalla chiusura del server.
+- Il riepilogo dell'analisi e l'avviso della misura di scala usano la virgola decimale (`ItalianNumbers`: il progetto gira in globalizzazione invariante, quindi non si può usare la cultura `it-IT`). Gli avvisi della fase 1 restano con il punto decimale.
+
+API:
+
+- Il lato della cella è un parametro della sessione (`cellMm`, `null` = automatico) anche via API: serve ai test e alle prove con il modello sintetico (cella 1,2 mm).
+- `PATCH` accetta solo le chiavi elencate sopra; quelle che cambiano pannello o scala segnano l'analisi "da rieseguire" senza rilanciarla. `expectedHolds` aggiorna subito il confronto in `regions.json`.
+- `AllowedHosts` è limitato a `127.0.0.1;localhost` (difesa dal DNS rebinding: l'API legge e cancella file locali).
+- Le modifiche alle regioni non passano dal gestore dei lavori: durano frazioni di secondo sui raster di prova e sono sincrone, come prevede il "salvate subito" del §5.3.
+- Nessun worker Python finto nei test di questa fase: non c'è ancora un'API di ricostruzione. I test dell'API usano un modello sintetico in una cartella temporanea; i test di stato (`/api/health`) usano anch'essi una radice delle sessioni temporanea per non toccare `sessions/`.
+
+Interfaccia:
+
+- three.js resta tra le dipendenze ma non è usato in questa fase: la vista dall'alto è un canvas 2D con le immagini PNG del server e la sovrapposizione delle etichette calcolata da `labels.bin`.
+- "Conferma e dividi" è presente ma disattivato fino alla fase 3.
+
+Repository:
+
+- `.gitignore`: la regola `sessions/` era senza ancora e, con `core.ignorecase=true`, escludeva anche `src/HoldsSplitter.Core/Sessions/`. È diventata `/sessions/`.
 
 ### Fase 1
 

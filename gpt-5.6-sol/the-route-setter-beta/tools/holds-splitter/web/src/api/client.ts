@@ -1,0 +1,81 @@
+import type {
+  FileSystemListing,
+  GlbModelInfo,
+  JobInfo,
+  RegionOperationResponse,
+  SessionDetail,
+  SessionSummary,
+} from './types';
+import type { PanelCorrectionBody, RegionOperationBody } from '../identify/requests';
+
+/** Errore restituito dall'API, con il codice HTTP e il messaggio in italiano del server. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'Servizio non raggiungibile: avvia HoldsSplitter.Api sulla porta 5090.');
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  const text = await response.text();
+  let data: unknown = null;
+  try {
+    data = text.length > 0 ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const message = (data as { error?: string } | null)?.error ?? `Errore ${response.status}`;
+    throw new ApiError(response.status, message);
+  }
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+/** Chiamate all'API del server. */
+export const api = {
+  listFolder: (path: string | null) => request<FileSystemListing>('GET', path ? `/api/fs?path=${enc(path)}` : '/api/fs'),
+  inspect: (path: string) => request<{ info: GlbModelInfo }>('POST', '/api/inspect', { path }),
+  listSessions: () => request<SessionSummary[]>('GET', '/api/sessions'),
+  createSession: (body: unknown) =>
+    request<{ session: SessionDetail; job?: JobInfo | null; warning?: string | null }>('POST', '/api/sessions', body),
+  getSession: (id: string) => request<SessionDetail>('GET', `/api/sessions/${enc(id)}`),
+  patchSession: (id: string, body: Record<string, unknown>) => request<SessionDetail>('PATCH', `/api/sessions/${enc(id)}`, body),
+  deleteSession: (id: string) => request<void>('DELETE', `/api/sessions/${enc(id)}`),
+  analyze: (id: string) => request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/analyze`, {}),
+  correctPanel: (id: string, body: PanelCorrectionBody) => request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/panel`, body),
+  regionOperation: (id: string, body: RegionOperationBody) =>
+    request<RegionOperationResponse>('POST', `/api/sessions/${enc(id)}/regions/ops`, body),
+  undo: (id: string) => request<RegionOperationResponse>('POST', `/api/sessions/${enc(id)}/regions/undo`),
+  currentJob: () => request<{ job: JobInfo | null }>('GET', '/api/jobs/current'),
+  cancelJob: () => request<{ job: JobInfo | null }>('POST', '/api/jobs/current/cancel'),
+  /** Indirizzo di un file di analisi; <code>version</code> evita di riusare una copia vecchia nella cache del browser. */
+  analysisUrl: (id: string, file: string, version: number | string) => `/api/sessions/${enc(id)}/analysis/${file}?v=${enc(String(version))}`,
+  async analysisJson<T>(id: string, file: string, version: number | string): Promise<T> {
+    return request<T>('GET', this.analysisUrl(id, file, version));
+  },
+  async labels(id: string, version: number | string): Promise<Uint16Array> {
+    const response = await fetch(this.analysisUrl(id, 'labels.bin', version));
+    if (!response.ok) {
+      throw new ApiError(response.status, 'Impossibile leggere le etichette delle regioni.');
+    }
+    return new Uint16Array(await response.arrayBuffer());
+  },
+};

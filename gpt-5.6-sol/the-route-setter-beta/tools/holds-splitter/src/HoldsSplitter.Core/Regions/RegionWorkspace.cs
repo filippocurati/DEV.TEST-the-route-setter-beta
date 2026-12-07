@@ -54,7 +54,8 @@ public sealed class RegionWorkspace
 
     /// <summary>
     /// Esegue l'identificazione automatica e salva etichette, regioni e anteprima. Se esiste già un
-    /// <c>regions.json</c>, gli identificativi proseguono dal suo <c>nextId</c>.
+    /// <c>regions.json</c>, gli identificativi proseguono dal suo <c>nextId</c>. La storia per l'annullamento
+    /// viene svuotata: le versioni precedenti appartengono a un'analisi diversa, forse con un altro raster.
     /// </summary>
     public static RegionWorkspace Detect(string analysisDirectory, AnalysisRaster raster, RegionParameters parameters, int? expectedHolds)
     {
@@ -71,6 +72,7 @@ public sealed class RegionWorkspace
         };
         var workspace = new RegionWorkspace(analysisDirectory, raster, labels, document);
         workspace.Refresh();
+        workspace.ClearHistory();
         workspace.Save();
         return workspace;
     }
@@ -98,18 +100,19 @@ public sealed class RegionWorkspace
         }
 
         RequireExisting(set);
-        PushHistory();
-        var newId = AllocateId();
-        for (var cell = 0; cell < Labels.Labels.Length; cell++)
+        return Mutate(() =>
         {
-            if (set.Contains(Labels.Labels[cell]))
+            var newId = AllocateId();
+            for (var cell = 0; cell < Labels.Labels.Length; cell++)
             {
-                Labels.Labels[cell] = (ushort)newId;
+                if (set.Contains(Labels.Labels[cell]))
+                {
+                    Labels.Labels[cell] = (ushort)newId;
+                }
             }
-        }
 
-        Commit($"unione di {string.Join(", ", set.Order())} in {newId}");
-        return newId;
+            return (newId, $"unione di {string.Join(", ", set.Order())} in {newId}");
+        });
     }
 
     /// <summary>
@@ -125,64 +128,67 @@ public sealed class RegionWorkspace
         }
 
         RequireExisting([id]);
-        PushHistory();
-        var w = Labels.Width;
-        var h = Labels.Height;
-        var cellMm = Labels.CellMm;
-        var mask = new bool[w * h];
-        for (var cell = 0; cell < mask.Length; cell++)
+        return Mutate<IReadOnlyList<int>>(() =>
         {
-            if (Labels.Labels[cell] != id)
+            var w = Labels.Width;
+            var h = Labels.Height;
+            var cellMm = Labels.CellMm;
+            var mask = new bool[w * h];
+            for (var cell = 0; cell < mask.Length; cell++)
             {
-                continue;
+                if (Labels.Labels[cell] != id)
+                {
+                    continue;
+                }
+
+                var x = (cell % w + 0.5) * cellMm;
+                var y = (cell / w + 0.5) * cellMm;
+                if (DistanceToPolyline(x, y, polyline) <= widthMm)
+                {
+                    Labels.Labels[cell] = 0;
+                }
+                else
+                {
+                    mask[cell] = true;
+                }
             }
 
-            var x = (cell % w + 0.5) * cellMm;
-            var y = (cell / w + 0.5) * cellMm;
-            if (DistanceToPolyline(x, y, polyline) <= widthMm)
+            var components = RegionDetector.ConnectedComponents(mask, w, h, out var count);
+            var newIds = new int[count + 1];
+            for (var component = 1; component <= count; component++)
             {
-                Labels.Labels[cell] = 0;
+                newIds[component] = AllocateId();
             }
-            else
+
+            for (var cell = 0; cell < components.Length; cell++)
             {
-                mask[cell] = true;
+                if (components[cell] != 0)
+                {
+                    Labels.Labels[cell] = (ushort)newIds[components[cell]];
+                }
             }
-        }
 
-        var components = RegionDetector.ConnectedComponents(mask, w, h, out var count);
-        var newIds = new int[count + 1];
-        for (var component = 1; component <= count; component++)
-        {
-            newIds[component] = AllocateId();
-        }
-
-        for (var cell = 0; cell < components.Length; cell++)
-        {
-            if (components[cell] != 0)
-            {
-                Labels.Labels[cell] = (ushort)newIds[components[cell]];
-            }
-        }
-
-        var result = newIds.Skip(1).ToArray();
-        Commit($"divisione di {id} in {string.Join(", ", result)}");
-        return result;
+            var result = newIds.Skip(1).ToArray();
+            return (result, $"divisione di {id} in {string.Join(", ", result)}");
+        });
     }
 
     /// <summary>Elimina una regione: le sue celle tornano sfondo.</summary>
     public void Delete(int id)
     {
         RequireExisting([id]);
-        PushHistory();
-        for (var cell = 0; cell < Labels.Labels.Length; cell++)
+        Mutate(() =>
         {
-            if (Labels.Labels[cell] == id)
+            for (var cell = 0; cell < Labels.Labels.Length; cell++)
             {
-                Labels.Labels[cell] = 0;
+                if (Labels.Labels[cell] == id)
+                {
+                    Labels.Labels[cell] = 0;
+                }
             }
-        }
 
-        Commit($"eliminazione di {id}");
+            return (0, $"eliminazione di {id}");
+        });
     }
 
     /// <summary>
@@ -202,76 +208,120 @@ public sealed class RegionWorkspace
             RequireExisting([targetId.Value]);
         }
 
-        PushHistory();
-        var newId = AllocateId();
-        var w = Labels.Width;
-        var cellMm = Labels.CellMm;
-        var added = 0;
-        for (var cell = 0; cell < Labels.Labels.Length; cell++)
+        return Mutate(() =>
         {
-            var label = Labels.Labels[cell];
-            if (targetId is not null && label == targetId)
+            var newId = AllocateId();
+            var w = Labels.Width;
+            var cellMm = Labels.CellMm;
+            var added = 0;
+            for (var cell = 0; cell < Labels.Labels.Length; cell++)
             {
-                Labels.Labels[cell] = (ushort)newId;
-                continue;
+                var label = Labels.Labels[cell];
+                if (targetId is not null && label == targetId)
+                {
+                    Labels.Labels[cell] = (ushort)newId;
+                    continue;
+                }
+
+                if (label != 0)
+                {
+                    continue;
+                }
+
+                var x = (cell % w + 0.5) * cellMm;
+                var y = (cell / w + 0.5) * cellMm;
+                if (PointInPolygon(x, y, polygon))
+                {
+                    Labels.Labels[cell] = (ushort)newId;
+                    added++;
+                }
             }
 
-            if (label != 0)
+            if (added == 0)
             {
-                continue;
+                throw new InvalidOperationException("Il poligono non contiene celle di sfondo.");
             }
 
-            var x = (cell % w + 0.5) * cellMm;
-            var y = (cell / w + 0.5) * cellMm;
-            if (PointInPolygon(x, y, polygon))
-            {
-                Labels.Labels[cell] = (ushort)newId;
-                added++;
-            }
-        }
-
-        if (added == 0 && targetId is null)
-        {
-            throw new InvalidOperationException("Il poligono non contiene celle di sfondo.");
-        }
-
-        Commit(targetId is null ? $"aggiunta della regione {newId}" : $"estensione di {targetId} in {newId}");
-        return newId;
+            return (newId, targetId is null ? $"aggiunta della regione {newId}" : $"estensione di {targetId} in {newId}");
+        });
     }
 
     /// <summary>
-    /// Riesegue l'identificazione automatica con nuovi parametri. Annulla le modifiche manuali.
+    /// Riesegue l'identificazione automatica con nuovi parametri. Annulla le modifiche manuali (che restano annullabili).
     /// </summary>
     public void Recompute(RegionParameters parameters)
     {
-        PushHistory();
-        var nextId = Document.NextId;
-        Labels = RegionDetector.Detect(Raster, parameters, ref nextId);
-        Document.NextId = nextId;
-        Document.Parameters = parameters;
-        Commit("nuova identificazione automatica");
+        Mutate(() =>
+        {
+            var nextId = Document.NextId;
+            Labels = RegionDetector.Detect(Raster, parameters, ref nextId);
+            Document.NextId = nextId;
+            Document.Parameters = parameters;
+            return (0, "nuova identificazione automatica");
+        });
+    }
+
+    /// <summary>Numero di operazioni che si possono annullare (al più <see cref="HistoryLength"/>).</summary>
+    public int UndoDepth => ReadUndoInfo(AnalysisDirectory).Depth;
+
+    /// <summary>
+    /// Numero di operazioni annullabili e descrizione dell'ultima, letti dall'indice della storia senza caricare il raster.
+    /// </summary>
+    public static (int Depth, string? Operation) ReadUndoInfo(string analysisDirectory)
+    {
+        var index = HistoryIndex.Load(Path.Combine(analysisDirectory, HistoryDirectory));
+        var last = index.Entries.LastOrDefault();
+        return (index.Entries.Count, last is null || last.Operation.Length == 0 ? null : last.Operation);
+    }
+
+    /// <summary>
+    /// Aggiorna in <c>regions.json</c> il numero di prese atteso e il confronto con le regioni trovate, senza caricare
+    /// il raster e senza creare una versione nella storia. Non fa nulla se l'analisi non c'è ancora.
+    /// </summary>
+    public static void UpdateExpectedHolds(string analysisDirectory, int? expectedHolds)
+    {
+        var path = Path.Combine(analysisDirectory, RegionsFile);
+        var document = JsonFiles.ReadIfExists<RegionsDocument>(path);
+        if (document is null)
+        {
+            return;
+        }
+
+        document.ExpectedHolds = expectedHolds;
+        document.ExpectedComparison = RegionDetector.CompareExpected(document.Regions.Count, expectedHolds);
+        JsonFiles.WriteAtomic(path, document);
     }
 
     /// <summary>Annulla l'ultima operazione. Restituisce falso se non c'è nulla da annullare.</summary>
     public bool Undo()
     {
-        var history = Path.Combine(AnalysisDirectory, HistoryDirectory);
-        var latest = ListHistory(history).LastOrDefault();
+        var index = HistoryIndex.Load(HistoryPath);
+        var latest = index.Entries.LastOrDefault();
         if (latest is null)
         {
             return false;
         }
 
-        var labels = LabelMap.Load(latest + ".bin", Labels.Width, Labels.Height, Labels.CellMm);
-        var document = JsonFiles.Read<RegionsDocument>(latest + ".json");
+        var stem = Path.Combine(HistoryPath, latest.Stem);
+        var labels = LabelMap.Load(stem + ".bin", Labels.Width, Labels.Height, Labels.CellMm);
+        var document = JsonFiles.Read<RegionsDocument>(stem + ".json");
         document.NextId = Math.Max(document.NextId, Document.NextId); // gli identificativi non vengono mai riutilizzati
         document.Revision = Document.Revision + 1;
-        document.LastOperation = $"annullamento di: {Document.LastOperation}";
+        // L'operazione disfatta è quella registrata nella voce (non l'ultima etichetta, che dopo un annullamento si anniderebbe).
+        var undone = string.IsNullOrEmpty(latest.Operation) ? Document.LastOperation : latest.Operation;
+        document.LastOperation = $"annullamento di: {undone}";
+        document.ExpectedHolds = Document.ExpectedHolds;
         Labels = labels;
         Document = document;
-        File.Delete(latest + ".bin");
-        File.Delete(latest + ".json");
+        Refresh();
         Save();
+
+        // L'indice è la fonte di verità della storia: i file vengono rimossi solo dopo averlo aggiornato,
+        // e un file che non si riesce a eliminare subito non altera il numero di versioni.
+        index.Entries.RemoveAt(index.Entries.Count - 1);
+        index.Save(HistoryPath);
+        SafeFile.TryDelete(stem + ".bin");
+        SafeFile.TryDelete(stem + ".json");
         return true;
     }
 
@@ -280,20 +330,70 @@ public sealed class RegionWorkspace
     {
         Directory.CreateDirectory(AnalysisDirectory);
         var labelsPath = Path.Combine(AnalysisDirectory, LabelsFile);
-        var temporary = labelsPath + ".tmp";
-        Labels.Save(temporary);
-        File.Move(temporary, labelsPath, overwrite: true);
+        var temporary = $"{labelsPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            Labels.Save(temporary);
+            SafeFile.Replace(temporary, labelsPath);
+        }
+        finally
+        {
+            SafeFile.TryDelete(temporary);
+        }
+
         JsonFiles.WriteAtomic(Path.Combine(AnalysisDirectory, RegionsFile), Document);
         RasterImages.WriteLabelsPreview(Path.Combine(AnalysisDirectory, PreviewFile), Raster, Labels, Document.Regions);
     }
 
-    private void Commit(string operation)
+    private string HistoryPath => Path.Combine(AnalysisDirectory, HistoryDirectory);
+
+    /// <summary>
+    /// Svuota la storia: dopo una nuova analisi le versioni precedenti si riferiscono a un altro raster.
+    /// </summary>
+    private void ClearHistory()
     {
-        Document.Revision++;
-        Document.LastOperation = operation;
-        Refresh();
-        Save();
+        var index = HistoryIndex.Load(HistoryPath);
+        var stale = index.Entries.Select(entry => entry.Stem).ToList();
+        index.Entries.Clear();
+        index.Save(HistoryPath);
+        foreach (var stem in stale)
+        {
+            SafeFile.TryDelete(Path.Combine(HistoryPath, stem + ".bin"));
+            SafeFile.TryDelete(Path.Combine(HistoryPath, stem + ".json"));
+        }
+
+        index.DeleteOrphans(HistoryPath);
     }
+
+    /// <summary>
+    /// Applica un'operazione: se riesce, la versione precedente entra nella storia e il nuovo stato viene salvato;
+    /// se fallisce, etichette e documento tornano come prima e la storia non cambia.
+    /// </summary>
+    private T Mutate<T>(Func<(T Result, string Operation)> operation)
+    {
+        var labelsBefore = Labels.Clone();
+        var documentBefore = CloneDocument(Document);
+        try
+        {
+            var (result, description) = operation();
+            Document.Revision++;
+            Document.LastOperation = description;
+            Refresh();
+            PushHistory(labelsBefore, documentBefore, description);
+            Save();
+            return result;
+        }
+        catch
+        {
+            Labels = labelsBefore;
+            Document = documentBefore;
+            throw;
+        }
+    }
+
+    private static RegionsDocument CloneDocument(RegionsDocument document) =>
+        System.Text.Json.JsonSerializer.Deserialize<RegionsDocument>(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, JsonFiles.Options), JsonFiles.Options)!;
 
     private void Refresh()
     {
@@ -321,29 +421,108 @@ public sealed class RegionWorkspace
         }
     }
 
-    private void PushHistory()
+    private void PushHistory(LabelMap labels, RegionsDocument document, string operation)
     {
-        var history = Path.Combine(AnalysisDirectory, HistoryDirectory);
+        var history = HistoryPath;
         Directory.CreateDirectory(history);
-        var stem = Path.Combine(history, Document.Revision.ToString("D6", System.Globalization.CultureInfo.InvariantCulture));
-        Labels.Save(stem + ".bin");
-        JsonFiles.WriteAtomic(stem + ".json", Document);
-        var entries = ListHistory(history);
-        foreach (var old in entries.Take(Math.Max(0, entries.Count - HistoryLength)))
+        var index = HistoryIndex.Load(history);
+
+        // Nome sempre nuovo (contatore dell'indice), mai riutilizzato: un file rimasto bloccato non viene sovrascritto.
+        var stem = index.NextSequence.ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+        index.NextSequence++;
+        var path = Path.Combine(history, stem);
+        labels.Save(path + ".bin");
+        JsonFiles.WriteAtomic(path + ".json", document);
+        index.Entries.Add(new HistoryEntry { Stem = stem, Operation = operation });
+        var removed = index.Entries.Take(Math.Max(0, index.Entries.Count - HistoryLength)).ToList();
+        index.Entries.RemoveRange(0, removed.Count);
+        index.Save(history);
+        foreach (var old in removed)
         {
-            File.Delete(old + ".bin");
-            File.Delete(old + ".json");
+            SafeFile.TryDelete(Path.Combine(history, old.Stem + ".bin"));
+            SafeFile.TryDelete(Path.Combine(history, old.Stem + ".json"));
         }
+
+        index.DeleteOrphans(history);
     }
 
-    private static List<string> ListHistory(string history) =>
-        Directory.Exists(history)
-            ? Directory.GetFiles(history, "*.bin")
-                .Select(path => Path.Combine(history, Path.GetFileNameWithoutExtension(path)))
-                .Where(stem => File.Exists(stem + ".json"))
-                .Order(StringComparer.Ordinal)
-                .ToList()
-            : [];
+    /// <summary>Voce della storia delle etichette.</summary>
+    private sealed class HistoryEntry
+    {
+        /// <summary>Nome dei file della versione, senza estensione.</summary>
+        public string Stem { get; set; } = string.Empty;
+
+        /// <summary>Operazione che ha prodotto la versione successiva (quella che l'annullamento disfa).</summary>
+        public string Operation { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Indice della storia (<c>labels.history/index.json</c>): elenca in ordine le versioni conservate.
+    /// È la fonte di verità per l'annullamento, indipendente dall'elenco dei file nella cartella.
+    /// </summary>
+    private sealed class HistoryIndex
+    {
+        private const string FileName = "index.json";
+
+        /// <summary>Contatore per i nomi dei file.</summary>
+        public int NextSequence { get; set; } = 1;
+
+        /// <summary>Versioni conservate, dalla più vecchia.</summary>
+        public List<HistoryEntry> Entries { get; set; } = [];
+
+        public static HistoryIndex Load(string history)
+        {
+            var path = Path.Combine(history, FileName);
+            if (File.Exists(path))
+            {
+                return JsonFiles.Read<HistoryIndex>(path);
+            }
+
+            // Sessioni della fase 1, senza indice: le versioni sono i file presenti, in ordine di nome.
+            var index = new HistoryIndex();
+            if (Directory.Exists(history))
+            {
+                var stems = Directory.GetFiles(history, "*.bin")
+                    .Where(file => Path.GetExtension(file) == ".bin")
+                    .Select(Path.GetFileNameWithoutExtension)
+                    .Where(stem => File.Exists(Path.Combine(history, stem + ".json")))
+                    .Order(StringComparer.Ordinal)
+                    .ToList();
+                index.Entries = stems.TakeLast(HistoryLength).Select(stem => new HistoryEntry { Stem = stem! }).ToList();
+                index.NextSequence = stems
+                    .Select(stem => int.TryParse(stem, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0)
+                    .DefaultIfEmpty(0).Max() + 1;
+            }
+
+            return index;
+        }
+
+        public void Save(string history)
+        {
+            Directory.CreateDirectory(history);
+            JsonFiles.WriteAtomic(Path.Combine(history, FileName), this);
+        }
+
+        /// <summary>Elimina, se possibile, i file di versioni non più presenti nell'indice (rimasti bloccati in passato).</summary>
+        public void DeleteOrphans(string history)
+        {
+            if (!Directory.Exists(history))
+            {
+                return;
+            }
+
+            var kept = Entries.Select(entry => entry.Stem).ToHashSet(StringComparer.Ordinal);
+            foreach (var file in Directory.GetFiles(history))
+            {
+                var extension = Path.GetExtension(file);
+                if ((extension == ".bin" || extension == ".json") && Path.GetFileName(file) != FileName &&
+                    !kept.Contains(Path.GetFileNameWithoutExtension(file)))
+                {
+                    SafeFile.TryDelete(file);
+                }
+            }
+        }
+    }
 
     /// <summary>Distanza di un punto da una spezzata, in mm.</summary>
     public static double DistanceToPolyline(double x, double y, IReadOnlyList<PointMm> polyline)

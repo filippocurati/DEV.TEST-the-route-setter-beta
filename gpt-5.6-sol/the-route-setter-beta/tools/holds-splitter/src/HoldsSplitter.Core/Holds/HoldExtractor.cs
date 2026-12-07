@@ -489,7 +489,7 @@ public static class HoldExtractor
             }
         }
 
-        File.Move(temporary, path, overwrite: true);
+        SafeFile.Replace(temporary, path);
         return (used, triangleCount);
     }
 }
