@@ -1,0 +1,312 @@
+# Holds Splitter
+
+Strumento locale che divide un modello GLB di fotogrammetria, con molte prese montate su un pannello, in modelli GLB di singole prese per TheRouteSetter. Il piano di sviluppo è in [`PIANO_IMPLEMENTAZIONE.md`](PIANO_IMPLEMENTAZIONE.md).
+
+Stato: **fase 1 (nucleo senza interfaccia)**. Sono implementati, nel nucleo C# e nel worker Python, tutti gli stadi della pipeline per prese a finitura unica: lettura a flusso del GLB, stima del pannello e della scala, raster e superficie, regioni e loro modifiche (come libreria), estrazione, ricostruzione, export, sessioni su disco e riga di comando. Non ci sono ancora API (oltre a `/api/health`), interfaccia e zone lucide (fase 4).
+
+## Struttura
+
+```
+HoldsSplitter.sln, global.json, Directory.Build.props
+src/HoldsSplitter.Core/        libreria del nucleo (nessuna dipendenza da ASP.NET)
+  Glb/                         lettura a flusso del GLB (offset a 64 bit, blocchi), scrittore GLB minimo
+  Panel/ Raster/ Imaging/      stima del pannello, raster e superficie, PNG
+  Regions/                     regioni, modifiche (unisci, dividi, elimina, aggiungi, annulla), contorni
+  Holds/                       estrazione delle prese (raw.ply)
+  Reconstruction/              lanciatore del worker Python e stato automatico
+  Export/                      scrittura e verifica dei GLB Hold<n>
+  Sessions/                    sessioni su disco e pipeline
+  Ply/ Geometry/ Synthetic/    PLY, geometria, generatore del modello sintetico
+src/HoldsSplitter.Cli/         riga di comando (eseguibile holds-splitter)
+src/HoldsSplitter.Api/         ASP.NET Core, porta 5090; serve anche web/dist
+tests/HoldsSplitter.Core.Tests/
+tests/HoldsSplitter.Api.Tests/
+tests/default.runsettings      esclude il test di collegamento; tests/link.runsettings lo esegue
+worker/holds_worker/           pacchetto Python della ricostruzione (§6.8)
+worker/tests/                  test pytest del worker
+worker/requirements.txt        versioni Python fissate
+web/                           interfaccia: Vite, TypeScript, three.js, vitest; porta 5174
+```
+
+## Prerequisiti
+
+- Windows 11
+- .NET SDK 8.0.424 (fissato in `global.json`, `rollForward: latestPatch`)
+- Node.js 22.18.0 e npm 10.9.3
+- Python 3.11.9, tramite il launcher `py -3.11` (il comando `python` non serve nel PATH)
+
+## Installazione
+
+Tutti i comandi partono dalla cartella dello strumento (`gpt-5.6-sol/the-route-setter-beta/tools/holds-splitter`).
+
+```powershell
+# .NET
+dotnet restore
+
+# Python: ambiente virtuale locale, mai il Python di sistema
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r worker\requirements.txt
+
+# Interfaccia
+cd web
+npm install
+cd ..
+```
+
+## Avvio e verifiche
+
+```powershell
+# Build e test .NET (il test di collegamento con Python è escluso, vedi sotto)
+dotnet build
+dotnet test
+
+# Test di collegamento (§10.5): lancia il vero worker Python su una presa sintetica.
+# Richiede la .venv installata. Da eseguire a mano alla fine delle fasi 1 e 3.
+dotnet test --settings tests\link.runsettings
+
+# Worker Python: la cartella di lavoro deve essere worker\ (il pacchetto non è installato nella .venv)
+cd worker
+..\.venv\Scripts\python.exe -m holds_worker --help
+..\.venv\Scripts\python.exe -m holds_worker reconstruct --help
+..\.venv\Scripts\python.exe -m pytest
+cd ..
+
+# Interfaccia
+cd web
+npm run build      # compila in web\dist, servita dall'API
+npm test           # vitest
+cd ..
+
+# API (http://127.0.0.1:5090, controllo di stato su /api/health)
+dotnet run --project src\HoldsSplitter.Api
+
+# Riga di comando
+dotnet run --project src\HoldsSplitter.Cli -- --help
+```
+
+In sviluppo dell'interfaccia: con l'API avviata, `npm run dev` in `web\` apre Vite su http://localhost:5174 e inoltra `/api` alla porta 5090. In uso normale basta l'API, che serve i file compilati di `web\dist` (percorso configurabile con `HoldsSplitter:WebDistPath`).
+
+Il worker scrive standard output e standard error sempre in UTF-8, indipendentemente dalla code page della console; il lanciatore C# li legge come UTF-8.
+
+Il test di collegamento ha il tratto `Category=Collegamento`. L'esclusione predefinita viene da `tests/default.runsettings` (filtro `Category!=Collegamento`), collegato al progetto di test con `RunSettingsFilePath`; `tests/link.runsettings` contiene il filtro opposto e, passato con `--settings`, sostituisce quello predefinito.
+
+## Riga di comando
+
+```powershell
+dotnet build
+$cli = ".\src\HoldsSplitter.Cli\bin\Debug\net8.0\holds-splitter.exe"   # oppure: dotnet run --project src\HoldsSplitter.Cli --
+
+& $cli inspect <file.glb>
+& $cli analyze <file.glb> --name <nome> --panel-long <mm> --panel-short <mm> [--expected-holds <n>] [--session <cartella>]
+          [--min-height <mm>] [--min-area <mm2>] [--opening <mm>] [--cell <mm>] [--no-auto-cell] [--margin <mm>] [--glossy]
+          [--scale-from long|short]
+& $cli extract <sessione> [--only <id,id,...>] [--force]
+& $cli reconstruct <sessione> [--only <id,id,...>] [--parallel <n>] [--timeout-min <minuti>]
+& $cli export <sessione> --target <cartella holds> [--include-review]
+& $cli synthetic <file.glb>        # modello sintetico di prova (§10.1)
+```
+
+- `analyze` crea la sessione in `sessions\<aaaaMMgg-HHmmss>-<nome>` (oppure nella cartella di `--session`), stima pannello e scala, costruisce il raster, identifica le regioni e scrive `analysis\labels-preview.png` (pannello visto di fronte, regioni colorate con il loro numero). Stampa scala, rotazione, avvisi e la tabella delle regioni.
+- Scala (§6.3): predefinita dal lato lungo (`--scale-from long`). Con `--scale-from short` è lato corto dichiarato diviso lato corto misurato: utile quando la scansione è tagliata lungo un lato corto o il rettangolo stimato è stretto, cioè quando il lato lungo misurato è più corto del vero. Il riepilogo stampa sempre anche la scala alternativa (mm per unità dall'altro lato e differenza percentuale): le misure delle prese cambierebbero nella stessa proporzione. La scelta è salvata in `panel.json` (`scaleSource`: `latoLungoDichiarato` o `latoCortoDichiarato`, più `alternativeMmPerUnit` e `alternativeScaleDifferencePercent`) e nei parametri della sessione (`scaleFrom`).
+- Dati fuori dal rettangolo: durante la passata del raster vengono contati, per ciascun lato, i vertici più alti della soglia delle regioni (`--min-height`, predefinita 4 mm) che cadono fuori dal rettangolo del pannello, con la sporgenza massima in mm (`panel.json`, `outsideData`). Se oltre 2 mm dal bordo ci sono almeno 50 vertici che coprono almeno 25 mm² (circa 500 vertici con la densità dei modelli reali), compare l'avviso "Ci sono dati di prese oltre il bordo <lato> del rettangolo…". Il raster non viene allargato. In questo caso conviene confrontare la proporzione misurata e la scala alternativa, e provare `--scale-from short`.
+- `extract` estrae solo le regioni nuove o cambiate (impronta della maschera diversa); `--only` limita alle regioni indicate, `--force` ripete anche quelle aggiornate.
+- `reconstruct` lancia il worker Python per ogni presa estratta e aggiornata (non scartata), al massimo `--parallel` (predefinito 2) alla volta, ciascuno con il tempo massimo `--timeout-min` (predefinito 10). Stampa stato, codice di uscita, durata, memoria del worker e metriche.
+- `export` esporta le prese **valide** (con `--include-review` anche quelle da rivedere) in nuove cartelle `Hold<n>\hold<n>.glb`, con `n` successivo al più alto esistente: non sovrascrive mai. Le anteprime `PREV_hold<n>.png` non vengono generate dalla riga di comando (§6.10).
+- Ogni comando stampa l'avanzamento, il tempo trascorso e la memoria di picco del processo. Codici di uscita: 0 riuscito, 1 errore, 2 argomenti non validi.
+- I comandi funzionano da qualsiasi cartella di lavoro: i percorsi relativi delle impostazioni sono risolti rispetto alla cartella dello strumento.
+
+Esempio completo su un modello sintetico:
+
+```powershell
+& $cli synthetic $env:TEMP\synth.glb
+& $cli analyze $env:TEMP\synth.glb --name sintetico --panel-long 600 --panel-short 300 --expected-holds 5 --cell 1.2 --session $env:TEMP\sess-sint
+& $cli extract $env:TEMP\sess-sint
+& $cli reconstruct $env:TEMP\sess-sint
+& $cli export $env:TEMP\sess-sint --target $env:TEMP\holds-prova
+```
+
+## Struttura di una sessione
+
+```
+sessions/<aaaaMMgg-HHmmss>-<nome>/
+  session.json            stato: sorgente (percorso, dimensione, data), dati utente, parametri, stato degli stadi
+  analysis/
+    panel.json            riferimento del pannello, scala, superficie, raster, avvisi
+    height.bin count.bin  raster float32 (quota in mm, NaN senza dati) e int32 (vertici per cella), indice j·W+i
+    color.bin             raster RGB sRGB a 8 bit (colore del vertice più alto)
+    orthophoto.png hillshade.png labels-preview.png
+    labels.bin            etichette uint16 per cella; 0 = sfondo
+    regions.json          regioni (id, impronta, ingombro, area, statistiche) e parametri
+    labels.history/       ultime 10 versioni per "annulla"
+  holds/<id>/
+    hold.json             stato, contorni, origine nel pannello, impostazioni e ultima ricostruzione
+    raw.ply               mesh estratta, mm, riferimento della presa
+    params.json           parametri passati al worker
+    recon.ply             mesh ricostruita (con proprietà per vertice "reconstructed")
+    metrics.json          metriche e verifiche del worker
+  export.json             registro degli export
+  logs/pipeline.log
+```
+
+Gli stadi sono `analysis`, `extraction`, `reconstruction`, `export`, con stato `notRun`, `running`, `completed`, `stale` (da rieseguire), `failed`, `interrupted`. Completare uno stadio segna "da rieseguire" quelli successivi già completati; uno stadio rimasto "in corso" (processo interrotto) è segnato "interrotto" alla riapertura. All'apertura la sessione avvisa se il file sorgente non esiste più o se dimensione o data sono cambiate.
+
+## Configurazione
+
+Sezione `HoldsSplitter` in `src/HoldsSplitter.Api/appsettings.json` (classe `HoldsSplitterOptions` del nucleo); per la riga di comando, variabili d'ambiente `HoldsSplitter__<Chiave>`. I percorsi relativi si intendono rispetto alla cartella dello strumento, trovata in quest'ordine: `ToolRoot`, variabile `HOLDS_SPLITTER_ROOT`, ricerca risalendo dalla cartella dell'eseguibile e poi dalla cartella di lavoro di una cartella che contiene `HoldsSplitter.sln` e `worker/holds_worker`.
+
+| Chiave | Predefinito |
+|---|---|
+| `ToolRoot` | (ricerca automatica) |
+| `SessionsRoot` | `sessions` |
+| `PythonPath` | `.venv/Scripts/python.exe` |
+| `WorkerDirectory` | `worker` |
+| `ReconstructionTimeoutMinutes` | 10 |
+| `MaxParallelReconstructions` | 2 |
+| `WebDistPath` | `../../web/dist` (relativo alla cartella del progetto API) |
+
+## Versioni fissate
+
+- .NET: `net8.0`; SharpGLTF.Core 1.0.0; xunit 2.7.1; xunit.runner.visualstudio 2.5.8; Microsoft.NET.Test.Sdk 17.10.0; Microsoft.AspNetCore.Mvc.Testing 8.0.5. File `packages.lock.json` generati come nell'applicazione principale.
+- Web: three 0.161.0; @types/three 0.161.0; vite 5.2.0; typescript 5.4.5; vitest 1.6.0.
+- Python (vedi `worker/requirements.txt`): pymeshlab 2025.7.post1 (basato su MeshLab 2025.07d); numpy 2.4.6; scipy 1.17.1; pytest 9.2.0; più le dipendenze transitive.
+
+## Verifiche di libreria
+
+Eseguite in fase 0 con prove reali. Le prove restano come test e falliscono se una versione diversa cambia nomi o comportamenti:
+
+- PyMeshLab: `worker/tests/test_pymeshlab_filters.py`;
+- SharpGLTF: `tests/HoldsSplitter.Core.Tests/SharpGltfWriteApiTests.cs`.
+
+### PyMeshLab 2025.7.post1
+
+I filtri sono metodi di `pymeshlab.MeshSet`. Valori assoluti: `pymeshlab.PureValue(x)`, in unità della mesh; `pymeshlab.PercentageValue(p)` è in percentuale della diagonale dell'ingombro. Il vecchio nome `AbsoluteValue` non esiste. L'elenco completo dei parametri si ottiene con `pymeshlab.print_filter_parameter_list("<nome>")`.
+
+| Passo §6.8 | Filtro | Parametri principali (predefinito) | Esito della prova |
+|---|---|---|---|
+| Creazione della mesh | `pymeshlab.Mesh(vertex_matrix=…, face_matrix=…, v_normals_matrix=…, v_color_matrix=…)`, poi `ms.add_mesh(mesh, nome)` | colori RGBA float 0–1 (N×4) | ok |
+| Lettura e scrittura PLY | `ms.load_new_mesh(path)`; `ms.save_current_mesh(path, binary=True, save_vertex_color=True, save_vertex_normal=…, save_face_color=False, save_wedge_texcoord=False)` | — | legge PLY binario con posizioni float32 e colore uint8 (formato di `raw.ply`); in scrittura le posizioni sono in **double** |
+| 1, 3. Selezione di vertici | `compute_selection_by_condition_per_vertex` | `condselect: str` ('(q < 0)'), espressione muparser su `x y z`, ad es. `"z < 1.5"`, `"(x-a)^2+(y-b)^2+(z-c)^2 < r^2"` | ok |
+| 1, 3. Eliminazione dei vertici selezionati | `meshing_remove_selected_vertices` | nessuno | ok: elimina anche le facce incidenti. Esiste anche `meshing_remove_selected_vertices_and_faces` |
+| 2, 7. Componenti connesse | `generate_splitting_by_connected_components` | `delete_source_mesh: bool` (False) | ok: aggiunge una mesh per componente dopo la sorgente |
+| 2, 7. Rimozione componenti piccole | `meshing_remove_connected_component_by_face_number` | `mincomponentsize: int` (25), `removeunref: bool` (True) | ok |
+| | `meshing_remove_connected_component_by_diameter` | `mincomponentdiag: PercentageValue\|PureValue` (10%), `removeunref` (True) | ok |
+| | `compute_selection_by_small_disconnected_components_per_face` | `nbfaceratio: float` (0.1), `nonclosedonly: bool` (False), `nbneighbors: int` (16) | ok. Per la regola "componenti con almeno il 2% dell'area della più grande" conviene comunque misurare l'area per componente (split + `get_geometric_measures()["surface_area"]`), perché i filtri lavorano su numero di facce o diametro |
+| 4. Normali dai triangoli | `compute_normal_per_face`; `compute_normal_per_vertex` | `weightmode: str` ('Simple Average'; anche 'By Angle', 'By Area', 'As defined by N. Max') | ok, normali verso l'esterno se i triangoli sono orientati correttamente |
+| 4. Normali per nuvole senza facce | `compute_normal_for_point_clouds` | `k: int` (10), `smoothiter: int` (0), `flipflag: bool` (False), `viewpos: ndarray[3]` ([0,0,0]) | ok |
+| 4. Riduzione a griglia della nuvola | `generate_sampling_clustered_vertex` | `threshold: PercentageValue\|PureValue` (1%) = lato della cella, `sampling: str` ('Closest to center' oppure 'Average'), `selected: bool` (False) | crea una nuova mesh senza facce. **Il colore non viene conservato** (`has_vertex_color()` è False). Con 'Average' **le normali sono sommate e non normalizzate** (lunghezza fino a 2): vanno rinormalizzate |
+| 4. Alternativa che conserva il colore | `generate_simplified_point_cloud` | `samplenum: int` (1000), `radius: PercentageValue\|PureValue` (0%), `bestsampleflag` (True), `bestsamplepool` (10), `exactnumflag` (False), `exactnumtolerance` (0.005) | ok: disco di Poisson, colore e normali unitarie conservati |
+| 6. Poisson schermata | `generate_surface_reconstruction_screened_poisson` | `depth: int` (8), `fulldepth` (5), `cgdepth` (0), `scale: float` (1.1), `samplespernode: float` (1.5), `pointweight: float` (4), `iters` (8), `confidence: bool` (False), `preclean: bool` (False), `threads` (numero di core), `visiblelayer` (False) | ok: crea una nuova mesh, che diventa la corrente. Semisfera con base di punti a normale −Z, depth 7: volume entro il 10% di quello atteso |
+| 7. Facce degeneri | `meshing_remove_null_faces` | nessuno | ok |
+| 7. Duplicati | `meshing_remove_duplicate_faces`; `meshing_remove_duplicate_vertices` | nessuno | ok |
+| 7. Vertici non referenziati | `meshing_remove_unreferenced_vertices` | nessuno | ok |
+| 7. Vertici vicini | `meshing_merge_close_vertices` | `threshold: PercentageValue\|PureValue` (1%) | ok |
+| 8. Decimazione quadrica | `meshing_decimation_quadric_edge_collapse` | `targetfacenum: int`, `targetperc: float` (0), `qualitythr` (0.3), `preserveboundary` (False), `boundaryweight` (1), `preservenormal` (False), `preservetopology` (False), `optimalplacement` (True), `planarquadric` (False), `planarweight` (0.001), `qualityweight` (False), `autoclean` (True), `selected` (False) | ok con `preservetopology=True`: da circa 14.400 a 2.000 facce o meno, nessun bordo aperto dopo la decimazione |
+| 9. Levigatura Taubin | `apply_coord_taubin_smoothing` | `lambda_: float` (0.5, con trattino basso), `mu: float` (−0.53), `stepsmoothnum: int` (10), `selected: bool` (False) | ok. **Con `selected=True` agisce sulle facce selezionate**: la sola selezione di vertici non basta, perché senza facce selezionate vengono mossi tutti i vertici. Dopo `compute_selection_by_condition_per_vertex` serve `compute_selection_transfer_vertex_to_face(inclusive=True)` |
+| 9. Selezione da vertici a facce | `compute_selection_transfer_vertex_to_face` | `inclusive: bool` (True) | ok. Prova: 746 vertici selezionati; `inclusive=True` seleziona 1.427 facce, `inclusive=False` 1.553 |
+| Chiusura buchi | `meshing_close_holes` | `maxholesize: int` (30, in numero di spigoli del bordo), `selected` (False), `newfaceselected` (True), `selfintersection` (True), `refinehole` (False), `refineholeedgelen` (3%) | ok: semisfera aperta (48 spigoli di bordo) chiusa |
+| Riparazioni | `meshing_repair_non_manifold_edges` | `method: str` ('Remove Faces') | solo elencato, non provato |
+| | `meshing_repair_non_manifold_vertices` | `vertdispratio: float` (0) | solo elencato, non provato |
+| Misure geometriche | `get_geometric_measures()` → dict | chiavi verificate: `bbox`, `surface_area`, `mesh_volume`, `center_of_mass`, `total_edge_length` | ok |
+| Misure topologiche | `get_topological_measures()` → dict | chiavi verificate: `vertices_number`, `edges_number`, `faces_number`, `boundary_edges`, `connected_components_number`, `is_mesh_two_manifold`, `number_holes`, `genus`, `non_two_manifold_edges`, `non_two_manifold_vertices` | ok |
+| Ingombro | `ms.current_mesh().bounding_box()` → `min()`, `max()`, `dim_x()`… | — | ok |
+
+Accesso ai dati della mesh: `vertex_matrix()`, `face_matrix()`, `vertex_normal_matrix()`, `vertex_color_matrix()`, `has_vertex_color()`, `vertex_number()`, `face_number()`, `selected_vertex_number()`, `selected_face_number()`. Non esiste `has_vertex_normal()`.
+
+Il trasferimento dei colori (passo 10) e la metrica `reconstructedAreaRatio` restano in NumPy/SciPy (`scipy.spatial.cKDTree`), come previsto dal piano: non dipendono da filtri PyMeshLab.
+
+### SharpGLTF.Core 1.0.0: scrittura GLB
+
+Prova riuscita: mesh con due primitive e due materiali, attributi `POSITION`, `NORMAL`, `COLOR_0`, indici `uint32`, `baseColorFactor`, `metallicFactor`, `roughnessFactor`, salvata e riletta sia con SharpGLTF sia leggendo direttamente il blocco JSON del GLB.
+
+Il pacchetto Core non contiene le estensioni comode del Toolkit (`WithVertexAccessor`, `WithPBRMetallicRoughness(...)` con argomenti, `MeshBuilder`): buffer view e accessor vanno creati a mano. Sequenza verificata:
+
+```csharp
+var model = ModelRoot.CreateModel();
+
+// Materiale
+var material = model.CreateMaterial("grip");
+material.InitializePBRMetallicRoughness();
+var baseColor = material.FindChannel("BaseColor")!.Value;   // MaterialChannel è una struct
+baseColor.Color = new Vector4(r, g, b, 1f);                   // lineare -> baseColorFactor
+var mr = material.FindChannel("MetallicRoughness")!.Value;
+mr.SetFactor("MetallicFactor", 0f);                           // -> metallicFactor
+mr.SetFactor("RoughnessFactor", 0.9f);                        // -> roughnessFactor
+
+// Attributo di vertice float32
+var view = model.UseBufferView(bytes, 0, null, 0, BufferMode.ARRAY_BUFFER);
+var accessor = model.CreateAccessor();
+accessor.SetVertexData(view, 0, count, DimensionType.VEC3, EncodingType.FLOAT, false);
+
+// Indici uint32
+var indexView = model.UseBufferView(indexBytes, 0, null, 0, BufferMode.ELEMENT_ARRAY_BUFFER);
+var indexAccessor = model.CreateAccessor("indices");
+indexAccessor.SetIndexData(indexView, 0, indexCount, IndexEncodingType.UNSIGNED_INT);
+
+// Primitiva: una per materiale, nella stessa mesh
+var mesh = model.CreateMesh("hold");
+var primitive = mesh.CreatePrimitive();
+primitive.DrawPrimitiveType = PrimitiveType.TRIANGLES;
+primitive.SetVertexAccessor("POSITION", positionAccessor);
+primitive.SetVertexAccessor("NORMAL", normalAccessor);
+primitive.SetVertexAccessor("COLOR_0", colorAccessor);        // VEC4 float, bianco
+primitive.SetIndexAccessor(indexAccessor);
+primitive.Material = material;
+
+model.UseScene("scene").CreateNode("hold").Mesh = mesh;       // nodo senza trasformazione
+model.SaveGLB(path);                                          // oppure WriteGLB(Stream)
+```
+
+Osservazioni:
+
+- `min` e `max` di `POSITION` risultano scritti nel file senza chiamate esplicite (verificato sul JSON); `Accessor.UpdateBounds()` è comunque disponibile.
+- Il nodo creato non ha la proprietà `matrix`: la trasformazione è l'identità.
+- Lettura: `ModelRoot.Load(path)`, `primitive.GetVertexAccessor("POSITION").AsVector3Array()`, `AsColorArray(1f)`, `primitive.GetIndices()`, `GetTriangleIndices()`, `channel.GetFactor("RoughnessFactor")`.
+- `ModelRoot.GetJSON(bool)` è obsoleto e la compilazione lo rifiuta come errore (CS0619); al suo posto c'è `GetJsonPreview()`.
+
+L'API è sufficiente per l'export del §6.10: lo scrittore GLB scritto a mano non serve.
+
+## Scostamenti dal piano
+
+### Fase 1
+
+Algoritmi:
+
+- **Lati del pannello (§6.2 passo 4)**: i lati **non** sono misurati con i percentili 0,5 e 99,5. I percentili contano i vertici, quindi dove la scansione è più rada tagliano via pannello vero: su Red la fascia destra ha circa 2 vertici per cella contro 5 della media e il rettangolo risultava stretto di circa 30 mm (proporzione 2,086, prese tagliate dal bordo destro). La correzione con la divisione per 0,99 valeva solo a densità uniforme ed è stata tolta. Procedura attuale:
+  1. sui campioni si adatta una superficie quadratica nel piano (fasce di 3, 1,5, 0,6 e 0,6 soglie del piano) e si separano i campioni del pannello (entro una soglia dalla superficie) da quelli delle prese (oltre due soglie sopra);
+  2. l'angolo è quello del rettangolo di area minima dei soli campioni del pannello (percentili approssimati, passo 0,25° su ±45°: qui i percentili vanno bene, perché servono solo a confrontare angoli);
+  3. ogni bordo è misurato in 60 fasce trasversali: in ogni fascia si parte dalla mediana e si avanza verso il bordo finché i campioni (pannello e prese) restano contigui, cioè senza buchi più larghi dell'8% del lato; il bordo della fascia è l'ultimo campione di pannello raggiunto. È un estremo, non un percentile: dipende dalla presenza dei dati, non dalla loro densità;
+  4. le fasce con campioni di presa entro il 2% del lato dal bordo trovato sono scartate, perché lì il bordo vero è coperto da una presa o la presa sporge; il bordo è la mediana delle fasce rimaste (tutte le fasce se ne restano meno di 6).
+
+  Così una presa che sporge oltre il bordo non sposta il rettangolo, e i dati staccati dal pannello (oltre il buco massimo) sono ignorati. Sui sintetici: fascia di 60 mm con circa 10 volte meno vertici, scala entro lo 0,01%; presa sporgente di 15 mm, scala entro lo 0,01%. Il vecchio metodo dava +4,7% nel primo caso.
+- **Raster (§6.3)**: oltre a `height.bin` e `count.bin` viene scritto `color.bin` (colore del vertice più alto per cella): serve a statistiche di colore delle regioni e all'ortofoto senza ripassare il GLB.
+- **Ricostruzione (§6.8)**, scelte emerse dalle prove sui modelli sintetici:
+  - oltre ai punti di base a normale −Z, il worker aggiunge una "gonna" di punti: l'anello più basso della presa estruso in verticale fino a Z = 0 con normali orizzontali. Senza, la Poisson gonfiava la presa alla base oltre il contorno;
+  - la maschera della base è erosa di una cella e intersecata con il contorno di estrazione; se la maschera fallisce si usa l'inviluppo convesso dell'anello;
+  - la base e la verifica `footprintInsideContour` usano il **contorno di estrazione** (regione allargata del margine di 3 mm), non quello della regione: la mesh grezza arriva fino al margine. La verifica ammette 2 mm di tolleranza sull'ingombro del contorno;
+  - `reconstructedAreaRatio` conta l'area dei triangoli sopra la quota di taglio a più di 1 mm dalla mesh grezza: la fascia sotto il taglio è sempre ricostruita per costruzione e non viene contata;
+  - la memoria di picco è misurata dal worker stesso (`peakMemoryMb` in `metrics.json`): il `python.exe` della `.venv` su Windows è un lanciatore che avvia un processo figlio, quindi la misura dal lato C# vedeva solo pochi MB. Il lanciatore C# riporta il massimo tra le due.
+- **Stato automatico**: una presa è "da rivedere" anche quando la regione tocca il bordo del pannello (oltre ai criteri del §6.8: verifiche fallite, superficie ricostruita oltre il 15%, oltre il 10% di celle senza dati).
+- **Export (§6.10)**: il GLB viene scritto e verificato prima in `holds/<id>/export.glb` nella sessione, poi copiato nella nuova cartella `Hold<n>`; se la verifica fallisce non viene creata nessuna cartella. La verifica "mesh chiusa" salda i vertici per posizione, perché le normali per vertice non lo impediscono.
+
+Riga di comando e configurazione:
+
+- Scala dal lato corto (`--scale-from short`): alternativa non prevista dal §6.3, richiesta dal coordinatore dopo la prova leggera (proporzione misurata 2,086 e 2,093 su Red e Multicolor contro 2,143 dichiarata, prese tagliate dal bordo destro del raster). Il predefinito resta il lato lungo. L'avviso sulla proporzione del §6.3 ha la stessa soglia, ma il testo aggiunge la scala alternativa.
+- Diagnostica dei dati fuori dal rettangolo (`outsideData` in `panel.json` e avviso), aggiunta per lo stesso motivo. Dettagli: sono esaminati solo i vertici entro 150 mm dal rettangolo (oltre è sfondo della scansione) e al più 4 milioni di candidati (oltre, i conteggi sono per difetto e c'è un avviso); l'altezza è calcolata dopo l'adattamento della superficie, estrapolata fuori dal rettangolo. La soglia dell'avviso è espressa come area (25 mm², almeno 50 vertici) invece che come numero di vertici, perché la densità dei modelli sintetici è molto più bassa di quella reale. I vertici tra il bordo del rettangolo e il bordo del raster (meno di una cella) sono dentro il raster e non vengono contati.
+- Il generatore sintetico ha tre varianti in più per questi test: `CropMaxXMm` (scansione tagliata lungo un lato corto), `ProtrudingHoldMm` (presa che sporge oltre il bordo destro) e `SparseLeftStripMm` (fascia a un'estremità del lato lungo con circa 10 volte meno vertici).
+- Opzioni in più rispetto al §11: `analyze --session --min-height --min-area --opening --cell --no-auto-cell --margin --glossy`, `extract --force`, `reconstruct --parallel --timeout-min`, `export --include-review`; comando `synthetic` che scrive il modello sintetico di prova. `--session` permette di scegliere la cartella della sessione; `--cell` fissa il lato della cella e disattiva l'aumento automatico.
+- Impostazione `ToolRoot` (e variabile `HOLDS_SPLITTER_ROOT`) per indicare la cartella dello strumento quando la ricerca automatica non basta.
+- Il generatore sintetico (§10.1) sta nel nucleo (`HoldsSplitter.Core.Synthetic`) invece che nei test, per poterlo usare dal comando `synthetic`. Le pareti delle prese sintetiche sono inclinate (pendenza 3:1) invece che verticali: con le pareti verticali la mesh campionata a griglia aveva triangoli quasi verticali che il taglio a 1,5 mm eliminava insieme alle pareti.
+
+Test:
+
+- Il test di collegamento è escluso tramite un file `.runsettings` collegato al progetto di test (vedi "Avvio e verifiche").
+- Il test "export: due primitive e due materiali con le zone" del §10.2 non c'è: le zone sono della fase 4.
+
+### Fase 0
+
+Aggiunte rispetto alla struttura del §8, tutte di scheletro:
+
+- `global.json` e `Directory.Build.props` nella cartella dello strumento, copiati dall'applicazione principale per fissare l'SDK e le impostazioni comuni (`Nullable`, `ImplicitUsings`, file di lock dei pacchetti).
+- Endpoint `GET /api/health` e pagina minima dell'interfaccia che lo interroga: servono solo a verificare porta, inoltro di Vite e file statici.
+- Chiave di configurazione `HoldsSplitter:WorkerDirectory` (cartella di lavoro del worker) e `HoldsSplitter:WebDistPath` (cartella dell'interfaccia compilata).
+- Open3D non installato: in fase 0 non serve. Il piano lo ammette solo come alternativa se PyMeshLab non raggiunge i criteri.

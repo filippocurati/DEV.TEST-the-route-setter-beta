@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo il test di collegamento con il vero worker Python (paragrafo 10.5); vedi il README. -->
+<RunSettings>
+  <RunConfiguration>
+    <TestCaseFilter>Category=Collegamento</TestCaseFilter>
+  </RunConfiguration>
+</RunSettings>

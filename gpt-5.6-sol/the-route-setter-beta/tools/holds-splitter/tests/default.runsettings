@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Esecuzione predefinita: esclude il test di collegamento con il worker Python (§10.5). -->
+<RunSettings>
+  <RunConfiguration>
+    <TestCaseFilter>Category!=Collegamento</TestCaseFilter>
+  </RunConfiguration>
+</RunSettings>

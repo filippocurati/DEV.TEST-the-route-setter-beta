@@ -1,0 +1,26 @@
+# Modelli di esempio dell'utente (0,8–3,1 GB): mai versionati.
+goup-models/
+
+# Modelli e immagini: mai versionati, ovunque si trovino.
+*.glb
+*.png
+
+# Dati di lavoro delle sessioni.
+sessions/
+
+# Ambiente virtuale Python e cache.
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node e build dell'interfaccia.
+node_modules/
+web/dist/
+
+# Build e test .NET.
+bin/
+obj/
+TestResults/
+.vs/
+*.user

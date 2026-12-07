@@ -12,7 +12,7 @@ Il piano è scritto per l'agente che lo implementerà. Contiene le decisioni gi�
 - Non leggere e non modificare le cartelle `gpt-5.3-codex` e `DeepSeek-V4-Flash` alla radice del repository: contengono altre implementazioni che non devono influenzare questo lavoro.
 - Non modificare l'applicazione principale (`../../source/`), le sue specifiche (`../../sdd-specs/`, `../../docs/`) né le prese esistenti (`../../holds/`). Puoi leggerle per capire le convenzioni.
 - Non modificare, rinominare o cancellare nulla in `goup-models/` (il nome della cartella è così, non correggerlo): sono i modelli di esempio dell'utente, da 0,8 a 3,1 GB l'uno.
-- Non fare commit. L'utente decide cosa versionare.
+- Commit: li fa solo il coordinatore, mai l'agente che implementa. Dopo che una fase è stata validata (dal coordinatore, o dall'utente dove è previsto un checkpoint) e prima di avviare la fase successiva, il coordinatore fa un commit con lo stato del lavoro sul branch `holds-splittere-generator`. Il commit contiene solo i file dello strumento; i file `.glb` e `.png` sono sempre esclusi (regole in `.gitignore`). Nessun push, salvo richiesta dell'utente.
 
 ### 1.2 Elaborazioni pesanti: le esegue l'utente
 
@@ -36,7 +36,7 @@ Le decisioni del §3 e le convenzioni del §5 sono fisse: sono state concordate 
 
 Gli algoritmi del §6 sono il punto di partenza consigliato, con parametri che hanno funzionato in un'analisi preliminare. Se un passaggio non raggiunge i criteri di accettazione, puoi cambiare tecnica, a patto di rispettare ingressi, uscite e criteri. Annota ogni scostamento nella sezione "Scostamenti dal piano" del `README.md` dello strumento, con il motivo.
 
-Alcuni dettagli di libreria non sono stati verificati e li devi controllare sul posto: i nomi esatti dei filtri di PyMeshLab nella versione che installi, e l'API di scrittura di SharpGLTF.Core 1.0.0. Sono indicati nel testo.
+I due dettagli di libreria incerti sono stati verificati in fase 0 con prove reali: i nomi dei filtri di PyMeshLab 2025.7.post1 con i loro parametri e l'API di scrittura di SharpGLTF.Core 1.0.0. Gli esiti sono nella sezione "Verifiche di libreria" del `README.md`: usali da lì, senza rifare le prove. Le prove restano come test (`worker/tests/test_pymeshlab_filters.py`, `tests/HoldsSplitter.Core.Tests/SharpGltfWriteApiTests.cs`).
 
 ### 1.4 Stile
 
@@ -150,7 +150,7 @@ Deriva da come l'applicazione principale carica le prese. Riferimenti: `../../so
 - Tra 15.000 e 30.000 triangoli. Obiettivo predefinito 20.000.
 - Presa a finitura unica: una primitiva, un materiale con `roughnessFactor` 0,9.
 - Presa con zona lucida: due primitive nella stessa mesh. Materiale grip con `roughnessFactor` 0,9; materiale lucido con `roughnessFactor` 0,25 e colore moltiplicato per 0,85, perché la differenza resti visibile anche con un'illuminazione che non mostra i riflessi.
-- Cartella `Hold<n>` contenente `hold<n>.glb` e `PREV_hold<n>.png` (1280×720, fondo bianco). Il backend considera solo le cartelle con nome `Hold` seguito da un numero e genera `collider.json` da solo all'avvio: lo strumento non lo scrive.
+- Cartella `Hold<n>` contenente `hold<n>.glb` e `PREV_hold<n>.png` (1280×720, senza sfondo: PNG con canale alfa e fondo trasparente). Il backend considera solo le cartelle con nome `Hold` seguito da un numero e genera `collider.json` da solo all'avvio: lo strumento non lo scrive.
 
 ## 6. Pipeline di elaborazione
 
@@ -189,6 +189,9 @@ L'utente può correggere il rettangolo indicando i quattro angoli sulla vista da
 - Scala predefinita: lato lungo dichiarato diviso lato lungo misurato.
 - Controllo: confronta la proporzione misurata con quella dichiarata. Se differiscono di oltre il 3%, salva un avviso che riporta entrambe le proporzioni e il lato corto che risulterebbe dalla scala calcolata. L'elaborazione prosegue: è un avviso, non un errore.
 - Alternativa: l'utente indica due punti sulla vista dall'alto e la loro distanza reale in millimetri. Questa misura, se presente, ha la precedenza.
+- Scala dal lato corto (aggiunta in fase 1): `analyze --scale-from short` calcola la scala dal lato corto dichiarato. Serve quando la scansione è tagliata lungo il lato lungo. Il riepilogo e `panel.json` riportano sempre anche la scala alternativa e la differenza percentuale. L'interfaccia della fase 2 deve offrire la stessa scelta.
+- Dati fuori dal rettangolo (aggiunta in fase 1): l'analisi conta i vertici più alti di `minHeightMm` che cadono oltre ciascun lato del rettangolo e la loro sporgenza massima (`outsideData` in `panel.json`), e avvisa quando oltre 2 mm dal bordo ce ne sono abbastanza da coprire 25 mm². L'interfaccia della fase 2 mostra l'avviso insieme a quelli su scala e conteggio.
+- I lati misurati tra i percentili 0,5 e 99,5 vengono divisi per 0,99, perché su punti distribuiti in modo uniforme quei percentili coprono il 99% del lato.
 
 ### 6.4 Raster di analisi
 
@@ -278,14 +281,33 @@ Metriche di qualità, sempre in `metrics.json`:
 - ingombro in millimetri, volume, numero di triangoli;
 - colore medio: media in lineare dei vertici non ricostruiti, escluso il 10% più scuro, che corrisponde a ombre e fori.
 
-Librerie: PyMeshLab come libreria principale, più NumPy e SciPy (albero k-d per il trasferimento dei colori). I nomi dei filtri di PyMeshLab cambiano tra le versioni: verificali sulla versione installata prima di usarli. Open3D è ammesso come alternativa per singoli passaggi se PyMeshLab non raggiunge i criteri; in quel caso annotalo tra gli scostamenti.
+Come è stata implementata in fase 1 (dettagli nella sezione "Scostamenti dal piano" del `README.md`):
+
+- oltre ai punti della base, la nuvola riceve una "gonna" di punti verticali tra l'anello più basso della scansione e Z = 0, altrimenti Poisson gonfia la fascia senza dati sotto il taglio;
+- la base è la griglia dentro l'impronta dell'anello più basso, erosa di una cella e limitata al contorno;
+- il contorno passato al worker e usato dalla verifica dell'ingombro è quello di estrazione, cioè la regione più il margine, con 2 mm di tolleranza;
+- `reconstructedAreaRatio` esclude la fascia sotto la quota di taglio;
+- `recon.ply` ha una proprietà per vertice `reconstructed` (0/1), utile alla proposta delle zone della fase 4;
+- stato "da rivedere" anche quando la regione tocca il bordo del raster (riga dei rischi del §14).
+
+Note emerse dalla verifica di fase 0 su PyMeshLab 2025.7.post1 (dettagli nel `README.md`):
+
+- passo 2: nessun filtro lavora sull'area delle componenti; dividi in componenti e confronta le aree misurate;
+- passo 4: `generate_sampling_clustered_vertex` non conserva il colore e con `sampling='Average'` restituisce normali non unitarie, da rinormalizzare. I colori nella nuvola non sono indispensabili, perché il passo 10 li prende dai vertici scansionati; è ammessa anche una riduzione a griglia scritta in NumPy;
+- passo 9: la levigatura Taubin con `selected=True` agisce sulle facce selezionate, quindi la selezione dei vertici va prima trasferita alle facce;
+- `meshing_close_holes` misura i buchi in numero di spigoli di bordo;
+- PyMeshLab scrive i PLY con posizioni in double: chi legge `recon.ply` in C# deve accettare float32 e float64.
+
+Librerie: PyMeshLab come libreria principale, più NumPy e SciPy (albero k-d per il trasferimento dei colori). Le versioni sono fissate in `worker/requirements.txt`. Open3D non è installato; è ammesso come alternativa per singoli passaggi se PyMeshLab non raggiunge i criteri; in quel caso annotalo tra gli scostamenti.
 
 Contratto del processo:
 
 - comando: `<python> -m holds_worker reconstruct --input raw.ply --params params.json --output recon.ply --metrics metrics.json`;
 - avanzamento su standard output, una riga JSON per aggiornamento con frazione completata e messaggio;
 - codice di uscita 0 se le verifiche passano, 2 se la mesh è stata scritta ma una verifica fallisce (dettagli in `metrics.json`), altro valore per errori;
-- tempo massimo configurabile, predefinito 10 minuti per presa.
+- tempo massimo configurabile, predefinito 10 minuti per presa. Lo applica il lanciatore C#, che allo scadere termina il processo: il worker non ha un argomento dedicato;
+- il processo va lanciato con il Python di `.venv` e con `worker/` come cartella di lavoro (`HoldsSplitter:WorkerDirectory`), perché il pacchetto non è installato nell'ambiente virtuale;
+- standard output e standard error del worker sono sempre in UTF-8: il lanciatore li legge come UTF-8.
 
 `params.json`: `cutHeightMm`, `voxelMm`, `poissonDepth` (nullo per automatico), `targetTriangles`, `maxTriangles`, `smoothingIterations`, contorno della regione, elenco delle correzioni locali (`center`, `radiusMm`, `mode` tra `fill` e `smooth`).
 
@@ -311,7 +333,7 @@ Ingresso: le prese con stato "valida", `recon.ply`, `zones.json` se presente. Us
 - Conversione nel formato del §5.3: da millimetri a metri, normali per vertice ricalcolate, materiali secondo le zone. Lungo il confine tra le due zone i vertici vengono duplicati tra le due primitive.
 - Numerazione a partire dal numero successivo al più alto già presente nella destinazione. Mai sovrascrivere una cartella esistente.
 - Verifica finale sul GLB scritto, rileggendolo: mesh chiusa, quota minima 0, unità plausibili (ingombro tra 1 cm e 3 m), numero di triangoli.
-- Anteprima `PREV_hold<n>.png`: generata dal browser, che disegna la presa su una tela 1280×720 a fondo bianco e la invia al server. Dalla riga di comando l'export avviene senza anteprima; il backend dell'applicazione principale lo tollera.
+- Anteprima `PREV_hold<n>.png`: generata dal browser, che disegna la presa su una tela 1280×720 senza sfondo e la invia al server. Le immagini di anteprima dei modelli, sia `PREV_hold<n>.png` sia `preview.png` in sessione, sono PNG con fondo trasparente: il renderer usa un canale alfa e non disegna alcun colore di fondo né piano d'appoggio, e il server rifiuta o segnala un'anteprima priva di canale alfa. Dalla riga di comando l'export avviene senza anteprima; il backend dell'applicazione principale lo tollera.
 - Scrivi in sessione `export.json` con la corrispondenza tra prese e cartelle create.
 
 Per scrivere il GLB usa SharpGLTF.Core nella stessa versione dell'applicazione principale (1.0.0), verificandone l'API di scrittura. Se risulta scomoda, è ammesso uno scrittore GLB scritto a mano: il formato per questo caso è semplice.
@@ -358,6 +380,8 @@ tools/holds-splitter/
   README.md
   .gitignore
   HoldsSplitter.sln
+  global.json                  SDK fissato, come l'applicazione principale
+  Directory.Build.props        impostazioni comuni dei progetti C#
   goup-models/                 modelli di esempio dell'utente, non toccare
   sessions/                    dati di lavoro, non versionati
   .venv/                       ambiente virtuale Python, non versionato
@@ -389,7 +413,7 @@ Versioni da allineare all'applicazione principale: `net8.0`; xunit 2.7.1; Micros
 
 Porte: API su 5090, server di sviluppo Vite su 5174 con inoltro di `/api` alla 5090. L'applicazione principale usa 5080 e 5173. In uso normale basta un solo processo: l'API serve i file compilati dell'interfaccia.
 
-`.gitignore` dello strumento: `goup-models/`, `sessions/`, `.venv/`, `node_modules/`, `bin/`, `obj/`, cartelle di output di build e di test.
+`.gitignore` dello strumento: `goup-models/`, `sessions/`, `.venv/`, `node_modules/`, `bin/`, `obj/`, cartelle di output di build e di test, e tutti i file `*.glb` e `*.png`. Di conseguenza nessun test e nessuna parte dello strumento può dipendere da un file `.glb` o `.png` versionato: i modelli di prova si generano a ogni esecuzione e l'interfaccia non usa immagini statiche in questi formati.
 
 ## 9. Interfaccia e API
 
@@ -531,6 +555,10 @@ holds-splitter reconstruct <cartella> [--only <id,id,...>]
 holds-splitter export <cartella> --target <cartella>
 ```
 
+Opzioni aggiunte in fase 1: `analyze` accetta anche `--opening`, `--cell`, `--no-auto-cell`, `--margin`, `--glossy`, `--scale-from long|short`, e senza `--session` crea la sessione sotto la radice delle sessioni; `extract --force`; `reconstruct --parallel` e `--timeout-min`; `export --include-review`; comando `synthetic <file.glb>` che scrive il modello sintetico di prova (per il quale serve `--cell 1.2`, perché è molto più rado dei modelli reali). L'eseguibile è `src\HoldsSplitter.Cli\bin\Release\net8.0\holds-splitter.exe`.
+
+Il test di collegamento si lancia con `dotnet test --settings tests\link.runsettings`.
+
 `analyze` scrive anche un'immagine `analysis/labels-preview.png` con le regioni colorate e numerate sopra la foto, perché in questa fase è l'unico modo di vedere la divisione.
 
 Criteri: test dei §10.2 (escluse API e zone) e §10.3 superati; il test di collegamento passa; ogni comando stampa avanzamento e tempo impiegato.
@@ -550,7 +578,7 @@ Criteri: test API e test dell'interfaccia relativi superati; con un modello sint
 
 1. API per estrazione, prese, ricostruzione singola, anteprime, export.
 2. Schermata Prese con visualizzatore 3D, metriche, stati, ritocco parametrico e correzioni locali.
-3. Generazione delle anteprime nel browser e schermata Esporta.
+3. Generazione delle anteprime nel browser, senza sfondo (§6.10), e schermata Esporta.
 4. Ritorno all'identificazione con riestrazione delle sole regioni cambiate.
 
 Criteri: test relativi superati; il test di collegamento passa; con un modello sintetico l'intero percorso, dalla nuova sessione alle cartelle `Hold<n>`, funziona nel browser.
@@ -588,7 +616,7 @@ Elaborazione, per ciascuno dei tre modelli: `analyze`, `extract`, `reconstruct`,
 Da controllare:
 
 - **Tempi e memoria** di ogni comando per ciascun modello: chiedi all'utente di riportarli.
-- **Scala**: la proporzione misurata dovrebbe essere circa 2,13:1 e con 1200×560 non deve comparire l'avviso sulla proporzione.
+- **Scala**: nella prova leggera la proporzione misurata è 2,086 (Red), 2,093 (Multicolor) e 2,140 (Black), contro 2,143 dichiarata. In Red e Multicolor alcune prese sono tagliate dal bordo destro: guardare la riga "Scala alternativa" e gli avvisi "oltre il bordo", e se compaiono rianalizzare con `--scale-from short`, confrontando poi le misure con il calibro.
 - **Numero di regioni**: 31 per Red, 39 per Black, circa 35 per Multicolor.
 - **Immagine delle regioni**: ogni presa ha una regione sola e intera; nel modello Multicolor sono attesi due gruppi fusi.
 - **Misure**: due o tre prese reali misurate con un calibro, confrontate con l'ingombro riportato dallo strumento. Attesa una differenza entro 2 mm, a parità di scala corretta.
@@ -601,7 +629,7 @@ Da controllare:
 - Creazione di una sessione sul modello Red, interruzione e ripresa.
 - Separazione delle prese fuse nel modello Multicolor con lo strumento "dividi"; unione dei frammenti del volume azzurro.
 - Ritocco di due o tre prese imperfette con i parametri e le correzioni locali: migliorano davvero?
-- Scarto di una presa, export, verifica nell'applicazione principale con le anteprime.
+- Scarto di una presa, export, verifica nell'applicazione principale con le anteprime, che devono risultare senza sfondo.
 - Tempo complessivo necessario per portare un pannello dal file alle prese esportate.
 
 ### 12.3 Checkpoint 3: prese lucide
@@ -635,3 +663,84 @@ Da controllare:
 | Memoria insufficiente sul modello Black | Lettura a blocchi, due soli array lunghi quanto i vertici, flussi su disco per regione |
 | Tempi lunghi della ricostruzione su decine di prese | Riduzione della nuvola con la griglia; numero di ricostruzioni in parallelo configurabile, predefinito 2 |
 | Differenze di nome dei filtri PyMeshLab tra versioni | Verifica in fase 0 e versioni fissate |
+
+## Registro di avanzamento
+
+Serve a riprendere il lavoro se la sessione di coordinamento si interrompe: si riparte dalla prima fase non completata.
+
+### 2026-12-07 — Fase 0: completata
+
+Esito verificato dal coordinatore: `dotnet build` senza avvisi; `dotnet test` 4 superati (3 Core, 1 Api); `pytest` 14 superati; `npm run build` e `npm test` (3 superati) in `web/`; `-m holds_worker --help` e `reconstruct --help` rispondono con gli argomenti del §6.8.
+
+Scostamenti, tutti di scheletro e riportati nel README:
+
+- aggiunti `global.json` e `Directory.Build.props`;
+- aggiunti l'endpoint `GET /api/health` e una pagina minima, per verificare porta, inoltro di Vite e file statici;
+- aggiunte le chiavi `HoldsSplitter:WorkerDirectory` e `HoldsSplitter:WebDistPath`;
+- Open3D non installato.
+
+Decisioni del coordinatore:
+
+- il tempo massimo per presa lo applica il lanciatore C# terminando il processo (§6.8 aggiornato);
+- riduzione della nuvola al passo 4: libera tra il filtro a griglia di PyMeshLab con normali rinormalizzate e una griglia in NumPy, perché i colori della nuvola non servono al passo 10 (§6.8 aggiornato);
+- `npm audit` segnala 4 vulnerabilità in dipendenze di vite 5.2.0 e vitest 1.6.0 (esbuild, tinypool). Le versioni restano quelle fissate dal piano, uguali all'applicazione principale: lo strumento è locale e a utente singolo. Da segnalare all'utente al checkpoint 1.
+
+Questioni aperte passate alla fase 1: risoluzione dei percorsi relativi alla cartella dello strumento (`PythonPath`, `SessionsRoot`, `WorkerDirectory`); i filtri `meshing_repair_non_manifold_*` sono solo elencati, non provati.
+
+### 2026-12-07 — Fase 1: implementata, in attesa dell'esito del checkpoint utente 1
+
+Esito verificato dal coordinatore: `dotnet build` senza avvisi; `dotnet test` 75 superati (74 Core, 1 Api) in circa 10 s; `pytest` 20 superati in circa 30 s; test di collegamento superato; riga di comando eseguita di fila su un modello sintetico (`synthetic`, `inspect`, `analyze`, `extract`, `reconstruct`, `export`) fino alle cartelle `Hold<n>`.
+
+Prova leggera del §1.2 (eseguita dall'agente, una regione per modello, pannello 1200×560):
+
+| | Red | Multicolor | Black |
+|---|---|---|---|
+| Sessione in `sessions/` | `20261207-192902-red-prova-leggera` | `20261207-192931-multicolor-prova-leggera` | `20261207-193007-black-prova-leggera` |
+| Regioni trovate | 31 | 35 | 39 |
+| Proporzione misurata | 2,086 | 2,093 | 2,140 |
+| Seme / regione | 1407505646 / 30 | 1080348686 / 12 | 4059234428 / 3 |
+| analyze | 2,8 s, 454 MB | 3,9 s, 442 MB | 4,6 s, 438 MB |
+| extract | 1,0 s, 178 MB | 2,1 s, 228 MB | 3,2 s, 264 MB |
+| reconstruct (worker) | 4,4 s, 219 MB | 4,3 s, 246 MB | 12,8 s, 615 MB |
+| Presa | valida, 43×105×19 mm, ricostruito 2,1% | valida, 90×83×25 mm, 3,7% | valida, 130×98×51 mm, 13,0% |
+
+I tempi di lettura sono probabilmente con i file già nella cache del sistema.
+
+Un giro di correzione chiesto dal coordinatore: opzione `--scale-from long|short` e diagnostica dei dati fuori dal rettangolo (§6.3 aggiornato). Motivo: in Red e Multicolor la proporzione misurata è più bassa della dichiarata del 2,3–2,7% e alcune prese sono tagliate dal bordo destro, quindi la scala dal lato lungo potrebbe ingrandire le prese; lo scarto resta sotto la soglia di avviso del 3%. Le due aggiunte non sono state provate sui modelli reali.
+
+Scostamenti accettati (elenco completo nel README): divisione per 0,99 dei lati misurati; `color.bin` tra i raster; gonna di punti e base erosa nel worker; contorno di estrazione per la verifica dell'ingombro; "da rivedere" per le regioni che toccano il bordo; generatore sintetico nel nucleo (`HoldsSplitter.Core/Synthetic`) per il comando `synthetic`; opzioni in più nella CLI.
+
+Limiti noti:
+
+- sul modello sintetico la cella automatica sale a 3,7 mm e la semisfera fallisce la verifica dell'ingombro; con `--cell 1.2` passa. Sui modelli reali la cella resta 0,5 mm;
+- le prese sintetiche escono circa 1,5 mm per lato più larghe alla base (semisfera 53 mm invece di 50): da confrontare con il calibro sui modelli reali;
+- la specchiatura è verificata solo sul sintetico con la forma a L;
+- il volume azzurro di Multicolor resta diviso in tre regioni (6, 7, 8) e la regione 30 fonde tre prese: si correggono a mano con l'interfaccia della fase 2.
+
+Da decidere con l'utente al checkpoint: lato da usare per la scala di Red e Multicolor; vulnerabilità di `npm audit`.
+
+### 2026-12-07 — Fase 1: correzione del rettangolo del pannello dopo la prima prova dell'utente
+
+L'utente ha lanciato `analyze` su Red: 14.302 vertici di prese oltre il bordo destro del rettangolo (fino a 48,5 mm), prese 9, 13 e 22 tagliate. Causa accertata dall'agente: i lati erano misurati con percentili sul numero di vertici, che dove la scansione è rada scartano pannello vero; nel calcolo entravano anche i punti delle prese.
+
+Correzione (sostituisce il passo 4 del §6.2 e la divisione per 0,99 del §6.3): il rettangolo si cerca sui soli campioni vicini alla superficie del pannello; ogni bordo è misurato in 60 fasce trasversali come ultimo campione di pannello raggiunto senza buchi oltre l'8% del lato, scartando le fasce con una presa sul bordo, e vale la mediana delle fasce. Dettagli nel README.
+
+Verifica (una sola analisi per modello, eseguita dall'agente): Red 1200×565,4 mm, proporzione 2,123, 31 regioni, nessuna tocca il bordo; Multicolor 1200×564,7 mm, proporzione 2,125, 35 regioni, nessuna tocca il bordo; nessun avviso. Lo scarto tra scala dal lato lungo e dal lato corto è sceso sotto l'1%. Black non è stato rianalizzato. Il coordinatore ha controllato l'immagine delle regioni di Red: le prese del bordo destro sono intere.
+
+Esito dei test dopo la correzione: 76 .NET, 20 pytest e collegamento superati. Problema aperto: `RegionEditTests.HistoryKeepsTenVersions` è fallito una volta su cinque esecuzioni della suite (non riprodotto da solo): probabile dipendenza dai tempi del file system nella storia delle etichette. Da accertare e correggere all'inizio della fase 2, che lavora sulle stesse operazioni.
+
+Le sessioni create prima della correzione (`20261207-210003-red` e le tre `-prova-leggera`) hanno il rettangolo vecchio: il checkpoint va rifatto da `analyze`.
+
+### 2026-12-07 — Checkpoint utente 1: superato
+
+Esito dell'utente: la qualità delle prese rosse va bene. Ci sono messe a punto da fare, che l'utente valuterà alla fine dell'implementazione dello strumento: non bloccano le fasi successive. Black e Multicolor sono stati avviati dall'utente; nessun esito riportato.
+
+Nuove istruzioni dell'utente, recepite nel piano:
+
+- commit del coordinatore dopo ogni fase validata e prima della successiva, sul branch `holds-splittere-generator` (§1.1). L'utente lo ha indicato come "holds-spiltter-generator"; il branch esistente e attivo nel repository ha il nome qui riportato;
+- file `.glb` e `.png` esclusi dai commit (§8, `.gitignore`);
+- immagini di anteprima dei modelli senza sfondo (§5.3, §6.10, fase 3, §12.2).
+
+Prossimo passo: su comando dell'utente, commit delle fasi 0 e 1, poi fase 2. All'inizio della fase 2 va accertato il test instabile `HistoryKeepsTenVersions`.
+
+Nota precedente, superata: attendere l'esito del checkpoint 1. Se segnala problemi di qualità, correggerli prima di avviare la fase 2.

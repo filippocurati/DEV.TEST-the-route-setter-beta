@@ -1,0 +1,302 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using HoldsSplitter.Core.Holds;
+using HoldsSplitter.Core.Regions;
+
+namespace HoldsSplitter.Core.Reconstruction;
+
+/// <summary>
+/// Parte di <c>metrics.json</c> letta da C#; il resto del file resta disponibile in <see cref="Extra"/>.
+/// </summary>
+public sealed class ReconstructionMetrics
+{
+    /// <summary>Vero se tutte le verifiche sono superate.</summary>
+    public bool ChecksPassed { get; set; }
+
+    /// <summary>Esito di ogni verifica.</summary>
+    public Dictionary<string, bool> Checks { get; set; } = [];
+
+    /// <summary>Nomi delle verifiche fallite.</summary>
+    public List<string> FailedChecks { get; set; } = [];
+
+    /// <summary>Quota di superficie inventata dal riempimento.</summary>
+    public double ReconstructedAreaRatio { get; set; }
+
+    /// <summary>Numero di triangoli.</summary>
+    public int Triangles { get; set; }
+
+    /// <summary>Volume in mm³.</summary>
+    public double VolumeMm3 { get; set; }
+
+    /// <summary>Colore medio lineare.</summary>
+    public double[] MeanColorLinear { get; set; } = [0.5, 0.5, 0.5];
+
+    /// <summary>Avvisi del worker.</summary>
+    public List<string> Warnings { get; set; } = [];
+
+    /// <summary>
+    /// Memoria di picco misurata dal worker stesso, in MB. Su Windows il <c>python.exe</c> della <c>.venv</c> è un
+    /// lanciatore che avvia l'interprete come processo figlio: la misura dal lato C# vedrebbe solo il lanciatore.
+    /// </summary>
+    public double? PeakMemoryMb { get; set; }
+
+    /// <summary>Altri campi.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>
+/// Esito della ricostruzione di una presa.
+/// </summary>
+/// <param name="RegionId">Identificativo.</param>
+/// <param name="Status">Stato risultante.</param>
+/// <param name="Run">Esito del processo.</param>
+/// <param name="Metrics">Metriche, se scritte.</param>
+public sealed record ReconstructionOutcome(int RegionId, HoldStatus Status, ReconstructionRun Run, ReconstructionMetrics? Metrics);
+
+/// <summary>
+/// Ricostruzione delle prese di una sessione: scrive <c>params.json</c>, lancia il worker, legge le metriche
+/// e assegna lo stato automatico (§6.8).
+/// </summary>
+public static class HoldReconstructor
+{
+    /// <summary>Soglia di <c>reconstructedAreaRatio</c> oltre la quale la presa è da rivedere.</summary>
+    public const double MaxReconstructedAreaRatio = 0.15;
+
+    /// <summary>Quota di celle senza dati oltre la quale la presa è da rivedere.</summary>
+    public const double MaxNoDataFraction = 0.10;
+
+    /// <summary>
+    /// Elenca le prese ricostruibili: <c>raw.ply</c> presente, estrazione aggiornata rispetto alle regioni correnti, non scartate.
+    /// </summary>
+    public static IReadOnlyList<int> ListReconstructable(string sessionDirectory, RegionsDocument regions, IReadOnlyCollection<int>? onlyIds, out List<string> skipped)
+    {
+        skipped = [];
+        var result = new List<int>();
+        var holdsDirectory = Path.Combine(sessionDirectory, "holds");
+        foreach (var region in regions.Regions)
+        {
+            if (onlyIds is not null && !onlyIds.Contains(region.Id))
+            {
+                continue;
+            }
+
+            var directory = Path.Combine(holdsDirectory, region.Id.ToString(CultureInfo.InvariantCulture));
+            var hold = JsonFiles.ReadIfExists<HoldDocument>(Path.Combine(directory, HoldDocument.FileNames.Hold));
+            if (hold is null || !File.Exists(Path.Combine(directory, HoldDocument.FileNames.Raw)))
+            {
+                skipped.Add($"{region.Id}: non estratta");
+                continue;
+            }
+
+            if (hold.MaskFingerprint != region.Fingerprint)
+            {
+                skipped.Add($"{region.Id}: estrazione non aggiornata");
+                continue;
+            }
+
+            if (hold.Status == HoldStatus.Discarded)
+            {
+                skipped.Add($"{region.Id}: scartata");
+                continue;
+            }
+
+            result.Add(region.Id);
+        }
+
+        if (onlyIds is not null)
+        {
+            foreach (var id in onlyIds.Where(id => regions.Regions.All(region => region.Id != id)))
+            {
+                skipped.Add($"{id}: regione inesistente");
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Ricostruisce le prese indicate, con al massimo <paramref name="parallelism"/> processi in parallelo.
+    /// </summary>
+    public static async Task<IReadOnlyList<ReconstructionOutcome>> ReconstructAsync(
+        string sessionDirectory,
+        IReadOnlyList<int> holdIds,
+        IReconstructionWorker worker,
+        TimeSpan timeout,
+        int parallelism,
+        IProgress<PipelineProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var outcomes = new List<ReconstructionOutcome>();
+        var gate = new object();
+        var completed = 0;
+        await Parallel.ForEachAsync(
+            holdIds,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallelism), CancellationToken = cancellationToken },
+            async (id, token) =>
+            {
+                var holdProgress = progress is null
+                    ? null
+                    : new Progress<PipelineProgress>(update => progress.Report(update with
+                    {
+                        Fraction = (completed + update.Fraction) / holdIds.Count,
+                        Message = $"Presa {id}: {update.Message}",
+                    }));
+                var outcome = await ReconstructOneAsync(sessionDirectory, id, worker, timeout, holdProgress, token).ConfigureAwait(false);
+                lock (gate)
+                {
+                    outcomes.Add(outcome);
+                    completed++;
+                    progress?.Report(new PipelineProgress("ricostruzione", (double)completed / holdIds.Count,
+                        $"Presa {id}: {DescribeStatus(outcome.Status)} in {outcome.Run.DurationSeconds:0.0} s ({completed}/{holdIds.Count})"));
+                }
+            }).ConfigureAwait(false);
+        return outcomes.OrderBy(outcome => outcome.RegionId).ToList();
+    }
+
+    /// <summary>
+    /// Ricostruisce una presa e aggiorna <c>hold.json</c>.
+    /// </summary>
+    public static async Task<ReconstructionOutcome> ReconstructOneAsync(
+        string sessionDirectory,
+        int holdId,
+        IReconstructionWorker worker,
+        TimeSpan timeout,
+        IProgress<PipelineProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var directory = Path.Combine(sessionDirectory, "holds", holdId.ToString(CultureInfo.InvariantCulture));
+        var holdPath = Path.Combine(directory, HoldDocument.FileNames.Hold);
+        var hold = JsonFiles.Read<HoldDocument>(holdPath);
+        var paramsPath = Path.Combine(directory, HoldDocument.FileNames.Params);
+        JsonFiles.WriteAtomic(paramsPath, BuildParams(hold));
+        var reconPath = Path.Combine(directory, HoldDocument.FileNames.Recon);
+        var metricsPath = Path.Combine(directory, HoldDocument.FileNames.Metrics);
+        foreach (var stale in new[] { reconPath, metricsPath })
+        {
+            if (File.Exists(stale))
+            {
+                File.Delete(stale);
+            }
+        }
+
+        var run = new ReconstructionRun();
+        ReconstructionMetrics? metrics = null;
+        try
+        {
+            var result = await worker.RunAsync(
+                new WorkerRequest(Path.Combine(directory, HoldDocument.FileNames.Raw), paramsPath, reconPath, metricsPath, timeout),
+                progress,
+                cancellationToken).ConfigureAwait(false);
+            run.ExitCode = result.ExitCode;
+            run.TimedOut = result.TimedOut;
+            run.DurationSeconds = Math.Round(result.Duration.TotalSeconds, 2);
+            run.PeakMemoryMb = Math.Round(result.PeakMemoryMb, 1);
+            run.Message = string.IsNullOrWhiteSpace(result.ErrorTail) ? null : result.ErrorTail;
+            if (File.Exists(metricsPath))
+            {
+                metrics = JsonFiles.Read<ReconstructionMetrics>(metricsPath);
+                if (metrics.PeakMemoryMb is { } workerPeak)
+                {
+                    run.PeakMemoryMb = Math.Max(run.PeakMemoryMb, Math.Round(workerPeak, 1));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or InvalidDataException or System.ComponentModel.Win32Exception)
+        {
+            run.ExitCode = 1;
+            run.Message = exception.Message;
+        }
+
+        run.FinishedAt = DateTimeOffset.UtcNow;
+        var (status, reasons) = DecideStatus(hold, run, metrics, File.Exists(reconPath));
+        hold = JsonFiles.Read<HoldDocument>(holdPath);
+        hold.LastReconstruction = run;
+        if (!hold.StatusSetByUser)
+        {
+            hold.Status = status;
+            hold.StatusReasons = reasons;
+        }
+
+        JsonFiles.WriteAtomic(holdPath, hold);
+        return new ReconstructionOutcome(holdId, hold.Status, run, metrics);
+    }
+
+    /// <summary>
+    /// Stato automatico: "da rivedere" se una verifica fallisce, se <c>reconstructedAreaRatio</c> supera 0,15,
+    /// se la regione ha più del 10% di celle senza dati o tocca il bordo del pannello; altrimenti "valida".
+    /// </summary>
+    public static (HoldStatus Status, List<string> Reasons) DecideStatus(HoldDocument hold, ReconstructionRun run, ReconstructionMetrics? metrics, bool meshWritten)
+    {
+        var reasons = new List<string>();
+        if (run.TimedOut)
+        {
+            return (HoldStatus.Failed, ["tempo massimo scaduto"]);
+        }
+
+        if (run.ExitCode is not (0 or 2) || !meshWritten || metrics is null)
+        {
+            return (HoldStatus.Failed, [$"ricostruzione fallita (codice {run.ExitCode})"]);
+        }
+
+        if (run.ExitCode == 2 || !metrics.ChecksPassed)
+        {
+            reasons.Add("verifiche fallite: " + string.Join(", ", metrics.FailedChecks));
+        }
+
+        if (metrics.ReconstructedAreaRatio > MaxReconstructedAreaRatio)
+        {
+            reasons.Add(string.Format(CultureInfo.InvariantCulture, "superficie ricostruita {0:0.0}% (oltre il {1:0}%)",
+                metrics.ReconstructedAreaRatio * 100, MaxReconstructedAreaRatio * 100));
+        }
+
+        if (hold.NoDataFraction > MaxNoDataFraction)
+        {
+            reasons.Add(string.Format(CultureInfo.InvariantCulture, "celle senza dati {0:0.0}% (oltre il {1:0}%)",
+                hold.NoDataFraction * 100, MaxNoDataFraction * 100));
+        }
+
+        if (hold.TouchesBorder)
+        {
+            reasons.Add("la regione tocca il bordo del pannello");
+        }
+
+        return (reasons.Count == 0 ? HoldStatus.Valid : HoldStatus.ToReview, reasons);
+    }
+
+    /// <summary>Testo italiano di uno stato.</summary>
+    public static string DescribeStatus(HoldStatus status) => status switch
+    {
+        HoldStatus.Extracted => "estratta",
+        HoldStatus.Valid => "valida",
+        HoldStatus.ToReview => "da rivedere",
+        HoldStatus.Discarded => "scartata",
+        _ => "fallita",
+    };
+
+    /// <summary>Contenuto di <c>params.json</c> per il worker.</summary>
+    public static Dictionary<string, object?> BuildParams(HoldDocument hold)
+    {
+        var settings = hold.Reconstruction;
+        return new Dictionary<string, object?>
+        {
+            ["holdId"] = hold.RegionId,
+            ["cutHeightMm"] = settings.CutHeightMm,
+            ["voxelMm"] = settings.VoxelMm,
+            ["poissonDepth"] = settings.PoissonDepth,
+            ["targetTriangles"] = settings.TargetTriangles,
+            ["maxTriangles"] = settings.MaxTriangles,
+            ["smoothingIterations"] = settings.SmoothingIterations,
+            ["contour"] = hold.ExtractionContour,
+            ["regionContour"] = hold.Contour,
+            ["corrections"] = settings.Corrections.Select(correction => new Dictionary<string, object>
+            {
+                ["center"] = correction.Center,
+                ["radiusMm"] = correction.RadiusMm,
+                ["mode"] = correction.Mode,
+            }).ToList(),
+            ["fallbackColorSrgb"] = hold.MeanColorSrgb,
+        };
+    }
+}
