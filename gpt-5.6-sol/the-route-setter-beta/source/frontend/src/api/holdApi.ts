@@ -11,6 +11,8 @@ export interface HoldManifest {
   readonly modelUrl: string;
   readonly colliderUrl: string | null;
   readonly colliderStatus: ColliderStatus;
+  /** Motivo leggibile del fallimento del collider; valorizzato dal backend solo per lo stato Failed. */
+  readonly colliderFailureReason?: string | null;
   readonly optionalAssetUrls: readonly string[];
 }
 
@@ -21,9 +23,35 @@ export interface HoldColliderDocument {
   readonly indices: readonly number[];
 }
 
-/** Richiede il solo manifest leggero del catalogo. */
+/** Richiede e valida il solo manifest leggero del catalogo. */
 export async function fetchHoldManifest(signal?: AbortSignal): Promise<readonly HoldManifest[]> {
-  return fetchJson<readonly HoldManifest[]>('/api/holds', 'Impossibile caricare il catalogo delle prese.', { signal });
+  const data = await fetchJson<unknown>('/api/holds', 'Impossibile caricare il catalogo delle prese.', { signal });
+  if (!Array.isArray(data) || data.some(row => !hasValidReadiness(row, false)
+    || !isApiPath(row.modelUrl) || (row.previewUrl !== null && !isApiPath(row.previewUrl))
+    || !Array.isArray(row.optionalAssetUrls) || !row.optionalAssetUrls.every(isApiPath))
+    || new Set(data.map(row => row.id)).size !== data.length) {
+    throw new AppError('Catalogo delle prese non valido.', { category: 'Parsing' });
+  }
+  return data as HoldManifest[];
+}
+
+/** Accetta soltanto percorsi relativi alle API della stessa origine. */
+function isApiPath(value: unknown): value is string {
+  return typeof value === 'string' && /^\/api\/[^\s\\]+$/.test(value);
+}
+
+/**
+ * Verifica id, stato, URL del collider e motivo del fallimento comuni a manifest e readiness.
+ * La readiness esige l'URL canonico della presa; il manifest accetta qualunque percorso delle API.
+ */
+function hasValidReadiness(row: unknown, exactColliderUrl = true): row is HoldReadiness & Record<string, unknown> {
+  if (!row || typeof row !== 'object') return false;
+  const { id, colliderStatus, colliderUrl, colliderFailureReason } = row as Record<string, unknown>;
+  const readyUrl = exactColliderUrl ? colliderUrl === `/api/holds/${id}/collider` : isApiPath(colliderUrl);
+  return typeof id === 'string' && /^Hold\d+$/.test(id)
+    && ['Missing', 'Pending', 'Ready', 'Failed'].includes(colliderStatus as string)
+    && (colliderStatus === 'Ready' ? readyUrl : colliderUrl === null)
+    && (colliderFailureReason === undefined || colliderFailureReason === null || typeof colliderFailureReason === 'string');
 }
 
 /** Scarica un asset binario verificando lo stato HTTP. */
@@ -62,15 +90,13 @@ export interface HoldReadiness {
   readonly id: string;
   readonly colliderStatus: ColliderStatus;
   readonly colliderUrl: string | null;
+  readonly colliderFailureReason?: string | null;
 }
 
 /** Richiede e valida soltanto gli stati dei job del catalogo corrente. */
 export async function fetchHoldReadiness(signal?: AbortSignal): Promise<readonly HoldReadiness[]> {
   const data = await fetchJson<unknown>('/api/holds/status', 'Impossibile aggiornare la disponibilita delle prese.', { signal, cache: 'no-store' });
-  if (!Array.isArray(data) || data.some(row => !row || typeof row !== 'object'
-    || typeof row.id !== 'string' || !/^Hold\d+$/.test(row.id)
-    || !['Missing', 'Pending', 'Ready', 'Failed'].includes(row.colliderStatus)
-    || (row.colliderStatus === 'Ready' ? row.colliderUrl !== `/api/holds/${row.id}/collider` : row.colliderUrl !== null))
+  if (!Array.isArray(data) || data.some(row => !hasValidReadiness(row, true))
     || new Set(data.map(row => row.id)).size !== data.length) {
     throw new AppError('Disponibilita delle prese non valida.', { category: 'Parsing' });
   }

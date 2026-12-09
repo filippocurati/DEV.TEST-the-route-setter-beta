@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Group, type LoadingManager } from 'three';
 import type { HoldManifest } from '../../src/api/holdApi';
 import { AppError } from '../../src/errors/AppError';
-import { loadHoldModel } from '../../src/holds/holdResources';
+import { assertPlausibleHoldCollider, assertSupportedGlb, loadHoldModel } from '../../src/holds/holdResources';
 
 const { parse } = vi.hoisted(() => ({ parse: vi.fn() }));
 vi.mock('three/examples/jsm/loaders/GLTFLoader.js', () => ({
@@ -57,5 +57,82 @@ describe('caricamento modello sicuro CON02', () => {
     }), { status: 500 })));
     await expect(loadHoldModel(definition)).rejects.toMatchObject({ errorId, requestId: 'model-request' });
     expect(parse).not.toHaveBeenCalled();
+  });
+
+  it('rifiuta con messaggio esplicito un GLB compresso senza invocare il loader', async () => {
+    vi.stubGlobal('window', { location: { href: 'http://localhost/' } });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(
+      new Response(glb({ asset: { version: '2.0' }, extensionsUsed: ['KHR_draco_mesh_compression'] })),
+    )));
+    await expect(loadHoldModel(definition)).rejects.toMatchObject({
+      name: 'AppError', category: 'AssetLoad',
+      publicMessage: 'GLB compresso (Draco o meshopt) non supportato: esporta il modello senza compressione.',
+    });
+    expect(parse).not.toHaveBeenCalled();
+  });
+});
+
+/** Compone un GLB minimo con il solo chunk JSON indicato. */
+function glb(json: unknown): ArrayBuffer {
+  const text = new TextEncoder().encode(JSON.stringify(json));
+  const padded = Math.ceil(text.length / 4) * 4;
+  const bytes = new Uint8Array(20 + padded).fill(0x20);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, bytes.length, true);
+  view.setUint32(12, padded, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  bytes.set(text, 20);
+  return bytes.buffer;
+}
+
+describe('controlli sugli asset eterogenei', () => {
+  it.each([
+    [{ extensionsUsed: ['KHR_draco_mesh_compression'] }, true],
+    [{ extensionsRequired: ['EXT_meshopt_compression'], extensionsUsed: ['EXT_meshopt_compression'] }, true],
+    // meshopt facoltativo ha un buffer di ripiego leggibile senza decoder.
+    [{ extensionsUsed: ['EXT_meshopt_compression'] }, false],
+    [{ extensionsUsed: ['KHR_materials_unlit'] }, false],
+    [{}, false],
+  ])('riconosce la compressione dichiarata in %o', (json, compressed) => {
+    const check = (): void => assertSupportedGlb(glb({ asset: { version: '2.0' }, ...json }));
+    if (compressed) expect(check).toThrow(/Draco o meshopt/);
+    else expect(check).not.toThrow();
+  });
+
+  it('lascia al loader i contenuti che non sono GLB interpretabili', () => {
+    expect(() => assertSupportedGlb(new Uint8Array([1, 2, 3]).buffer)).not.toThrow();
+    const broken = new Uint8Array(glb({}));
+    broken[20] = 0x5b;
+    expect(() => assertSupportedGlb(broken.buffer)).not.toThrow();
+  });
+
+  /** Parallelepipedo con base alla quota indicata. */
+  const box = (half: number, depth: number, baseZ = 0): number[] => [-half, half].flatMap(
+    (x) => [-half, half].flatMap((y) => [baseZ, baseZ + depth].flatMap((z) => [x, y, z])),
+  );
+
+  it.each([
+    ['piede da 2 cm', box(0.01, 0.008)],
+    ['macro da 55 cm', box(0.19, 0.2)],
+    ['presa storica da 1 m', box(0.35, 0.3)],
+    ['base entro 2 mm dal piano', box(0.05, 0.04, 0.0015)],
+    ['base appena sotto il piano', box(0.05, 0.04, -0.002)],
+  ])('accetta %s', (_name, vertices) => {
+    expect(() => assertPlausibleHoldCollider(vertices)).not.toThrow();
+  });
+
+  it.each([
+    ['pivot al centro del volume', box(0.05, 0.04, -0.02), /pivot della presa non e sul retro: la base dista 20\.0 mm/],
+    ['pivot staccato dal retro', box(0.05, 0.04, 0.0125), /la base dista 12\.5 mm dal piano di appoggio \(massimo 2 mm\)/],
+    ['modello in millimetri', box(50, 40), /Dimensione della presa non plausibile: 147.0 m /],
+    ['modello microscopico', box(0.001, 0.001), /Dimensione della presa non plausibile: 3\.0 mm /],
+  ])('rifiuta %s con un messaggio specifico e non oscurato', (_name, vertices, message) => {
+    let thrown: unknown;
+    try { assertPlausibleHoldCollider(vertices); } catch (error) { thrown = error; }
+    expect(thrown).toBeInstanceOf(AppError);
+    expect((thrown as AppError).publicMessage).toMatch(message);
+    expect((thrown as AppError).category).toBe('AssetLoad');
   });
 });

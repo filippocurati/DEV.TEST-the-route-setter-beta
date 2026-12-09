@@ -120,13 +120,10 @@ export class HoldOverlay {
     const showMenu = Boolean(selected?.screenBounds.visible) && snapshot.mode !== 'attach-targeting' && !snapshot.exporting;
     this.menu.hidden = !showMenu;
     this.root.hidden = snapshot.exporting;
+    // Le frecce vanno mostrate prima del layout: da nascoste non hanno dimensioni misurabili.
+    this.moveHandles.hidden = snapshot.mode !== 'moving' || !selected?.screenBounds.visible || snapshot.exporting;
+    this.rotationHandles.hidden = snapshot.mode !== 'rotating' || !selected?.screenBounds.visible || snapshot.exporting;
     if (selected && showMenu) {
-      const centerX = (selected.screenBounds.left + selected.screenBounds.right) / 2;
-      const top = selected.screenBounds.top;
-      const menuWidth = Math.max(this.menu.offsetWidth, 1);
-      const menuHeight = Math.max(this.menu.offsetHeight, 1);
-      this.menu.style.left = `${Math.max(8, Math.min(this.container.clientWidth - menuWidth - 8, centerX - menuWidth / 2))}px`;
-      this.menu.style.top = `${Math.max(8, Math.min(this.container.clientHeight - menuHeight - 8, top - menuHeight - 8))}px`;
       const detached = selected.physicalState === 'detached';
       this.buttons.get('attach')!.disabled = !detached;
       this.buttons.get('detach')!.disabled = detached;
@@ -135,8 +132,6 @@ export class HoldOverlay {
       this.positionHandles(snapshot);
     }
     this.hint.hidden = snapshot.mode === 'idle' || snapshot.exporting;
-    this.moveHandles.hidden = snapshot.mode !== 'moving' || !selected?.screenBounds.visible || snapshot.exporting;
-    this.rotationHandles.hidden = snapshot.mode !== 'rotating' || !selected?.screenBounds.visible || snapshot.exporting;
     if (snapshot.mode !== 'moving') this.finishMove(false);
     if (snapshot.mode !== 'rotating') this.finishRotation();
     this.updateDragIndicator(snapshot);
@@ -270,15 +265,24 @@ export class HoldOverlay {
     }
   }
 
-  /** Dispone le frecce fuori dal bounding box e centra la rotazione sul contatto. */
+  /** Dispone popup e frecce su fasce distinte dentro il contenitore e centra la rotazione sul contatto. */
   private positionHandles(snapshot: InteractionSnapshot): void {
     const bounds = snapshot.selected!.screenBounds;
     const centerX = snapshot.selected!.contactScreenPoint?.x ?? (bounds.left + bounds.right) / 2;
     const centerY = snapshot.selected!.contactScreenPoint?.y ?? (bounds.top + bounds.bottom) / 2;
-    this.moveHandles.style.left = `${(bounds.left + bounds.right) / 2}px`;
-    this.moveHandles.style.top = `${(bounds.top + bounds.bottom) / 2}px`;
-    this.moveHandles.style.setProperty('--hold-half-width', `${(bounds.right - bounds.left) / 2}px`);
-    this.moveHandles.style.setProperty('--hold-half-height', `${(bounds.bottom - bounds.top) / 2}px`);
+    const layout = layoutHoldControls(
+      bounds,
+      { width: this.container.clientWidth, height: this.container.clientHeight },
+      { width: Math.max(this.menu.offsetWidth, 1), height: Math.max(this.menu.offsetHeight, 1) },
+      snapshot.mode === 'moving',
+      (this.moveHandles.firstElementChild as HTMLElement | null)?.offsetWidth,
+    );
+    this.menu.style.left = `${layout.menuLeft}px`;
+    this.menu.style.top = `${layout.menuTop}px`;
+    this.moveHandles.style.left = `${layout.centerX}px`;
+    this.moveHandles.style.top = `${layout.centerY}px`;
+    this.moveHandles.style.setProperty('--hold-half-width', `${layout.halfWidth}px`);
+    this.moveHandles.style.setProperty('--hold-half-height', `${layout.halfHeight}px`);
     this.rotationHandles.style.left = `${centerX}px`;
     this.rotationHandles.style.top = `${centerY}px`;
   }
@@ -342,6 +346,50 @@ export class HoldOverlay {
   private report(result: SceneActionResult): void {
     this.actions.feedback(result);
   }
+}
+
+const CONTROL_EDGE_PX = 8;
+const DEFAULT_HANDLE_PX = 32;
+
+/** Posizioni in pixel CSS del popup e del riquadro attorno a cui il CSS dispone le quattro frecce. */
+export interface HoldControlsLayout {
+  readonly menuLeft: number;
+  readonly menuTop: number;
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly halfWidth: number;
+  readonly halfHeight: number;
+}
+
+/**
+ * Limita il riquadro delle frecce al contenitore e, in modalita Sposta, riserva sopra la freccia "su"
+ * una fascia per il popup: le due fasce non si sovrappongono per nessuna dimensione della presa.
+ */
+export function layoutHoldControls(
+  bounds: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+  container: { readonly width: number; readonly height: number },
+  menu: { readonly width: number; readonly height: number },
+  moving: boolean,
+  handleSize = DEFAULT_HANDLE_PX,
+): HoldControlsLayout {
+  /** Vincola il valore all'intervallo dando precedenza al limite inferiore. */
+  const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+  // Il CSS pone ogni freccia a 0.25 lati dal riquadro: l'ingombro esterno e di 1.25 lati.
+  const reach = (handleSize || DEFAULT_HANDLE_PX) * 1.25 + CONTROL_EDGE_PX;
+  const left = clamp(bounds.left, reach, container.width - reach);
+  const right = clamp(bounds.right, left, container.width - reach);
+  const top = clamp(bounds.top, reach + (moving ? menu.height + CONTROL_EDGE_PX : 0), container.height - reach);
+  const bottom = clamp(bounds.bottom, top, container.height - reach);
+  return {
+    menuLeft: clamp((bounds.left + bounds.right) / 2 - menu.width / 2, CONTROL_EDGE_PX, container.width - menu.width - CONTROL_EDGE_PX),
+    menuTop: moving
+      ? top - reach - menu.height
+      : clamp(bounds.top - menu.height - CONTROL_EDGE_PX, CONTROL_EDGE_PX, container.height - menu.height - CONTROL_EDGE_PX),
+    centerX: (left + right) / 2,
+    centerY: (top + bottom) / 2,
+    halfWidth: (right - left) / 2,
+    halfHeight: (bottom - top) / 2,
+  };
 }
 
 /** Recupera un elemento obbligatorio dell'overlay e fallisce subito se il markup e incompleto. */

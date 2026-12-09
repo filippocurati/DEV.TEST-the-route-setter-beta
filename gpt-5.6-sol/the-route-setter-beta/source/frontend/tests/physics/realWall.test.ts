@@ -24,12 +24,13 @@ const SIDE_POSES = [
   { z: -2.75, valid: false },
   { z: -2.5, valid: false },
 ] as const;
-// Rapier 0.12.0, twist canonico: profondita native in mm nello stesso ordine di SIDE_POSES.
+// Rapier 0.12.0, twist canonico con base ancorata alla verticale del mondo (rollio nullo):
+// profondita native in mm nello stesso ordine di SIDE_POSES.
 const SIDE_DEPTHS_MM = {
-  Hold1: [0.011, 4.688, 1.357, 2.016, 0.676, 0.010, 1.359, 2.026, 4.935],
-  Hold2: [0.202, 4.425, 1.398, 2.082, 0.705, 0.165, 1.401, 2.095, 4.708],
+  Hold1: [0.011, 4.683, 1.356, 2.016, 0.676, 0.010, 1.359, 2.025, 4.935],
+  Hold2: [0.203, 4.419, 1.393, 2.082, 0.705, 0.166, 1.401, 2.095, 4.707],
 };
-const DEEP_DEPTHS_MM = { Hold1: 120.428, Hold2: 200.328 };
+const DEEP_DEPTHS_MM = { Hold1: 120.421, Hold2: 200.399 };
 const TOLERANCES = [
   { label: '1 mm', mm: 1, accepted: 3 },
   { label: '3 mm', mm: 3, accepted: 7 },

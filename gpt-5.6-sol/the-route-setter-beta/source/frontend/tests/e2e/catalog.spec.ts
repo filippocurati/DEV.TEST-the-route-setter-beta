@@ -68,7 +68,13 @@ test.describe('catalogo prese', () => {
     const scene = await page.evaluate(() => window.__ROUTE_SETTER_SCENE__);
     expect(scene?.holdInstanceIds).toEqual(['Hold1']);
     expect(scene?.holdStates.Hold1.physicalState).toBe('detached');
-    expect(scene!.selectedHoldPosition![2] - scene!.wallFrontReference[2]).toBeCloseTo(2, 4);
+    // Lo spawn e nel campo visivo: fra camera e parete, al massimo a 2 m dal punto inquadrato, col popup visibile.
+    const distance = (from: readonly number[], to: readonly number[]): number => Math.hypot(...from.map((value, index) => value - to[index]));
+    const cameraToHold = distance(scene!.cameraPosition, scene!.selectedHoldPosition!);
+    const cameraToWall = distance(scene!.cameraPosition, scene!.wallFrontReference);
+    expect(cameraToHold).toBeLessThan(cameraToWall);
+    expect(cameraToWall - cameraToHold).toBeLessThan(2.5);
+    await expect(page.getByRole('toolbar', { name: 'Azioni presa selezionata' })).toBeVisible();
     expect(scene?.holdStates.Hold1.localNormal).toEqual([0, 0, 1]);
     expect(scene?.holdStates.Hold1.intersectsAtSpawn).toBe(false);
     expect(requests).toContain('/api/holds/Hold1/model');
@@ -96,6 +102,8 @@ test.describe('catalogo prese', () => {
     expect(scene.holdStates.Hold2.spawnOffset).not.toEqual([0, 0]);
     expect(scene.holdStates.Hold1.intersectsAtSpawn).toBe(false);
     expect(scene.holdStates.Hold2.intersectsAtSpawn).toBe(false);
-    expect(scene.selectedHoldPosition![2] - scene.wallFrontReference[2]).toBeCloseTo(2, 4);
+    // Anche la seconda presa nasce nell'area inquadrata, con il popup disponibile.
+    expect(scene.selectedHoldId).toBe('Hold2');
+    await expect(page.getByRole('toolbar', { name: 'Azioni presa selezionata' })).toBeVisible();
   });
 });

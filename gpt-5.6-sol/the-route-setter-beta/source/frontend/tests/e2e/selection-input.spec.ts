@@ -399,8 +399,9 @@ test.describe('selezione e comandi contestuali 9UX', () => {
     const preview = await sceneState(page);
     expect(preview.dragPreview?.kind).toBe('move');
     expect(preview.selectedHoldPosition).toEqual(before.selectedHoldPosition);
-    expect(Math.abs(preview.dragPreview!.requested.x - preview.dragPreview!.start.x)).toBeGreaterThan(4);
-    expect(preview.dragPreview!.requested.y).toBeLessThan(preview.dragPreview!.start.y - 40);
+    // Il drag conserva l'offset di presa: il bersaglio e il contatto iniziale traslato del delta del puntatore.
+    expect(preview.dragPreview!.requested.x).toBeCloseTo(preview.dragPreview!.start.x, 3);
+    expect(preview.dragPreview!.requested.y).toBeCloseTo(preview.dragPreview!.start.y - 65, 3);
     await page.mouse.up();
     const after = await sceneState(page);
     expect(after.dragPreview).toBeNull();

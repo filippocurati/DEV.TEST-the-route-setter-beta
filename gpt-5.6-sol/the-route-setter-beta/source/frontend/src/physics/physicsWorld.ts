@@ -13,6 +13,10 @@ const CHARACTER_OFFSET_METERS = 0.001;
 const COLLISION_MARGIN_METERS = 0.001;
 // Margine di arrotondamento WASM float32, distinto dalla tolleranza geometrica.
 export const CONTACT_NUMERICAL_EPSILON = 0.000002;
+// Sonda per i contatti degeneri fra hull: spostamenti di 20 micrometri fuori da ogni piano comune.
+const DEGENERATE_PROBE_METERS = 0.00002;
+const DEGENERATE_PROBE_DIRECTIONS = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]
+  .map(([x, y, z]) => new Vector3(x, y, z).normalize());
 
 /** Arresto conservativo di una trasformazione incrementale, senza modificare il corpo. */
 export interface PosePathValidation {
@@ -237,12 +241,20 @@ export class PhysicsWorld {
       const contact = normalizedMoving && normalizedOther
         ? normalizedOther.contactShape(ZERO_GRAVITY, candidate.rotation(), normalizedMoving, relative, rotation, prediction * 100)
         : candidate.contactShape(shape, translation, rotation, prediction);
-      const contactDistance = contact ? contact.distance / (normalizedMoving && normalizedOther ? 100 : 1) : prediction;
+      let contactDistance = contact ? contact.distance / (normalizedMoving && normalizedOther ? 100 : 1) : prediction;
       // Le query di contatto possono produrre profondita spurie su triangoli molto allungati.
       // Un contatto negativo deve essere confermato dalla query nativa di intersezione.
-      const intersects = normalizedMoving && normalizedOther
+      let intersects = normalizedMoving && normalizedOther
         ? normalizedOther.intersectsShape(ZERO_GRAVITY, candidate.rotation(), normalizedMoving, relative, rotation)
         : candidate.intersectsShape(shape, translation, rotation);
+      // Due hull con retro complanare (stesso pannello) degenerano GJK/EPA: distanza ~0 anche se compenetrati.
+      if (normalizedMoving && normalizedOther && Math.abs(contactDistance) <= CONTACT_NUMERICAL_EPSILON) {
+        const probed = this.probeDegenerateContact(normalizedOther, candidate.rotation(), normalizedMoving, relative, rotation);
+        if (probed !== null) {
+          contactDistance = probed;
+          intersects = true;
+        }
+      }
       const contradictory = (intersects && (!contact || contactDistance > CONTACT_NUMERICAL_EPSILON))
         || (contactDistance < -CONTACT_NUMERICAL_EPSILON && !intersects);
       const candidateTolerance = candidate.handle === this.wallCollider.handle
@@ -271,6 +283,31 @@ export class PhysicsWorld {
       return { ...uncertainContacts[0], margin: 0, uncertain: true };
     }
     return { distance, margin, tolerance, blocker, handle, uncertain: false };
+  }
+
+  /**
+   * Distingue il semplice contatto dalla compenetrazione quando la query diretta riporta distanza ~0.
+   * Ripete il contatto su pose spostate di pochi micrometri in direzioni non complanari e restituisce
+   * la penetrazione piu profonda confermata dall'intersezione, oppure null se le forme si toccano soltanto.
+   */
+  private probeDegenerateContact(
+    other: RAPIER.Shape,
+    otherRotation: RAPIER.Rotation,
+    moving: RAPIER.Shape,
+    relative: Vector3,
+    rotation: RAPIER.Rotation,
+  ): number | null {
+    let deepest: number | null = null;
+    for (const direction of DEGENERATE_PROBE_DIRECTIONS) {
+      const probe = relative.clone().addScaledVector(direction, DEGENERATE_PROBE_METERS * 100);
+      const contact = other.contactShape(ZERO_GRAVITY, otherRotation, moving, probe, rotation, 0);
+      if (!contact) continue;
+      const distance = contact.distance / 100;
+      // La profondita varia al piu quanto lo spostamento: oltre quel margine la compenetrazione e reale.
+      if (distance >= -(DEGENERATE_PROBE_METERS + CONTACT_NUMERICAL_EPSILON) || (deepest !== null && distance >= deepest)) continue;
+      if (other.intersectsShape(ZERO_GRAVITY, otherRotation, moving, probe, rotation)) deepest = distance;
+    }
+    return deepest;
   }
 
   /** Raggio conservativo intorno al pivot per broad phase e massimo spostamento rotazionale. */
@@ -340,6 +377,7 @@ export class PhysicsWorld {
     }
     let sweepLimit = 1;
     let sweepBlocker: PoseValidation['blocker'] = null;
+    let sweepHandle: number | null = null;
     const displacement = end.clone().sub(start);
     if (displacement.lengthSq() > 1e-16 && rotationStart.angleTo(rotationEnd) < 1e-8) {
       const sweepCenter = start.clone().lerp(end, 0.5);
@@ -355,6 +393,7 @@ export class PhysicsWorld {
         if (hit && hit.toi > 1e-6 && hit.toi < sweepLimit) {
           sweepLimit = Math.max(0, hit.toi - CONTACT_NUMERICAL_EPSILON / travel);
           sweepBlocker = candidate.handle === this.wallCollider.handle ? 'wall' : 'hold';
+          sweepHandle = candidate.handle;
         }
         return true;
       });
@@ -362,23 +401,43 @@ export class PhysicsWorld {
     const pending: Array<readonly [number, number]> = [[0, sweepLimit]];
     let fraction = 0;
     let blocker: PoseValidation['blocker'] = null;
+    /** Rende la diagnostica coerente con l'ostacolo che ha fermato il percorso. */
+    const blocked = (
+      at: number, cause: PoseValidation['blocker'], unresolved: boolean,
+      contact: { distance: number; tolerance: number; handle: number | null; uncertain: boolean },
+    ): PosePathValidation => {
+      this.lastPoseDiagnostic = {
+        position: start.clone().lerp(end, at).toArray(),
+        rotation: rotationStart.clone().slerp(rotationEnd, at).toArray(),
+        blocker: cause,
+        penetrationMeters: Math.max(0, -contact.distance),
+        colliderHandle: contact.handle,
+        uncertain: contact.uncertain,
+        toleranceMeters: contact.tolerance,
+      };
+      return { fraction, blocker: cause, unresolved };
+    };
     for (let queries = 0; pending.length > 0 && queries < 512; queries += 1) {
       const [a, b] = pending.pop()!;
       const mid = (a + b) / 2;
       const bound = travel * (b - a) / 2;
       const contact = this.poseClearance(object, start.clone().lerp(end, mid), rotationStart.clone().slerp(rotationEnd, mid), bound + this.wallPenetrationToleranceMeters);
-      if (contact.uncertain) return { fraction, blocker: contact.blocker, unresolved: true };
+      if (contact.uncertain) return blocked(mid, contact.blocker, true, contact);
       if (contact.margin >= bound + CONTACT_NUMERICAL_EPSILON) {
         fraction = b;
         continue;
       }
       blocker = contact.blocker;
       if (bound <= CONTACT_NUMERICAL_EPSILON) {
-        return { fraction, blocker, unresolved: contact.margin >= -CONTACT_NUMERICAL_EPSILON };
+        // Contatto accertato al limite di tolleranza: e un arresto reale, non un tratto non verificabile.
+        return blocked(mid, blocker, blocker === null, contact);
       }
       pending.push([mid, b], [a, mid]);
     }
-    return { fraction, blocker: fraction === 1 ? null : sweepBlocker ?? blocker, unresolved: pending.length > 0 };
+    if (fraction === 1) return { fraction, blocker: null, unresolved: false };
+    const tolerance = sweepBlocker === 'wall' ? this.wallPenetrationToleranceMeters : HOLD_PENETRATION_TOLERANCE_METERS;
+    return blocked(fraction, sweepBlocker ?? blocker, pending.length > 0,
+      { distance: 0, tolerance, handle: sweepHandle, uncertain: pending.length > 0 });
   }
 
   /** Verifica una trasformazione candidata contro le altre hold, escludendo la parete. */

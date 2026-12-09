@@ -58,3 +58,26 @@ function clockwiseAngleFromUp(vector: Vector2): number {
   const angle = Math.atan2(vector.x, vector.y);
   return angle < 0 ? angle + Math.PI * 2 : angle;
 }
+
+export const SPAWN_MAX_BACKOFF_METERS = 2;
+
+/**
+ * Distanza dalla parete, verso la camera, a cui far nascere una presa: al massimo 2 m e circa il 40%
+ * della distanza camera-parete, abbastanza da staccare l'ingombro della presa dalla superficie ma
+ * mai oltre l'80% del tratto, cosi la presa resta davanti alla camera.
+ */
+export function computeSpawnBackoff(cameraDistance: number, holdRadius: number): number {
+  const clearance = Math.min(holdRadius + 0.05, cameraDistance * 0.8);
+  return Math.min(SPAWN_MAX_BACKOFF_METERS, Math.max(cameraDistance * 0.4, clearance));
+}
+
+/**
+ * Genera la griglia dei candidati sul piano perpendicolare alla vista, entro l'80% dell'area
+ * inquadrata alla distanza di spawn e con passo adattato a quell'area (al massimo 30 cm).
+ */
+export function createViewSpawnOffsets(visibleHalfWidth: number, visibleHalfHeight: number): readonly Vector2[] {
+  const halfWidth = Math.max(visibleHalfWidth, 0) * 0.8;
+  const halfHeight = Math.max(visibleHalfHeight, 0) * 0.8;
+  const step = Math.min(SPAWN_GRID_STEP_METERS, Math.max(Math.min(halfWidth, halfHeight) / 2, 0.01));
+  return createSpawnCandidateOffsets({ halfWidth, halfHeight, step, margin: 0 });
+}

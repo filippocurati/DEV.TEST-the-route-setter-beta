@@ -6,7 +6,7 @@ export class SessionCatalog {
   private manifestPromise: Promise<readonly HoldManifest[]> | undefined;
   private readonly previewPromises = new Map<string, Promise<string | null>>();
   private readonly usedIds = new Set<string>();
-  private readonly readiness = new Map<string, { colliderStatus: HoldManifest['colliderStatus']; colliderUrl: string | null }>();
+  private readonly readiness = new Map<string, Pick<HoldManifest, 'colliderStatus' | 'colliderUrl' | 'colliderFailureReason'>>();
   private timer?: ReturnType<typeof setTimeout>;
   private controller?: AbortController;
   private disposed = false;
@@ -49,7 +49,11 @@ export class SessionCatalog {
           if (!['Pending', 'Missing'].includes(previous.colliderStatus)) continue;
           const state = states.find(candidate => candidate.id === hold.id);
           if (state && (state.colliderStatus !== previous.colliderStatus || state.colliderUrl !== previous.colliderUrl)) {
-            this.readiness.set(hold.id, { colliderStatus: state.colliderStatus, colliderUrl: state.colliderUrl });
+            this.readiness.set(hold.id, {
+              colliderStatus: state.colliderStatus,
+              colliderUrl: state.colliderUrl,
+              colliderFailureReason: state.colliderFailureReason,
+            });
             changed = true;
           }
         }

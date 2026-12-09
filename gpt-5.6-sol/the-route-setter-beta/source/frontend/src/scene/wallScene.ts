@@ -8,6 +8,7 @@ import {
   Material,
   MathUtils,
   Mesh,
+  MOUSE,
   Object3D,
   PerspectiveCamera,
   Raycaster,
@@ -22,7 +23,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { fetchHoldCollider, type HoldColliderDocument, type HoldManifest } from '../api/holdApi';
 import { generateGuideImage, type CameraSnapshot, type GuideImageResult } from '../export/guideImage';
-import { disposeObject3D, loadHoldModel, type HoldModelResource } from '../holds/holdResources';
+import { assertPlausibleHoldCollider, disposeObject3D, loadHoldModel, type HoldModelResource } from '../holds/holdResources';
 import { ROTATION_STEP_RADIANS, TRANSLATION_STEP_METERS } from '../input/holdCommands';
 import type {
   InteractionMode,
@@ -54,10 +55,16 @@ import {
 } from '../physics/snapMath';
 import { loadWall } from './wallLoader';
 import {
+  computeSpawnBackoff,
   createSpawnCandidateOffsets,
+  createViewSpawnOffsets,
   SPAWN_GRID_MARGIN_METERS,
   SPAWN_GRID_STEP_METERS,
 } from './spawnCandidates';
+
+// Oltre la tolleranza di penetrazione: una presa appoggiata non risulta coperta dalla sua stessa parete.
+const WALL_OCCLUSION_MARGIN_METERS = 0.002;
+const MIN_CAMERA_DISTANCE_METERS = 0.05;
 
 /** Riferimenti della scena esposti esclusivamente per diagnostica e test E2E. */
 export interface WallSceneDebug {
@@ -393,7 +400,7 @@ export async function createWallScene(
     }
     holdInstances.clear();
     selectedHoldId = null;
-    interactionMode = 'idle';
+    setMode('idle');
     colliderDocuments.clear();
     delete window.__ROUTE_SETTER_SCENE__;
     delete window.__ROUTE_SETTER_PERFORMANCE__;
@@ -414,7 +421,7 @@ export async function createWallScene(
         for (const cleanup of [clearTarget, cancelTransformDrag]) {
           try { cleanup(); } catch { /* Il reporter riceve l'errore originale. */ }
         }
-        interactionMode = 'idle';
+        setMode('idle');
         controls.enabled = false;
         try { updateDebugState(); } catch { /* La diagnostica non sostituisce l'errore originale. */ }
         const snapshot = getInteractionSnapshot();
@@ -717,12 +724,8 @@ export async function createWallScene(
     const bounds = renderer.domElement.getBoundingClientRect();
     pointerDownPosition = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
     if (interactionMode === 'moving' && event.pointerType === 'mouse' && event.button === 0 && selectedHoldId) {
-      raycaster.setFromCamera(new Vector2(
-        (pointerDownPosition.x / bounds.width) * 2 - 1,
-        -(pointerDownPosition.y / bounds.height) * 2 + 1,
-      ), camera);
       const selected = holdInstances.get(selectedHoldId);
-      if (selected && raycaster.intersectObject(selected.object, true).length > 0) {
+      if (selected && pickVisibleHold(pointerDownPosition, [selected.object])) {
         freeMovePointer = { id: event.pointerId, start: pointerDownPosition, dragging: false };
         renderer.domElement.setPointerCapture(event.pointerId);
         event.preventDefault();
@@ -802,19 +805,39 @@ export async function createWallScene(
     }
     if (interactionMode === 'attach-targeting') return;
     const bounds = renderer.domElement.getBoundingClientRect();
-    raycaster.setFromCamera(new Vector2(
-      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
-      -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
-    ), camera);
-    const hit = raycaster.intersectObjects(
+    const hit = pickVisibleHold(
+      { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
       [...holdInstances.values()].map((instance) => instance.object),
-      true,
-    )[0];
-    const id = hit ? findHoldId(hit.object) : null;
+    );
+    const id = hit ? findHoldId(hit) : null;
     if (!id && (interactionMode === 'moving' || interactionMode === 'rotating')) return;
     setSelection(id);
     render();
   });
+
+  /** Restituisce la mesh di presa sotto il punto, ignorandola se la parete la copre lungo lo stesso raggio. */
+  function pickVisibleHold(point: ViewportPoint, objects: Object3D[]): Object3D | null {
+    const bounds = renderer.domElement.getBoundingClientRect();
+    raycaster.setFromCamera(new Vector2(
+      (point.x / bounds.width) * 2 - 1,
+      -(point.y / bounds.height) * 2 + 1,
+    ), camera);
+    const hit = raycaster.intersectObjects(objects, true)[0];
+    if (!hit) return null;
+    const wallHit = physics.castRayToWall(raycaster.ray.origin, raycaster.ray.direction, hit.distance);
+    const margin = physics.wallPenetrationToleranceMeters + WALL_OCCLUSION_MARGIN_METERS;
+    return wallHit && wallHit.distance < hit.distance - margin ? null : hit.object;
+  }
+
+  /** Cambia modalita; nel targeting il sinistro e riservato, quindi il destro ruota la camera (pan con modificatore). */
+  function setMode(mode: InteractionMode): void {
+    interactionMode = mode;
+    controls.mouseButtons = {
+      LEFT: MOUSE.ROTATE,
+      MIDDLE: MOUSE.DOLLY,
+      RIGHT: mode === 'attach-targeting' ? MOUSE.ROTATE : MOUSE.PAN,
+    };
+  }
 
   /** Aggiorna selezione ed evidenziazione garantendo una sola presa attiva. */
   function setSelection(id: string | null): void {
@@ -832,7 +855,7 @@ export async function createWallScene(
       const selected = holdInstances.get(selectedHoldId);
       if (selected && !exporting) setHighlighted(selected, true);
     }
-    interactionMode = 'idle';
+    setMode('idle');
     targetPreview = null;
     notifyInteraction();
   }
@@ -926,7 +949,7 @@ export async function createWallScene(
     instance.currentNormal = dominant.normal.clone();
     instance.contactPoint = dominant.point.clone();
     instance.contactFeatureId = dominant.featureId;
-    interactionMode = 'idle';
+    setMode('idle');
     targetPreview = null;
     clearTarget();
     physics.synchronizeRendering();
@@ -978,7 +1001,7 @@ export async function createWallScene(
       instance.contactPoint = null;
       instance.contactFeatureId = null;
       instance.twistRadians = 0;
-      interactionMode = 'idle';
+      setMode('idle');
       physics.synchronizeRendering();
       render();
       return result('applied', 'Presa sganciata.');
@@ -1007,16 +1030,20 @@ export async function createWallScene(
     const hit = physics.castRayToWall(origin, instance.currentNormal.clone().negate(), 0.04);
     if (!hit) return result('blocked', 'Limite della superficie raggiunto.', 'no-surface');
     const point = new Vector3(hit.point.x, hit.point.y, hit.point.z);
-    if (point.distanceTo(candidate) > 0.005) return result('blocked', 'Cambio di superficie raggiunto.', 'surface-gap');
+    if (point.distanceTo(candidate) > 0.005) {
+      return result('blocked', 'Cambio di superficie raggiunto: per passare su un\'altra faccia usa il trascinamento.', 'surface-gap');
+    }
     const normal = resolveContactNormal(new Vector3(hit.normal.x, hit.normal.y, hit.normal.z), instance.currentNormal);
     if (normal.dot(instance.currentNormal) < 0) normal.negate();
     if (normal.angleTo(instance.attachmentNormal) > Math.PI / 36) {
-      return result('blocked', 'Cambio di inclinazione raggiunto.', 'normal-limit');
+      return result('blocked', 'Cambio di inclinazione raggiunto: per passare su un\'altra faccia usa il trascinamento.', 'normal-limit');
     }
     const rotation = orientationFromNormal(normal, instance.twistRadians);
     const currentRotation = instance.physics.body.rotation();
     const path = physics.maximumValidPoseFraction(instance.physics, instance.contactPoint, currentRotation, point, rotation);
     const validFraction = path.fraction;
+    // Le verifiche successive del passo parziale non devono sostituire la diagnostica dell'arresto.
+    const pathDiagnostic = physics.lastPoseDiagnostic;
     if (validFraction <= 0) return pathResult(path);
     if (validFraction < 1) {
       const partialPoint = instance.contactPoint.clone().lerp(point, validFraction);
@@ -1032,17 +1059,17 @@ export async function createWallScene(
       const projected = new Vector3().copy(partialHit.point);
       const projectedNormal = resolveContactNormal(new Vector3().copy(partialHit.normal), partialNormal);
       if (projectedNormal.dot(partialNormal) < 0) projectedNormal.negate();
-      if (projected.distanceTo(partialPoint) > 0.005 || projectedNormal.angleTo(instance.attachmentNormal) > Math.PI / 36) return pathResult(path);
+      if (projected.distanceTo(partialPoint) > 0.005 || projectedNormal.angleTo(instance.attachmentNormal) > Math.PI / 36) return pathResult(path, pathDiagnostic);
       partialRotation.copy(orientationFromNormal(projectedNormal, instance.twistRadians));
       const projectedPath = physics.maximumValidPoseFraction(instance.physics, instance.contactPoint, currentRotation, projected, partialRotation);
-      if (projectedPath.fraction < 1 || !validatePose(instance, projected, partialRotation, projectedNormal).valid) return pathResult(path);
+      if (projectedPath.fraction < 1 || !validatePose(instance, projected, partialRotation, projectedNormal).valid) return pathResult(path, pathDiagnostic);
       physics.setKinematicTransform(instance.physics, projected, partialRotation);
       instance.currentNormal = projectedNormal;
       instance.contactPoint = projected;
       instance.contactFeatureId = partialHit.featureId;
       physics.synchronizeRendering();
       render();
-      return pathResult(path);
+      return pathResult(path, pathDiagnostic);
     }
     const endpoint = validatePose(instance, point, rotation, normal);
     if (!endpoint.valid) return pathResult({ fraction: 0, blocker: endpoint.blocker, unresolved: physics.lastPoseDiagnostic?.uncertain ?? false });
@@ -1064,6 +1091,7 @@ export async function createWallScene(
     const signedSteps = direction === 'clockwise' ? -Math.abs(steps) : Math.abs(steps);
     let applied = 0;
     let blockedPath: PosePathValidation | null = null;
+    let blockedDiagnostic: PoseDiagnostic | null = null;
     for (let index = 0; index < Math.abs(signedSteps); index += 1) {
       const delta = Math.sign(signedSteps) * ROTATION_STEP_RADIANS;
       const current = instance.physics.body.rotation();
@@ -1076,6 +1104,7 @@ export async function createWallScene(
       const path = physics.maximumValidPoseFraction(instance.physics, translation, current, translation, next);
       if (path.fraction < 1) {
         blockedPath = path;
+        blockedDiagnostic = physics.lastPoseDiagnostic;
         if (path.fraction > 0) {
           const partial = new Quaternion().copy(current).slerp(next, path.fraction);
           if (validatePose(instance, translation, partial, instance.currentNormal).valid) {
@@ -1088,6 +1117,7 @@ export async function createWallScene(
       const endpoint = validatePose(instance, translation, next, instance.currentNormal);
       if (!endpoint.valid) {
         blockedPath = { fraction: 0, blocker: endpoint.blocker, unresolved: physics.lastPoseDiagnostic?.uncertain ?? false };
+        blockedDiagnostic = physics.lastPoseDiagnostic;
         break;
       }
       physics.setKinematicTransform(instance.physics, instance.physics.body.translation(), next);
@@ -1096,7 +1126,7 @@ export async function createWallScene(
     }
     physics.synchronizeRendering();
     render();
-    if (blockedPath) return pathResult(blockedPath);
+    if (blockedPath) return pathResult(blockedPath, blockedDiagnostic);
     if (applied === 0) return result('cancelled', 'Nessuna rotazione richiesta.', 'no-change');
     return result('applied', 'Presa ruotata.');
   }
@@ -1127,13 +1157,12 @@ export async function createWallScene(
     if (!session || session.kind !== 'move' || session.pointerId !== pointerId
       || !instance || instance.id !== session.holdId || !instance.attachmentNormal) return;
     const delta = new Vector2(point.x - session.pointerStartPoint.x, point.y - session.pointerStartPoint.y);
-    const target = session.screenAxis ? (() => {
-      const scalar = delta.dot(session.screenAxis!);
-      return {
-        x: session.startScreenPoint.x + session.screenAxis!.x * scalar,
-        y: session.startScreenPoint.y + session.screenAxis!.y * scalar,
-      };
-    })() : point;
+    // Anche il drag libero conserva l'offset di presa: l'origine segue il delta, non salta sotto il cursore.
+    if (session.screenAxis) {
+      const scalar = delta.dot(session.screenAxis);
+      delta.copy(session.screenAxis).multiplyScalar(scalar);
+    }
+    const target = { x: session.startScreenPoint.x + delta.x, y: session.startScreenPoint.y + delta.y };
     session.requestedScreenPoint = target;
     const hit = raycastWallAt(target);
     if (hit) {
@@ -1441,8 +1470,9 @@ export async function createWallScene(
     return 48;
   }
 
-  /** Distingue una collisione identificata da un arresto numerico conservativo. */
-  function pathResult(path: PosePathValidation): SceneActionResult {
+  /** Distingue una collisione identificata da un arresto numerico conservativo e ne espone la diagnostica. */
+  function pathResult(path: PosePathValidation, diagnostic = physics.lastPoseDiagnostic): SceneActionResult {
+    physics.lastPoseDiagnostic = diagnostic;
     if (path.unresolved || !path.blocker) return result('blocked', 'Movimento arrestato: impossibile verificare un tratto del percorso.', 'path-unresolved');
     return result('blocked', path.blocker === 'wall'
       ? 'Movimento arrestato al contatto con la parete.'
@@ -1459,6 +1489,35 @@ export async function createWallScene(
   ) {
     poseValidationCount += 1;
     return physics.validatePose(instance.physics, translation, rotation, outwardNormal);
+  }
+
+  /**
+   * Colloca lo spawn nel campo visivo: parte dal punto di parete al centro dello schermo (o dal
+   * riferimento frontale se il raggio non colpisce nulla), arretra verso la camera e orienta la
+   * griglia dei candidati sul piano perpendicolare alla direzione di vista.
+   */
+  function computeViewSpawn(colliderVertices: readonly number[]): {
+    center: Vector3; right: Vector3; up: Vector3; offsets: readonly Vector2[];
+  } {
+    camera.updateMatrixWorld(true);
+    const forward = camera.getWorldDirection(new Vector3());
+    const hit = physics.castRayToWall(camera.position, forward, camera.far);
+    const anchor = hit ? new Vector3().copy(hit.point) : frontReference.clone();
+    const towardCamera = camera.position.clone().sub(anchor);
+    const cameraDistance = towardCamera.length();
+    let holdRadius = 0;
+    for (let index = 0; index < colliderVertices.length; index += 3) {
+      holdRadius = Math.max(holdRadius, Math.hypot(colliderVertices[index], colliderVertices[index + 1], colliderVertices[index + 2]));
+    }
+    const backoff = computeSpawnBackoff(cameraDistance, holdRadius);
+    const center = anchor.addScaledVector(towardCamera.divideScalar(Math.max(cameraDistance, 1e-9)), backoff);
+    const visibleHalfHeight = center.distanceTo(camera.position) * Math.tan(MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
+    return {
+      center,
+      right: new Vector3().setFromMatrixColumn(camera.matrixWorld, 0),
+      up: new Vector3().setFromMatrixColumn(camera.matrixWorld, 1),
+      offsets: createViewSpawnOffsets(visibleHalfHeight * camera.aspect, visibleHalfHeight),
+    };
   }
 
   /** Condivide il download del collider e rimuove dalla cache le richieste fallite. */
@@ -1497,6 +1556,8 @@ export async function createWallScene(
         if (disposed || failed) throw new Error('La scena non e disponibile.');
         const colliderDocument = await loadCollider(hold.colliderUrl);
         if (disposed || failed) throw new Error('La scena non e disponibile.');
+        // Nessuna correzione automatica: pivot fuori dal retro o scala non plausibile bloccano l'inserimento.
+        assertPlausibleHoldCollider(colliderDocument.vertices);
         const baseFootprint = computeBaseFootprint(colliderDocument.vertices);
         const baseDiameterMeters = computeBaseDiameter(baseFootprint);
         const collider = RAPIER.ColliderDesc.convexMesh(
@@ -1511,24 +1572,32 @@ export async function createWallScene(
         stagedObject = object;
         object.traverse((child) => { child.userData.holdModelId = hold.id; });
         const initialNormal = new Vector3(0, 0, 1);
-        const centralSpawn = frontReference.clone().add(initialNormal.clone().multiplyScalar(2));
+        const viewSpawn = computeViewSpawn(colliderDocument.vertices);
         const physicsObject = physics.createKinematicObject(
           collider,
-          centralSpawn,
+          viewSpawn.center,
           new Quaternion(),
         );
         stagedPhysics = physicsObject;
         let insertionPosition: Vector3 | undefined;
-        const spawnResult = await findFirstAvailableSpawnCooperatively(spawnCandidates, (candidateOffset) => {
-          if (disposed || failed) throw new Error('La scena non e disponibile.');
-          const candidate = centralSpawn.clone().add(new Vector3(candidateOffset.x, candidateOffset.y, 0));
-          physics.setKinematicTransform(physicsObject, candidate, physicsObject.body.rotation());
-          if (!physics.hasIntersections(physicsObject)) {
-            insertionPosition = candidate;
-            return true;
-          }
-          return false;
-        });
+        /** Cerca nella griglia indicata il primo candidato che non interseca parete o altre prese. */
+        const findFreeSpawn = (center: Vector3, right: Vector3, up: Vector3, offsets: readonly Vector2[]) =>
+          findFirstAvailableSpawnCooperatively(offsets, (candidateOffset) => {
+            if (disposed || failed) throw new Error('La scena non e disponibile.');
+            const candidate = center.clone().addScaledVector(right, candidateOffset.x).addScaledVector(up, candidateOffset.y);
+            physics.setKinematicTransform(physicsObject, candidate, physicsObject.body.rotation());
+            if (!physics.hasIntersections(physicsObject)) {
+              insertionPosition = candidate;
+              return true;
+            }
+            return false;
+          });
+        // Prima l'area inquadrata; se e tutta occupata resta la griglia storica a 2 m dal fronte parete.
+        const spawnResult = await findFreeSpawn(viewSpawn.center, viewSpawn.right, viewSpawn.up, viewSpawn.offsets)
+          ?? await findFreeSpawn(
+            frontReference.clone().addScaledVector(initialNormal, 2),
+            new Vector3(1, 0, 0), new Vector3(0, 1, 0), spawnCandidates,
+          );
         if (disposed || failed) throw new Error('La scena non e disponibile.');
         if (!insertionPosition || !spawnResult) {
           throw new Error('Nessuna posizione iniziale libera disponibile.');
@@ -1616,7 +1685,7 @@ export async function createWallScene(
     beginAttachTargeting: () => {
       const instance = selectedInstance();
       if (!instance || instance.physicalState !== 'detached') return result('not-available', 'Aggancio non disponibile.');
-      interactionMode = 'attach-targeting';
+      setMode('attach-targeting');
       clearTarget();
       notifyInteraction();
       return result('applied', 'Seleziona un punto sulla parete.');
@@ -1627,7 +1696,7 @@ export async function createWallScene(
     beginMoving: () => {
       const instance = selectedInstance();
       if (!instance || instance.physicalState !== 'attached') return result('not-available', 'Movimento non disponibile.');
-      interactionMode = 'moving';
+      setMode('moving');
       targetPreview = null;
       notifyInteraction();
       return result('applied', 'Modalità spostamento attiva.');
@@ -1639,7 +1708,7 @@ export async function createWallScene(
     beginRotating: () => {
       const instance = selectedInstance();
       if (!instance || instance.physicalState !== 'attached') return result('not-available', 'Rotazione non disponibile.');
-      interactionMode = 'rotating';
+      setMode('rotating');
       targetPreview = null;
       notifyInteraction();
       return result('applied', 'Modalità rotazione attiva.');
@@ -1653,7 +1722,7 @@ export async function createWallScene(
       clearTarget();
       const hadDrag = dragSession !== null;
       cancelTransformDrag();
-      interactionMode = 'idle';
+      setMode('idle');
       targetPreview = null;
       targetInvalidUntil = 0;
       if (!hadDrag) controls.enabled = true;
@@ -1848,8 +1917,11 @@ function boxCorners(bounds: Box3): Vector3[] {
       [bounds.min.z, bounds.max.z].map((z) => new Vector3(x, y, z))));
 }
 
-/** Determina il punto frontale proiettando il centro geometrico verso la superficie lungo -Z. */
-function findFrontReference(root: Group, center: Vector3, bounds: Box3): Vector3 {
+/**
+ * Determina il punto frontale proiettando il centro geometrico verso la superficie lungo -Z.
+ * Se il centro della parete e vuoto (finestra, pareti separate) usa il centro del fronte del bounding box.
+ */
+export function findFrontReference(root: Object3D, center: Vector3, bounds: Box3): Vector3 {
   const depth = Math.max(bounds.max.z - bounds.min.z, 1);
   const raycaster = new Raycaster(
     new Vector3(center.x, center.y, bounds.max.z + depth),
@@ -1858,10 +1930,7 @@ function findFrontReference(root: Group, center: Vector3, bounds: Box3): Vector3
   const intersections = raycaster.intersectObject(root, true)
     .filter((intersection) => Number.isFinite(intersection.point.z))
     .sort((left, right) => right.point.z - left.point.z);
-  if (intersections.length === 0) {
-    throw new Error('Punto frontale della parete non determinabile.');
-  }
-  return intersections[0].point.clone();
+  return intersections[0]?.point.clone() ?? new Vector3(center.x, center.y, bounds.max.z);
 }
 
 /** Risale dalla mesh colpita fino alla radice istanza annotata. */
@@ -1945,6 +2014,9 @@ function setHighlighted(instance: HoldSceneInstance, highlighted: boolean): void
       if ('emissive' in clone && clone.emissive instanceof Color) {
         clone.emissive.setHex(0xe6a25c);
         if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.45;
+      } else if ('color' in clone && clone.color instanceof Color) {
+        // Materiali unlit (senza emissive): l'evidenziazione schiarisce il colore verso la tinta di selezione.
+        clone.color.lerp(new Color(0xffd9a8), 0.45);
       }
       return clone;
     });
@@ -1972,7 +2044,9 @@ function frameWall(
   camera.lookAt(center);
 
   controls.target.copy(center);
-  controls.minDistance = Math.max(maxDimension * 0.05, 0.01);
+  // Zoom fino al punto di lavoro: distanza minima costante e avvicinamento verso il cursore.
+  controls.minDistance = MIN_CAMERA_DISTANCE_METERS;
+  controls.zoomToCursor = true;
   controls.maxDistance = maxDimension * 20;
   controls.update();
 }

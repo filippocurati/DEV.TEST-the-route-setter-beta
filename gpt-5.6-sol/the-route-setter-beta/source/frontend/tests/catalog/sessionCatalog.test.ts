@@ -297,6 +297,22 @@ describe('catalogo di sessione', () => {
       expect(URL.revokeObjectURL).not.toHaveBeenCalled();
     });
 
+    it('propaga il motivo del fallimento del collider nell aggiornamento di readiness', async () => {
+      const { holds, fetchStatus } = mockReadiness();
+      const catalog = new SessionCatalog();
+      const onChange = vi.fn();
+      await catalog.watchReadiness(onChange);
+      fetchStatus.mockResolvedValueOnce(Response.json([{
+        id: 'Hold1', colliderStatus: 'Failed', colliderUrl: null, colliderFailureReason: 'Geometria insufficiente o degenere.',
+      }]));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(await catalog.availableHolds()).toEqual([{
+        ...holds[0], colliderStatus: 'Failed', colliderUrl: null, colliderFailureReason: 'Geometria insufficiente o degenere.',
+      }]);
+      await catalog.dispose();
+    });
+
     it('mantiene una sola richiesta in volo, abortisce dopo 10 secondi e recupera con backoff', async () => {
       const { fetchStatus } = mockReadiness();
       let signal: AbortSignal | null | undefined;

@@ -175,6 +175,41 @@ describe('maximumValidPoseFraction con clearance Rapier nativa', () => {
       .toEqual({ valid: true, blocker: null });
   });
 
+  it.each(['wall', 'hold'] as const)('riporta come contatto accertato, non come incertezza, l arresto al limite di tolleranza contro %s', async (blockerKind) => {
+    // Cubo appoggiato al pavimento che scorre verso una faccia perpendicolare o verso un altra presa.
+    const floor = plane('z');
+    const side = plane('x', 0.1);
+    physics = await PhysicsWorld.create(blockerKind === 'wall' ? {
+      vertices: new Float32Array([...floor.vertices, ...side.vertices]),
+      indices: new Uint32Array([...floor.indices, ...Array.from(side.indices, (index) => index + 4)]),
+    } : floor);
+    const rotation = new Quaternion();
+    const from = new Vector3(0, 0, 0.02);
+    const to = new Vector3(0.2, 0, 0.02);
+    const moving = physics.createKinematicObject(RAPIER.ColliderDesc.cuboid(0.02, 0.02, 0.02), from, rotation);
+    const other = blockerKind === 'hold'
+      ? physics.createKinematicObject(RAPIER.ColliderDesc.cuboid(0.02, 0.02, 0.02), new Vector3(0.12, 0, 0.02), rotation)
+      : null;
+    const tolerance = blockerKind === 'wall' ? physics.wallPenetrationToleranceMeters : HOLD_PENETRATION_TOLERANCE_METERS;
+    expect(physics.validatePose(moving, from, rotation)).toEqual({ valid: true, blocker: null });
+
+    const result = physics.maximumValidPoseFraction(moving, from, rotation, to, rotation);
+    expect(result).toMatchObject({ blocker: blockerKind, unresolved: false });
+    expect(result.fraction).toBeGreaterThan(0.39);
+    // La faccia anteriore del cubo non supera l ostacolo oltre la tolleranza del relativo collider.
+    expect(result.fraction * 0.2 + 0.02).toBeLessThanOrEqual(0.1 + tolerance + EPSILON);
+    expect(physics.lastPoseDiagnostic).toMatchObject({
+      blocker: blockerKind, uncertain: false, toleranceMeters: tolerance,
+      colliderHandle: other?.collider.handle ?? physics.wallCollider.handle,
+    });
+    expect(physics.lastPoseDiagnostic!.penetrationMeters).toBeLessThanOrEqual(tolerance + EPSILON);
+    // Ripartendo dal punto di arresto il blocco resta un contatto identificato.
+    const stopped = from.clone().lerp(to, result.fraction);
+    expect(physics.validatePose(moving, stopped, rotation)).toEqual({ valid: true, blocker: null });
+    expect(physics.maximumValidPoseFraction(moving, stopped, rotation, to, rotation))
+      .toMatchObject({ blocker: blockerKind, unresolved: false });
+  });
+
   describe.each(['wall', 'hold'] as const)('cuboide originale sottile contro %s', (blockerKind) => {
     it.each([1, -1])('arresta lo sweep fra endpoint liberi, direzione %s', async (direction) => {
       physics = await createPhysics(blockerKind === 'wall' ? plane('x') : plane('z', -1));

@@ -1,5 +1,4 @@
 import {
-  BufferAttribute,
   BufferGeometry,
   Matrix4,
   Mesh,
@@ -43,8 +42,9 @@ function appendGeometry(
   vertices: number[],
   indices: number[],
 ): void {
+  // Vale anche per gli attributi interleaved: basta poter leggere tre componenti per vertice.
   const position = geometry.getAttribute('position');
-  if (!(position instanceof BufferAttribute) || position.itemSize < 3) {
+  if (!position || position.itemSize < 3) {
     return;
   }
 

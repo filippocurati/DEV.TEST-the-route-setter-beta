@@ -83,6 +83,42 @@ describe('trasporto sicuro CON02', () => {
   });
 });
 
+describe('schema del manifest del catalogo', () => {
+  const ready = {
+    id: 'Hold1', previewUrl: '/api/holds/Hold1/preview', modelUrl: '/api/holds/Hold1/model',
+    colliderUrl: '/api/holds/Hold1/collider', colliderStatus: 'Ready', colliderFailureReason: null,
+    optionalAssetUrls: ['/api/holds/Hold1/assets/texture%20base.png'],
+  };
+  const failed = {
+    id: 'Hold2', previewUrl: null, modelUrl: '/api/holds/Hold2/model', colliderUrl: null,
+    colliderStatus: 'Failed', colliderFailureReason: 'Modello GLB non leggibile o non valido.', optionalAssetUrls: [],
+  };
+
+  it('accetta il manifest del backend con il motivo del fallimento, anche assente', async () => {
+    const { colliderFailureReason: _omitted, ...legacy } = ready;
+    for (const manifest of [[ready, failed], [legacy], []]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(manifest))));
+      await expect(fetchHoldManifest()).resolves.toEqual(manifest);
+    }
+  });
+
+  it.each([
+    null, {}, 'Hold1', [null], [[]], [{}], [ready, ready],
+    [{ ...ready, id: '<img src=x onerror=alert(1)>' }], [{ ...ready, id: 'Hold1 ' }], [{ ...ready, id: 7 }],
+    [{ ...ready, colliderStatus: 'Done' }], [{ ...ready, colliderUrl: null }],
+    [{ ...ready, colliderUrl: 'https://example.test/collider' }], [{ ...failed, colliderUrl: '/api/holds/Hold2/collider' }],
+    [{ ...failed, colliderFailureReason: { html: '<b>' } }],
+    [{ ...ready, modelUrl: 'https://example.test/model.glb' }], [{ ...ready, modelUrl: undefined }],
+    [{ ...ready, previewUrl: 'javascript:alert(1)' }], [{ ...ready, previewUrl: 3 }],
+    [{ ...ready, optionalAssetUrls: null }], [{ ...ready, optionalAssetUrls: ['//example.test/x'] }],
+  ])('rifiuta un manifest malformato senza TypeError: %j', async (manifest) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(manifest))));
+    await expect(fetchHoldManifest()).rejects.toMatchObject({
+      name: 'AppError', publicMessage: 'Catalogo delle prese non valido.', category: 'Parsing',
+    });
+  });
+});
+
 describe('schema collider CON02', () => {
   it('accetta un collider completo', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(collider))));

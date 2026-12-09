@@ -1,6 +1,7 @@
 import { Box3, Group, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fetchWallModel } from '../api/wallApi';
+import { assertSupportedGlb } from '../holds/holdResources';
 import { createWallTriMesh, type WallTriMeshData } from './wallTriMesh';
 
 /** Risultato del caricamento della parete, con rendering e geometria fisica separati. */
@@ -15,6 +16,7 @@ export interface LoadedWall {
 /** Carica e interpreta il GLB della parete interamente nel browser. */
 export async function loadWall(signal?: AbortSignal): Promise<LoadedWall> {
   const bytes = await fetchWallModel(signal);
+  assertSupportedGlb(bytes);
   const gltf = await new GLTFLoader().parseAsync(bytes, '');
   const object = gltf.scene;
   object.name = 'MainWall';

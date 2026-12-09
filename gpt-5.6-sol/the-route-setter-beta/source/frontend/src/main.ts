@@ -69,12 +69,23 @@ async function bootstrap(): Promise<void> {
 
   try {
     const physicsConfig = await loadPhysicsConfig();
-    await catalog.loadManifest();
+    // Il catalogo non blocca la parete: un suo errore viene mostrato nel pannello a scena pronta.
+    let catalogError: string | null = null;
+    const catalogLoading = catalog.loadManifest().then(() => undefined, (error: unknown) => {
+      catalogError = reporter.report(error, 'Catalog', 'Impossibile caricare il catalogo delle prese.');
+    });
     const scene = await createWallScene(viewport, status, physicsConfig,
       error => { feedback.textContent = reporter.report(error, 'Scene'); });
     window.addEventListener('beforeunload', () => { details.close(); scene.dispose(); }, { once: true });
+    await catalogLoading;
 
     const renderCatalog = async (): Promise<void> => {
+      if (catalogError !== null) {
+        count.textContent = '0';
+        list.innerHTML = '<p class="catalog-empty">Catalogo non disponibile: ricarica la pagina per riprovare.</p>';
+        feedback.textContent = catalogError;
+        return;
+      }
       const holds = await catalog.availableHolds();
       list.replaceChildren();
       count.textContent = holds.length.toString();
@@ -206,7 +217,7 @@ async function bootstrap(): Promise<void> {
     });
 
     await renderCatalog();
-    await catalog.watchReadiness(renderCatalog);
+    if (catalogError === null) await catalog.watchReadiness(renderCatalog);
     window.addEventListener('beforeunload', () => void catalog.dispose(), { once: true });
   } catch (error) {
     status.textContent = 'Impossibile inizializzare l’applicazione.';
@@ -226,19 +237,29 @@ function createHoldCard(
   const card = document.createElement('article');
   card.className = 'hold-card';
   card.dataset.holdId = hold.id;
+  // Markup statico: i valori del manifest entrano solo come testo o attributi, mai come HTML.
   card.innerHTML = `
     <div class="hold-preview" data-preview><span>Anteprima non disponibile</span></div>
     <div class="hold-card-body">
       <div>
-        <h3>${hold.id}</h3>
-        <span class="collider-state" data-state="${hold.colliderStatus.toLowerCase()}">${hold.colliderStatus}</span>
+        <h3 data-hold-title></h3>
+        <span class="collider-state" data-collider-state></span>
       </div>
+      <p class="collider-failure" data-collider-failure hidden></p>
       <div class="hold-actions">
-        <button type="button" data-use ${hold.colliderStatus !== 'Ready' ? 'disabled' : ''}>Utilizza</button>
+        <button type="button" data-use>Utilizza</button>
         <button type="button" class="secondary" data-details>Dettagli</button>
       </div>
     </div>
   `;
+  requiredElement<HTMLElement>(card, '[data-hold-title]').textContent = hold.id;
+  const state = requiredElement<HTMLElement>(card, '[data-collider-state]');
+  state.dataset.state = hold.colliderStatus.toLowerCase();
+  state.textContent = hold.colliderStatus;
+  const failure = requiredElement<HTMLElement>(card, '[data-collider-failure]');
+  failure.hidden = hold.colliderStatus !== 'Failed' || !hold.colliderFailureReason;
+  failure.textContent = hold.colliderFailureReason ?? '';
+  requiredElement<HTMLButtonElement>(card, '[data-use]').disabled = hold.colliderStatus !== 'Ready';
 
   const preview = requiredElement<HTMLElement>(card, '[data-preview]');
   void catalog.loadPreview(hold).then((url) => {

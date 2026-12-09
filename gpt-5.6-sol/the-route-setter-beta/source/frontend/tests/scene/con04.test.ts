@@ -1,13 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Box3, BoxGeometry, EventDispatcher, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from 'three';
-import { createWallScene, type WallSceneController } from '../../src/scene/wallScene';
+import { Box3, BoxGeometry, EventDispatcher, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, MOUSE, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from 'three';
+import { createWallScene, findFrontReference, type WallSceneController } from '../../src/scene/wallScene';
 import { HoldDetailsModal } from '../../src/catalog/holdDetailsModal';
 import { generateGuideImage, snapshotCamera } from '../../src/export/guideImage';
 import { loadHoldModel, type HoldModelResource } from '../../src/holds/holdResources';
 import { loadWall } from '../../src/scene/wallLoader';
 import { PhysicsWorld } from '../../src/physics/physicsWorld';
 import { DEFAULT_PHYSICS_CONFIG } from '../../src/config/physicsConfig';
-import type { HoldManifest } from '../../src/api/holdApi';
+import { fetchHoldCollider, type HoldManifest } from '../../src/api/holdApi';
+import { AppError } from '../../src/errors/AppError';
 
 const mocks = vi.hoisted(() => ({ renderers: [] as any[], controls: [] as any[], renderError: false }));
 
@@ -333,11 +334,16 @@ describe('CON04 scena transazionale e interazioni', () => {
     const start = { x: (x + 1) * 400, y: (1 - y) * 300 };
     const raycast = vi.spyOn(PhysicsWorld.prototype, 'castRayToWall');
     pointer(renderer.domElement, 'pointerdown', start.x, start.y);
+    // Il pointerdown verifica una sola volta che la parete non copra la presa afferrata.
+    expect(raycast).toHaveBeenCalledOnce();
+    raycast.mockClear();
     for (let dx = 5; dx <= 20; dx += 5) pointer(renderer.domElement, 'pointermove', start.x + dx, start.y);
     expect(raycast).not.toHaveBeenCalled();
     frame();
     expect(raycast).toHaveBeenCalledOnce();
-    expect(controller.interactionSnapshot().dragPreview?.requested.x).toBe(start.x + 20);
+    // Il bersaglio e l'origine della presa traslata del delta del puntatore, non il cursore.
+    const origin = controller.interactionSnapshot().dragPreview!.start;
+    expect(controller.interactionSnapshot().dragPreview?.requested.x).toBeCloseTo(origin.x + 20, 9);
     pointer(renderer.domElement, 'pointermove', start.x + 30, start.y);
     const requests: number[] = [];
     const unsubscribe = controller.onInteractionChange(snapshot => {
@@ -345,7 +351,7 @@ describe('CON04 scena transazionale e interazioni', () => {
     });
     pointer(renderer.domElement, 'pointerup', start.x + 40, start.y);
     unsubscribe();
-    expect(requests[requests.length - 1]).toBe(start.x + 40);
+    expect(requests[requests.length - 1]).toBeCloseTo(origin.x + 40, 9);
     const count = raycast.mock.calls.length;
     frame();
     expect(raycast).toHaveBeenCalledTimes(count);
@@ -361,6 +367,7 @@ describe('CON04 scena transazionale e interazioni', () => {
       const start = { x: (x + 1) * 400, y: (1 - y) * 300 };
       const raycast = vi.spyOn(PhysicsWorld.prototype, 'castRayToWall');
       pointer(renderer.domElement, 'pointerdown', start.x, start.y);
+      raycast.mockClear();
       pointer(renderer.domElement, 'pointermove', start.x + 20, start.y);
       if (action === 'cancelInteraction') controller.cancelInteraction();
       else if (action === 'clearSelection') controller.clearSelection();
@@ -626,5 +633,239 @@ describe('CON04 export', () => {
     });
     expect(loadHoldModel).toHaveBeenCalledOnce();
     expect(mocks.renderers[1].dispose).toHaveBeenCalledOnce();
+  });
+});
+
+/** Sostituisce la parete del test con i quadrilateri indicati (quattro vertici XYZ ciascuno). */
+function useWall(quads: number[][]): void {
+  vi.mocked(loadWall).mockImplementationOnce(async () => {
+    const object = new Group();
+    object.add(new Mesh(new PlaneGeometry(20, 20), new MeshStandardMaterial()));
+    object.updateMatrixWorld(true);
+    return { object, bounds: new Box3().setFromObject(object), center: new Vector3(), size: new Vector3(20, 20, 0), triMesh: {
+      vertices: new Float32Array(quads.flat()),
+      indices: new Uint32Array(quads.flatMap((_, quad) => [0, 1, 2, 0, 2, 3].map(index => quad * 4 + index))),
+    } };
+  });
+}
+
+/** Sposta la camera simulata e propaga il cambio come farebbero i controlli orbitali. */
+function moveCamera(controls: { camera: PerspectiveCamera; dispatchEvent(event: { type: string }): void }, position: Vector3, target = new Vector3()): void {
+  controls.camera.position.copy(position);
+  controls.camera.lookAt(target);
+  controls.dispatchEvent({ type: 'change' });
+}
+
+/** Coordinate CSS del punto di picking della presa nella viewport simulata 800x600. */
+function holdScreenPoint(id = 'Hold1') {
+  const [x, y] = window.__ROUTE_SETTER_SCENE__!.holdScreenPositions[id];
+  return { x: (x + 1) * 400, y: (1 - y) * 300 };
+}
+
+const BACK_PANEL = [-10, -10, 0, 10, -10, 0, 10, 10, 0, -10, 10, 0];
+
+describe('correzioni di interazione emerse dalle pareti di prova', () => {
+  it('fa nascere la presa nel campo visivo anche con la camera vicina alla parete', async () => {
+    const { controller, controls } = await wallScene();
+    moveCamera(controls, new Vector3(3, 2, 1), new Vector3(3, 2, 0));
+    await controller.addHold(hold);
+    const state = window.__ROUTE_SETTER_SCENE__!;
+    // Punto inquadrato (3, 2, 0), camera a 1 m: arretramento del 40% verso la camera.
+    expect(state.selectedHoldPosition![0]).toBeCloseTo(3, 6);
+    expect(state.selectedHoldPosition![1]).toBeCloseTo(2, 6);
+    expect(state.selectedHoldPosition![2]).toBeCloseTo(0.4, 6);
+    expect(state.holdStates.Hold1).toMatchObject({ spawnOffset: [0, 0], spawnCandidateIndex: 0, physicalState: 'detached' });
+    const snapshot = controller.interactionSnapshot();
+    expect(snapshot.selected).toMatchObject({ id: 'Hold1', screenBounds: { visible: true } });
+    expect(snapshot.selected!.screenBounds.left).toBeGreaterThan(0);
+    expect(snapshot.selected!.screenBounds.right).toBeLessThan(800);
+  });
+
+  it('con la vista d insieme resta a 2 m dalla parete e sposta la seconda presa sul piano di vista', async () => {
+    const { controller, controls } = await wallScene();
+    await controller.addHold(hold);
+    const first = window.__ROUTE_SETTER_SCENE__!.selectedHoldPosition!;
+    const camera = controls.camera as PerspectiveCamera;
+    expect(new Vector3(...first).length()).toBeCloseTo(2, 4);
+    expect(new Vector3(...first).distanceTo(camera.position)).toBeLessThan(camera.position.length());
+    await controller.addHold({ ...hold, id: 'Hold2' });
+    const state = window.__ROUTE_SETTER_SCENE__!;
+    expect(state.holdStates.Hold2.spawnCandidateIndex).toBeGreaterThan(0);
+    // La griglia e perpendicolare alla direzione di vista: stessa distanza dalla camera lungo l asse ottico.
+    const forward = camera.getWorldDirection(new Vector3());
+    const offset = new Vector3(...state.selectedHoldPosition!).sub(new Vector3(...first));
+    expect(offset.length()).toBeGreaterThan(0.2);
+    expect(offset.dot(forward)).toBeCloseTo(0, 6);
+    expect(controller.interactionSnapshot().selected).toMatchObject({ id: 'Hold2', screenBounds: { visible: true } });
+  });
+
+  it('usa il riferimento frontale se il centro dello schermo non inquadra la parete', async () => {
+    const { controller, controls } = await wallScene();
+    moveCamera(controls, new Vector3(0, 0, 5), new Vector3(0, 0, 10));
+    await controller.addHold(hold);
+    expect(window.__ROUTE_SETTER_SCENE__!.selectedHoldPosition![2]).toBeCloseTo(2, 6);
+  });
+
+  it('non seleziona una presa coperta dalla parete lungo il raggio del click', async () => {
+    // Un pannello sporgente davanti alla placca, a destra della presa.
+    useWall([BACK_PANEL, [1, -1, 0.5, 3, -1, 0.5, 3, 1, 0.5, 1, 1, 0.5]]);
+    const { controller, controls, renderer } = await attachedScene();
+    controller.cancelInteraction();
+    controller.clearSelection();
+    moveCamera(controls, new Vector3(10, 0, 2.5));
+    let point = holdScreenPoint();
+    pointer(renderer.domElement, 'click', point.x, point.y);
+    expect(controller.selectedHoldId()).toBeNull();
+    // Dal lato opposto la stessa presa e visibile e torna selezionabile.
+    moveCamera(controls, new Vector3(-10, 0, 2.5));
+    point = holdScreenPoint();
+    pointer(renderer.domElement, 'click', point.x, point.y);
+    expect(controller.selectedHoldId()).toBe('Hold1');
+    // In Sposta il pointerdown sulla presa coperta non avvia il drag libero.
+    controller.beginMoving();
+    moveCamera(controls, new Vector3(10, 0, 2.5));
+    point = holdScreenPoint();
+    pointer(renderer.domElement, 'pointerdown', point.x, point.y);
+    pointer(renderer.domElement, 'pointermove', point.x + 30, point.y);
+    frame();
+    expect(controller.interactionSnapshot().dragPreview).toBeNull();
+  });
+
+  it('nel drag libero conserva l offset di presa senza portare l origine sotto il cursore', async () => {
+    const { controller, controls, renderer } = await attachedScene();
+    moveCamera(controls, new Vector3(0, 0, 2));
+    const metersPerPixel = 2 * 2 * Math.tan(Math.PI * 21 / 180) / 600;
+    // Afferra la presa a 30 px dall origine (bordo destro) e trascina di 50 px.
+    pointer(renderer.domElement, 'pointerdown', 430, 300);
+    pointer(renderer.domElement, 'pointermove', 480, 300);
+    frame();
+    const preview = controller.interactionSnapshot().dragPreview!;
+    expect(preview.start.x).toBeCloseTo(400, 6);
+    expect(preview.requested.x).toBeCloseTo(450, 6);
+    expect(window.__ROUTE_SETTER_SCENE__!.dragCandidatePosition![0]).toBeCloseTo(50 * metersPerPixel, 3);
+    pointer(renderer.domElement, 'pointerup', 480, 300);
+    expect(window.__ROUTE_SETTER_SCENE__!.lastActionResult).toMatchObject({ status: 'committed' });
+    expect(window.__ROUTE_SETTER_SCENE__!.selectedHoldPosition![0]).toBeCloseTo(50 * metersPerPixel, 3);
+  });
+
+  it('nel drag da freccia proietta il delta del puntatore sul solo asse richiesto', async () => {
+    const { controller } = await attachedScene();
+    controller.beginMoveDrag('up', { x: 400, y: 250 }, 1);
+    controller.updateMoveDrag({ x: 430, y: 200 }, 1);
+    const preview = controller.interactionSnapshot().dragPreview!;
+    expect(preview.requested.x).toBeCloseTo(preview.start.x, 9);
+    expect(preview.requested.y).toBeCloseTo(preview.start.y - 50, 9);
+  });
+
+  it('riporta il contatto con la parete quando un passo a click si arresta al limite di tolleranza', async () => {
+    // Placca con una faccia perpendicolare a 30 cm: la presa larga 20 cm la tocca dopo 10 passi.
+    useWall([BACK_PANEL, [0.3, -1, 0, 0.3, 1, 0, 0.3, 1, 1, 0.3, -1, 1]]);
+    const { controller } = await attachedScene();
+    let outcome = controller.moveSelected('right');
+    for (let step = 0; step < 30 && outcome.status === 'applied'; step += 1) outcome = controller.moveSelected('right');
+    expect(outcome).toMatchObject({
+      status: 'blocked', reason: 'wall-collision', message: 'Movimento arrestato al contatto con la parete.',
+    });
+    const state = window.__ROUTE_SETTER_SCENE__!;
+    expect(state.lastPoseDiagnostic).toMatchObject({ blocker: 'wall', uncertain: false });
+    expect(state.lastPoseDiagnostic!.penetrationMeters).toBeCloseTo(DEFAULT_PHYSICS_CONFIG.wallPenetrationToleranceMm / 1000, 4);
+    expect(state.selectedHoldPosition![0]).toBeGreaterThan(0.19);
+    expect(state.selectedHoldPosition![0]).toBeLessThan(0.2051);
+    // Anche il tentativo successivo, a presa ferma, resta un arresto per contatto.
+    expect(controller.moveSelected('right')).toMatchObject({ status: 'blocked', reason: 'wall-collision' });
+    expect(window.__ROUTE_SETTER_SCENE__!.lastPoseDiagnostic).toMatchObject({ blocker: 'wall', uncertain: false });
+  });
+
+  it.each([
+    ['normal-limit', 0.2],
+    ['surface-gap', 1],
+  ] as const)('suggerisce il trascinamento quando il click si arresta per %s', async (reason, slope) => {
+    // Spigolo convesso a 5,2 cm dal contatto: oltre lo spigolo la faccia arretra con la pendenza indicata.
+    useWall([
+      [-10, -10, 0, 0.052, -10, 0, 0.052, 10, 0, -10, 10, 0],
+      [0.052, -10, 0, 5.052, -10, -5 * slope, 5.052, 10, -5 * slope, 0.052, 10, 0],
+    ]);
+    const { controller } = await attachedScene();
+    let outcome = controller.moveSelected('right');
+    for (let step = 0; step < 10 && outcome.status === 'applied'; step += 1) outcome = controller.moveSelected('right');
+    expect(outcome).toMatchObject({ status: 'blocked', reason });
+    expect(outcome.message).toMatch(/per passare su un'altra faccia usa il trascinamento\.$/);
+  });
+
+  it('riserva al tasto destro la rotazione camera solo durante il targeting e avvicina lo zoom al punto di lavoro', async () => {
+    const { controller, controls } = await wallScene();
+    expect(controls.minDistance).toBe(0.05);
+    expect(controls.zoomToCursor).toBe(true);
+    expect(controls.camera.near).toBeLessThan(controls.minDistance);
+    await controller.addHold(hold);
+    controller.beginAttachTargeting();
+    expect(controls.mouseButtons).toEqual({ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE });
+    controller.cancelInteraction();
+    expect(controls.mouseButtons.RIGHT).toBe(MOUSE.PAN);
+    controller.beginAttachTargeting();
+    expect(controls.mouseButtons.RIGHT).toBe(MOUSE.ROTATE);
+    expect(controller.commitAttachTarget({ x: 400, y: 300 }).status).toBe('applied');
+    expect(controls.mouseButtons.RIGHT).toBe(MOUSE.PAN);
+  });
+
+  it.each([
+    ['pivot non sul retro', -0.05, 1, /pivot della presa non e sul retro: la base dista 50\.0 mm/],
+    ['scala non plausibile', 0, 1000, /Dimensione della presa non plausibile: 300\.0 m /],
+  ])('rifiuta una presa con %s e ripulisce le risorse', async (_name, shift, scale, message) => {
+    const { controller } = await wallScene();
+    const valid = await vi.mocked(fetchHoldCollider)('/collider');
+    vi.mocked(fetchHoldCollider).mockResolvedValueOnce({
+      ...valid, vertices: valid.vertices.map((value, index) => (index % 3 === 2 ? value + shift : value) * scale),
+    });
+    const failure = await controller.addHold({ ...hold, colliderUrl: '/collider-anomalo' }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AppError);
+    expect((failure as AppError).publicMessage).toMatch(message);
+    frame();
+    expect(controller.hasHold(hold.id)).toBe(false);
+    expect(controller.selectedHoldId()).toBeNull();
+    expect(window.__ROUTE_SETTER_SCENE__!.rigidBodyCount).toBe(1);
+    expect(window.__ROUTE_SETTER_SCENE__!.colliderCount).toBe(1);
+    expect(models[0].dispose).toHaveBeenCalledOnce();
+    // Lo stesso modello con un collider regolare resta utilizzabile.
+    await controller.addHold(hold);
+    expect(controller.hasHold(hold.id)).toBe(true);
+  });
+
+  it('evidenzia la selezione anche su materiali unlit privi di emissive', async () => {
+    const original = new MeshBasicMaterial({ color: 0x224466 });
+    vi.mocked(loadHoldModel).mockImplementationOnce(async () => {
+      const resource = model();
+      (resource.template.children[0] as Mesh).material = original;
+      return resource;
+    });
+    const { controller } = await wallScene();
+    await controller.addHold(hold);
+    const mesh = vi.mocked(models[0].createInstance).mock.results[0].value.children[0] as Mesh;
+    const highlighted = mesh.material as MeshBasicMaterial;
+    expect(highlighted).not.toBe(original);
+    expect(highlighted.color.getHSL({ h: 0, s: 0, l: 0 }).l).toBeGreaterThan(original.color.getHSL({ h: 0, s: 0, l: 0 }).l + 0.2);
+    expect(original.color.getHex()).toBe(0x224466);
+    controller.clearSelection();
+    expect(mesh.material).toBe(original);
+  });
+
+  it('usa il fronte del bounding box quando il centro della parete e vuoto', () => {
+    // Due pannelli laterali: il raggio dal centro non colpisce alcuna geometria.
+    const root = new Group();
+    for (const x of [-2, 2]) {
+      const panel = new Mesh(new PlaneGeometry(1, 4), new MeshStandardMaterial());
+      panel.position.set(x, 1, x > 0 ? 0.5 : 0);
+      root.add(panel);
+    }
+    root.updateMatrixWorld(true);
+    const bounds = new Box3().setFromObject(root);
+    const center = bounds.getCenter(new Vector3());
+    expect(findFrontReference(root, center, bounds).toArray()).toEqual([0, 1, 0.5]);
+    // Con una superficie al centro resta valido il punto colpito.
+    const middle = new Mesh(new PlaneGeometry(1, 1), new MeshStandardMaterial());
+    middle.position.set(0, 1, 0.2);
+    root.add(middle);
+    root.updateMatrixWorld(true);
+    expect(findFrontReference(root, center, bounds).z).toBeCloseTo(0.2, 9);
   });
 });

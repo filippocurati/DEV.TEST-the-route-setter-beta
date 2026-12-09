@@ -30,6 +30,7 @@ export async function loadHoldModel(definition: HoldManifest): Promise<HoldModel
       const assetBaseUrl = `${modelUrl.pathname.slice(0, modelUrl.pathname.lastIndexOf('/') + 1)}assets/`;
       const manager = new LoadingManager();
       let resourceFailed = false;
+      assertSupportedGlb(bytes);
       // GLTFLoader puo risolvere il modello anche quando una texture non viene caricata.
       manager.onError = () => { resourceFailed = true; };
       const gltf = await new GLTFLoader(manager).parseAsync(bytes, assetBaseUrl);
@@ -101,4 +102,56 @@ function disposeMaterial(material: Material): void {
     }
   }
   material.dispose();
+}
+
+const MAX_PIVOT_OFFSET_METERS = 0.002;
+const MIN_HOLD_SIZE_METERS = 0.005;
+const MAX_HOLD_SIZE_METERS = 3;
+
+/**
+ * Rifiuta con un messaggio esplicito i GLB che richiedono decoder non inclusi nell'applicazione
+ * (Draco dichiarato, meshopt obbligatorio); contenuti non interpretabili restano al loader.
+ */
+export function assertSupportedGlb(bytes: ArrayBuffer): void {
+  let compressed = false;
+  try {
+    const view = new DataView(bytes);
+    // Intestazione GLB: magic "glTF", poi il primo chunk (JSON) da 20 byte in avanti.
+    if (view.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67) return;
+    const json: unknown = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, view.getUint32(12, true))));
+    if (!json || typeof json !== 'object') return;
+    const { extensionsUsed, extensionsRequired } = json as { extensionsUsed?: unknown; extensionsRequired?: unknown };
+    compressed = (Array.isArray(extensionsUsed) && extensionsUsed.includes('KHR_draco_mesh_compression'))
+      || (Array.isArray(extensionsRequired) && extensionsRequired.includes('EXT_meshopt_compression'));
+  } catch {
+    return;
+  }
+  if (compressed) {
+    throw new AppError('GLB compresso (Draco o meshopt) non supportato: esporta il modello senza compressione.', { category: 'AssetLoad' });
+  }
+}
+
+/**
+ * Verifica che l'hull della presa sia utilizzabile senza correzioni: retro sul piano locale z=0
+ * (entro 2 mm) e dimensione plausibile per un modello in metri (da 5 mm a 3 m).
+ */
+export function assertPlausibleHoldCollider(vertices: readonly number[]): void {
+  const bounds = new Box3();
+  for (let index = 0; index < vertices.length; index += 3) {
+    bounds.expandByPoint(new Vector3(vertices[index], vertices[index + 1], vertices[index + 2]));
+  }
+  const size = bounds.getSize(new Vector3()).length();
+  if (size < MIN_HOLD_SIZE_METERS || size > MAX_HOLD_SIZE_METERS) {
+    const measured = size < 1 ? `${(size * 1000).toFixed(1)} mm` : `${size.toFixed(1)} m`;
+    throw new AppError(
+      `Dimensione della presa non plausibile: ${measured} (attesi da 5 mm a 3 m). Verifica che il modello sia in metri.`,
+      { category: 'AssetLoad' },
+    );
+  }
+  if (Math.abs(bounds.min.z) > MAX_PIVOT_OFFSET_METERS) {
+    throw new AppError(
+      `Il pivot della presa non e sul retro: la base dista ${(Math.abs(bounds.min.z) * 1000).toFixed(1)} mm dal piano di appoggio (massimo 2 mm). Correggi l'origine del modello.`,
+      { category: 'AssetLoad' },
+    );
+  }
 }
