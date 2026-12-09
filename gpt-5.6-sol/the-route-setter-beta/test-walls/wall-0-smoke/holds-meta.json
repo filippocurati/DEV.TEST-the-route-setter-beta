@@ -1,0 +1,125 @@
+{
+  "seed": 42,
+  "holds": [
+    {
+      "id": "Hold1",
+      "type": "jug",
+      "hard": false,
+      "note": "maniglia con bordo rientrante (non convessa), 12-18 cm",
+      "file": "holds/Hold1/jug-1.glb",
+      "size": [
+        0.1303,
+        0.0845,
+        0.0624
+      ],
+      "min": [
+        -0.0651,
+        -0.0422,
+        0
+      ],
+      "max": [
+        0.0651,
+        0.0422,
+        0.0624
+      ],
+      "triangles": 76,
+      "color": "#19b5a5"
+    },
+    {
+      "id": "Hold2",
+      "type": "crimp",
+      "hard": false,
+      "note": "tacca con bordo netto profondo 2-6 cm",
+      "file": "holds/Hold2/crimp-2.glb",
+      "size": [
+        0.107,
+        0.0594,
+        0.0445
+      ],
+      "min": [
+        -0.0535,
+        -0.0297,
+        0
+      ],
+      "max": [
+        0.0535,
+        0.0297,
+        0.0445
+      ],
+      "triangles": 36,
+      "color": "#2a8fd6"
+    },
+    {
+      "id": "Hold3",
+      "type": "sloper",
+      "hard": false,
+      "note": "svaso a cupola 14-22 cm",
+      "file": "holds/Hold3/sloper-3.glb",
+      "size": [
+        0.2151,
+        0.1593,
+        0.0446
+      ],
+      "min": [
+        -0.1076,
+        -0.0796,
+        0
+      ],
+      "max": [
+        0.1076,
+        0.0796,
+        0.0446
+      ],
+      "triangles": 448,
+      "color": "#e0569a"
+    },
+    {
+      "id": "Hold4",
+      "type": "foot",
+      "hard": false,
+      "note": "piede piccolo 2-4 cm",
+      "file": "holds/Hold4/foot-4.glb",
+      "size": [
+        0.0278,
+        0.0271,
+        0.0136
+      ],
+      "min": [
+        -0.0139,
+        -0.0136,
+        0
+      ],
+      "max": [
+        0.0139,
+        0.0136,
+        0.0136
+      ],
+      "triangles": 112,
+      "color": "#e2452f"
+    },
+    {
+      "id": "Hold5",
+      "type": "pinch",
+      "hard": false,
+      "note": "pinza allungata 20-28 cm",
+      "file": "holds/Hold5/pinch-5.glb",
+      "size": [
+        0.0684,
+        0.2336,
+        0.0519
+      ],
+      "min": [
+        -0.0342,
+        -0.1168,
+        0
+      ],
+      "max": [
+        0.0342,
+        0.1168,
+        0.0519
+      ],
+      "triangles": 448,
+      "color": "#2a8fd6"
+    }
+  ]
+}

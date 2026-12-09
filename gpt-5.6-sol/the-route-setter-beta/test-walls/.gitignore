@@ -1,0 +1,5 @@
+# Artefatti di esecuzione: non versionare
+*/logs/
+*/runtime/
+*.timestamp-*.mjs
+# GLB, collider.json, PREV_*.png, wall-meta.json, holds-meta.json, results.json, REPORT.md e screenshots restano versionabili.

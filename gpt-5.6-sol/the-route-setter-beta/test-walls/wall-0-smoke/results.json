@@ -1,0 +1,1222 @@
+{
+  "scenario": "smoke",
+  "startedAt": "2026-12-09T09:10:32.971Z",
+  "finishedAt": "2026-12-09T09:12:39.074Z",
+  "wall": {
+    "name": "wall-0-smoke",
+    "faces": 7,
+    "triangles": 41,
+    "bounds": {
+      "min": [
+        -3,
+        0,
+        0
+      ],
+      "max": [
+        3,
+        3,
+        1.0260604299770062
+      ],
+      "size": [
+        6,
+        3,
+        1.0260604299770062
+      ],
+      "center": [
+        0,
+        1.5,
+        0.5130302149885031
+      ]
+    },
+    "warnings": []
+  },
+  "holds": [
+    {
+      "id": "Hold1",
+      "type": "jug",
+      "hard": false,
+      "note": "maniglia con bordo rientrante (non convessa), 12-18 cm",
+      "file": "holds/Hold1/jug-1.glb",
+      "size": [
+        0.1303,
+        0.0845,
+        0.0624
+      ],
+      "min": [
+        -0.0651,
+        -0.0422,
+        0
+      ],
+      "max": [
+        0.0651,
+        0.0422,
+        0.0624
+      ],
+      "triangles": 76,
+      "color": "#19b5a5"
+    },
+    {
+      "id": "Hold2",
+      "type": "crimp",
+      "hard": false,
+      "note": "tacca con bordo netto profondo 2-6 cm",
+      "file": "holds/Hold2/crimp-2.glb",
+      "size": [
+        0.107,
+        0.0594,
+        0.0445
+      ],
+      "min": [
+        -0.0535,
+        -0.0297,
+        0
+      ],
+      "max": [
+        0.0535,
+        0.0297,
+        0.0445
+      ],
+      "triangles": 36,
+      "color": "#2a8fd6"
+    },
+    {
+      "id": "Hold3",
+      "type": "sloper",
+      "hard": false,
+      "note": "svaso a cupola 14-22 cm",
+      "file": "holds/Hold3/sloper-3.glb",
+      "size": [
+        0.2151,
+        0.1593,
+        0.0446
+      ],
+      "min": [
+        -0.1076,
+        -0.0796,
+        0
+      ],
+      "max": [
+        0.1076,
+        0.0796,
+        0.0446
+      ],
+      "triangles": 448,
+      "color": "#e0569a"
+    },
+    {
+      "id": "Hold4",
+      "type": "foot",
+      "hard": false,
+      "note": "piede piccolo 2-4 cm",
+      "file": "holds/Hold4/foot-4.glb",
+      "size": [
+        0.0278,
+        0.0271,
+        0.0136
+      ],
+      "min": [
+        -0.0139,
+        -0.0136,
+        0
+      ],
+      "max": [
+        0.0139,
+        0.0136,
+        0.0136
+      ],
+      "triangles": 112,
+      "color": "#e2452f"
+    },
+    {
+      "id": "Hold5",
+      "type": "pinch",
+      "hard": false,
+      "note": "pinza allungata 20-28 cm",
+      "file": "holds/Hold5/pinch-5.glb",
+      "size": [
+        0.0684,
+        0.2336,
+        0.0519
+      ],
+      "min": [
+        -0.0342,
+        -0.1168,
+        0
+      ],
+      "max": [
+        0.0342,
+        0.1168,
+        0.0519
+      ],
+      "triangles": 448,
+      "color": "#2a8fd6"
+    }
+  ],
+  "summary": {
+    "actions": 35,
+    "ok": 35,
+    "byAction": [
+      {
+        "key": "open",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "use",
+        "total": 5,
+        "ok": 5,
+        "reasons": {}
+      },
+      {
+        "key": "attach",
+        "total": 5,
+        "ok": 5,
+        "reasons": {}
+      },
+      {
+        "key": "focus",
+        "total": 6,
+        "ok": 6,
+        "reasons": {}
+      },
+      {
+        "key": "orbit",
+        "total": 4,
+        "ok": 4,
+        "reasons": {}
+      },
+      {
+        "key": "move-click",
+        "total": 2,
+        "ok": 2,
+        "reasons": {}
+      },
+      {
+        "key": "move-drag-arrow",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "move-drag-free",
+        "total": 2,
+        "ok": 2,
+        "reasons": {}
+      },
+      {
+        "key": "aim",
+        "total": 2,
+        "ok": 2,
+        "reasons": {}
+      },
+      {
+        "key": "rotate-click",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "rotate-drag",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "details",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "detach",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "remove",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "escape",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "generate-image",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      }
+    ],
+    "byHoldType": [
+      {
+        "key": "jug",
+        "total": 6,
+        "ok": 6,
+        "reasons": {}
+      },
+      {
+        "key": "crimp",
+        "total": 4,
+        "ok": 4,
+        "reasons": {}
+      },
+      {
+        "key": "sloper",
+        "total": 2,
+        "ok": 2,
+        "reasons": {}
+      },
+      {
+        "key": "foot",
+        "total": 3,
+        "ok": 3,
+        "reasons": {}
+      },
+      {
+        "key": "pinch",
+        "total": 5,
+        "ok": 5,
+        "reasons": {}
+      }
+    ],
+    "byHoldTypeAttach": [
+      {
+        "key": "jug",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "crimp",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "sloper",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "foot",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      },
+      {
+        "key": "pinch",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      }
+    ],
+    "bySurface": [
+      {
+        "key": "panel V",
+        "total": 2,
+        "ok": 2,
+        "reasons": {}
+      },
+      {
+        "key": "panel S",
+        "total": 3,
+        "ok": 3,
+        "reasons": {}
+      },
+      {
+        "key": "volume-face PIR",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      }
+    ],
+    "byFace": [
+      {
+        "key": "V/0",
+        "total": 2,
+        "ok": 2,
+        "reasons": {}
+      },
+      {
+        "key": "S/0",
+        "total": 3,
+        "ok": 3,
+        "reasons": {}
+      },
+      {
+        "key": "PIR/1",
+        "total": 1,
+        "ok": 1,
+        "reasons": {}
+      }
+    ],
+    "reasons": [],
+    "errors": 0
+  },
+  "actions": [
+    {
+      "n": 1,
+      "action": "open",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 442,
+      "detail": {
+        "triMeshTriangles": 41,
+        "wallCenter": [
+          0,
+          1.5,
+          0.513
+        ],
+        "wallMaxDimension": 6,
+        "catalogCount": 5
+      },
+      "newErrors": []
+    },
+    {
+      "n": 2,
+      "action": "use",
+      "holdId": "Hold1",
+      "holdType": "jug",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 366,
+      "detail": {
+        "spawnCandidateIndex": 0,
+        "selected": true,
+        "position": [
+          0,
+          1.5,
+          2.546
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 3,
+      "action": "attach",
+      "holdId": "Hold1",
+      "holdType": "jug",
+      "surface": {
+        "faceId": "V/0",
+        "kind": "panel",
+        "owner": "V",
+        "tiltDeg": 0
+      },
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 3635,
+      "detail": {
+        "status": "applied",
+        "message": "Presa agganciata.",
+        "requested": [
+          -2.4,
+          0.9,
+          0
+        ],
+        "faceId": "V/0",
+        "viewAngleDeg": 0.2,
+        "cameraDistance": 2.501,
+        "shadowVisible": true,
+        "contactPoint": [
+          -2.4,
+          0.9,
+          0
+        ],
+        "positionErrorMm": 0,
+        "normalErrorDeg": 0
+      },
+      "newErrors": []
+    },
+    {
+      "n": 4,
+      "action": "use",
+      "holdId": "Hold2",
+      "holdType": "crimp",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 358,
+      "detail": {
+        "spawnCandidateIndex": 0,
+        "selected": true,
+        "position": [
+          0,
+          1.5,
+          2.546
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 5,
+      "action": "attach",
+      "holdId": "Hold2",
+      "holdType": "crimp",
+      "surface": {
+        "faceId": "S/0",
+        "kind": "panel",
+        "owner": "S",
+        "tiltDeg": 20
+      },
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 10903,
+      "detail": {
+        "status": "applied",
+        "message": "Presa agganciata.",
+        "requested": [
+          1.5,
+          1.4095,
+          0.513
+        ],
+        "faceId": "S/0",
+        "viewAngleDeg": 0,
+        "cameraDistance": 2.5,
+        "shadowVisible": true,
+        "contactPoint": [
+          1.5,
+          1.4095,
+          0.513
+        ],
+        "positionErrorMm": 0,
+        "normalErrorDeg": 0
+      },
+      "newErrors": []
+    },
+    {
+      "n": 6,
+      "action": "use",
+      "holdId": "Hold3",
+      "holdType": "sloper",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 376,
+      "detail": {
+        "spawnCandidateIndex": 0,
+        "selected": true,
+        "position": [
+          0,
+          1.5,
+          2.546
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 7,
+      "action": "attach",
+      "holdId": "Hold3",
+      "holdType": "sloper",
+      "surface": {
+        "faceId": "PIR/1",
+        "kind": "volume-face",
+        "owner": "PIR",
+        "tiltDeg": 0
+      },
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 4961,
+      "detail": {
+        "status": "applied",
+        "message": "Presa agganciata.",
+        "requested": [
+          -1.15,
+          1.75,
+          0.12
+        ],
+        "faceId": "PIR/1",
+        "viewAngleDeg": 0.2,
+        "cameraDistance": 2.655,
+        "shadowVisible": true,
+        "contactPoint": [
+          -1.15,
+          1.75,
+          0.12
+        ],
+        "positionErrorMm": 0,
+        "normalErrorDeg": 0
+      },
+      "newErrors": []
+    },
+    {
+      "n": 8,
+      "action": "use",
+      "holdId": "Hold4",
+      "holdType": "foot",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 349,
+      "detail": {
+        "spawnCandidateIndex": 0,
+        "selected": true,
+        "position": [
+          0,
+          1.5,
+          2.546
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 9,
+      "action": "attach",
+      "holdId": "Hold4",
+      "holdType": "foot",
+      "surface": {
+        "faceId": "V/0",
+        "kind": "panel",
+        "owner": "V",
+        "tiltDeg": 0
+      },
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 3433,
+      "detail": {
+        "status": "applied",
+        "message": "Presa agganciata.",
+        "requested": [
+          -0.6,
+          0.75,
+          0
+        ],
+        "faceId": "V/0",
+        "viewAngleDeg": 0,
+        "cameraDistance": 2.5,
+        "shadowVisible": true,
+        "contactPoint": [
+          -0.6,
+          0.75,
+          0
+        ],
+        "positionErrorMm": 0,
+        "normalErrorDeg": 0
+      },
+      "newErrors": []
+    },
+    {
+      "n": 10,
+      "action": "use",
+      "holdId": "Hold5",
+      "holdType": "pinch",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 372,
+      "detail": {
+        "spawnCandidateIndex": 0,
+        "selected": true,
+        "position": [
+          0,
+          1.5,
+          2.546
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 11,
+      "action": "attach",
+      "holdId": "Hold5",
+      "holdType": "pinch",
+      "surface": {
+        "faceId": "S/0",
+        "kind": "panel",
+        "owner": "S",
+        "tiltDeg": 20
+      },
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 5540,
+      "detail": {
+        "status": "applied",
+        "message": "Presa agganciata.",
+        "requested": [
+          0.9,
+          2.1143,
+          0.7695
+        ],
+        "faceId": "S/0",
+        "viewAngleDeg": 0.2,
+        "cameraDistance": 2.5,
+        "shadowVisible": true,
+        "contactPoint": [
+          0.9,
+          2.1143,
+          0.7695
+        ],
+        "positionErrorMm": 0,
+        "normalErrorDeg": 0
+      },
+      "newErrors": []
+    },
+    {
+      "n": 12,
+      "action": "focus",
+      "holdId": "Hold1",
+      "holdType": "jug",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 7540,
+      "detail": {
+        "screen": [
+          952,
+          487.7
+        ],
+        "viewAngleDeg": 0.1,
+        "distance": 0.8
+      },
+      "newErrors": []
+    },
+    {
+      "n": 13,
+      "action": "orbit",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 531,
+      "detail": {
+        "camera": [
+          -1.612,
+          0.9,
+          0.139
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 14,
+      "action": "focus",
+      "holdId": "Hold2",
+      "holdType": "crimp",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 8571,
+      "detail": {
+        "screen": [
+          952,
+          487.7
+        ],
+        "viewAngleDeg": 0,
+        "distance": 0.8
+      },
+      "newErrors": []
+    },
+    {
+      "n": 15,
+      "action": "orbit",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 520,
+      "detail": {
+        "camera": [
+          2.241,
+          1.136,
+          0.643
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 16,
+      "action": "focus",
+      "holdId": "Hold3",
+      "holdType": "sloper",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 9402,
+      "detail": {
+        "screen": [
+          952,
+          487.7
+        ],
+        "viewAngleDeg": 0.1,
+        "distance": 0.802
+      },
+      "newErrors": []
+    },
+    {
+      "n": 17,
+      "action": "orbit",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 493,
+      "detail": {
+        "camera": [
+          -1.564,
+          1.75,
+          0.806
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 18,
+      "action": "focus",
+      "holdId": "Hold5",
+      "holdType": "pinch",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 13576,
+      "detail": {
+        "screen": [
+          952,
+          487.7
+        ],
+        "viewAngleDeg": 0,
+        "distance": 0.8
+      },
+      "newErrors": []
+    },
+    {
+      "n": 19,
+      "action": "orbit",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 591,
+      "detail": {
+        "camera": [
+          0.161,
+          1.841,
+          0.902
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 20,
+      "action": "focus",
+      "holdId": "Hold1",
+      "holdType": "jug",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 12121,
+      "detail": {
+        "screen": [
+          951.3,
+          487.7
+        ],
+        "viewAngleDeg": 0.1,
+        "distance": 1.499
+      },
+      "newErrors": []
+    },
+    {
+      "n": 21,
+      "action": "move-click:right",
+      "holdId": "Hold1",
+      "holdType": "jug",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 820,
+      "detail": {
+        "status": "applied",
+        "requested": 5,
+        "applied": 5,
+        "movedMm": 50,
+        "results": [
+          "applied"
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 22,
+      "action": "move-click:up",
+      "holdId": "Hold1",
+      "holdType": "jug",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 297,
+      "detail": {
+        "status": "applied",
+        "requested": 3,
+        "applied": 3,
+        "movedMm": 30,
+        "results": [
+          "applied"
+        ]
+      },
+      "newErrors": []
+    },
+    {
+      "n": 23,
+      "action": "move-drag-arrow:left",
+      "holdId": "Hold1",
+      "holdType": "jug",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 715,
+      "detail": {
+        "status": "committed",
+        "message": "Spostamento applicato.",
+        "pixels": 90,
+        "previewActive": true,
+        "shadowVisible": true,
+        "movedMm": 125.56
+      },
+      "newErrors": []
+    },
+    {
+      "n": 24,
+      "action": "move-drag-free",
+      "holdId": "Hold1",
+      "holdType": "jug",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 818,
+      "detail": {
+        "status": "committed",
+        "message": "Spostamento applicato.",
+        "shadowVisible": true,
+        "movedMm": 186.81
+      },
+      "newErrors": []
+    },
+    {
+      "n": 25,
+      "action": "aim",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 7798,
+      "detail": {
+        "screen": [
+          954.5,
+          487.7
+        ],
+        "viewAngleDeg": 0.1,
+        "distance": 4.001
+      },
+      "newErrors": []
+    },
+    {
+      "n": 26,
+      "action": "move-drag-free",
+      "holdId": "Hold4",
+      "holdType": "foot",
+      "surface": {
+        "faceId": "S/0",
+        "kind": "panel",
+        "owner": "S",
+        "tiltDeg": 20
+      },
+      "label": "cambio pannello V→S",
+      "ok": true,
+      "reason": null,
+      "ms": 1229,
+      "detail": {
+        "status": "committed",
+        "message": "Spostamento applicato.",
+        "shadowVisible": true,
+        "movedMm": 1098.37,
+        "positionErrorMm": 0,
+        "normalErrorDeg": 0
+      },
+      "newErrors": []
+    },
+    {
+      "n": 27,
+      "action": "focus",
+      "holdId": "Hold5",
+      "holdType": "pinch",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 5445,
+      "detail": {
+        "screen": [
+          952,
+          487.7
+        ],
+        "viewAngleDeg": 0,
+        "distance": 1.59
+      },
+      "newErrors": []
+    },
+    {
+      "n": 28,
+      "action": "rotate-click:clockwise",
+      "holdId": "Hold5",
+      "holdType": "pinch",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 1302,
+      "detail": {
+        "status": "applied",
+        "requested": 10,
+        "applied": 10,
+        "twistDeltaDeg": -10
+      },
+      "newErrors": []
+    },
+    {
+      "n": 29,
+      "action": "rotate-drag",
+      "holdId": "Hold5",
+      "holdType": "pinch",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 943,
+      "detail": {
+        "status": "committed",
+        "message": "Rotazione applicata.",
+        "requestedDeg": 60,
+        "previewDeg": -59.99999999999999,
+        "twistDeltaDeg": -60
+      },
+      "newErrors": []
+    },
+    {
+      "n": 30,
+      "action": "details",
+      "holdId": "Hold5",
+      "holdType": "pinch",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 937,
+      "detail": {
+        "screenshot": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-0-smoke\\screenshots\\18-dettagli-hold5.png"
+      },
+      "newErrors": []
+    },
+    {
+      "n": 31,
+      "action": "detach",
+      "holdId": "Hold2",
+      "holdType": "crimp",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 7199,
+      "detail": {
+        "status": "applied",
+        "message": "Presa sganciata."
+      },
+      "newErrors": []
+    },
+    {
+      "n": 32,
+      "action": "remove",
+      "holdId": "Hold2",
+      "holdType": "crimp",
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 284,
+      "detail": {
+        "feedback": "Hold2 riportata nel catalogo."
+      },
+      "newErrors": []
+    },
+    {
+      "n": 33,
+      "action": "escape",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 107,
+      "detail": {},
+      "newErrors": []
+    },
+    {
+      "n": 34,
+      "action": "aim",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 5684,
+      "detail": {
+        "screen": [
+          950.6,
+          487.7
+        ],
+        "viewAngleDeg": 0.1,
+        "distance": 8
+      },
+      "newErrors": []
+    },
+    {
+      "n": 35,
+      "action": "generate-image",
+      "holdId": null,
+      "holdType": null,
+      "surface": null,
+      "label": null,
+      "ok": true,
+      "reason": null,
+      "ms": 945,
+      "detail": {
+        "path": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-0-smoke\\screenshots\\guida.jpg",
+        "fileName": "the-route-setter-guide.jpg",
+        "dimensions": [
+          2560,
+          1630
+        ],
+        "feedback": "Immagine guida generata (2560×1630 px)."
+      },
+      "newErrors": []
+    }
+  ],
+  "errors": [],
+  "screenshots": [
+    {
+      "path": "screenshots/01-parete-caricata.png",
+      "caption": "Parete appena caricata"
+    },
+    {
+      "path": "screenshots/02-aggancio-Hold1.png",
+      "caption": "Hold1 agganciata su V/0"
+    },
+    {
+      "path": "screenshots/03-aggancio-Hold2.png",
+      "caption": "Hold2 agganciata su S/0"
+    },
+    {
+      "path": "screenshots/04-aggancio-Hold3.png",
+      "caption": "Hold3 agganciata su PIR/1"
+    },
+    {
+      "path": "screenshots/05-aggancio-Hold4.png",
+      "caption": "Hold4 agganciata su V/0"
+    },
+    {
+      "path": "screenshots/06-aggancio-Hold5.png",
+      "caption": "Hold5 agganciata su S/0"
+    },
+    {
+      "path": "screenshots/07-fronte-Hold1.png",
+      "caption": "Hold1 vista di fronte da 0.8 m"
+    },
+    {
+      "path": "screenshots/08-profilo-Hold1.png",
+      "caption": "Hold1 vista di profilo"
+    },
+    {
+      "path": "screenshots/09-fronte-Hold2.png",
+      "caption": "Hold2 vista di fronte da 0.8 m"
+    },
+    {
+      "path": "screenshots/10-profilo-Hold2.png",
+      "caption": "Hold2 vista di profilo"
+    },
+    {
+      "path": "screenshots/11-fronte-Hold3.png",
+      "caption": "Hold3 vista di fronte da 0.8 m"
+    },
+    {
+      "path": "screenshots/12-profilo-Hold3.png",
+      "caption": "Hold3 vista di profilo"
+    },
+    {
+      "path": "screenshots/13-fronte-Hold5.png",
+      "caption": "Hold5 vista di fronte da 0.8 m"
+    },
+    {
+      "path": "screenshots/14-profilo-Hold5.png",
+      "caption": "Hold5 vista di profilo"
+    },
+    {
+      "path": "screenshots/15-dopo-sposta.png",
+      "caption": "Hold1 dopo click, drag freccia e drag libero"
+    },
+    {
+      "path": "screenshots/16-drag-fra-pannelli.png",
+      "caption": "Hold4 trascinata dal verticale allo strapiombo"
+    },
+    {
+      "path": "screenshots/17-dopo-ruota.png",
+      "caption": "Hold5 ruotata"
+    },
+    {
+      "path": "screenshots/19-dopo-sgancia.png",
+      "caption": "Hold2 sganciata"
+    },
+    {
+      "path": "screenshots/guida.jpg",
+      "caption": "JPG prodotto da Genera immagine"
+    },
+    {
+      "path": "screenshots/20-finale.png",
+      "caption": "Stato finale"
+    }
+  ],
+  "notes": [
+    "Collider: Hold1=Ready, Hold2=Ready, Hold3=Ready, Hold4=Ready, Hold5=Ready"
+  ],
+  "defects": []
+}
