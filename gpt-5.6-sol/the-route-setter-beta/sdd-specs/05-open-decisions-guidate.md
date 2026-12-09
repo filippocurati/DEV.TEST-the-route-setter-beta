@@ -4,7 +4,7 @@ Baseline v0.0.1: sviluppo CHIUSO e ACCETTATO dall'utente con limiti noti (`DEC-0
 
 Costituzione e requisiti correnti restano normativi con le revisioni e le eccezioni di release approvate esplicitamente. Le decisioni non certificano automaticamente implementazione o copertura universali. [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md) e l'unica fonte di stato, rischi, eccezioni ed evidenze con provenienza; i report originali di fase restano storici.
 
-Prevalenza: `DEC-028` approva prefisso dei click senza sliding e indici hull obbligatori; `DEC-029` sostituisce lo stato bloccante della release descritto in precedenza da `DEC-027/028`. Le decisioni precedenti conservano l'evoluzione tecnica rilevante, non elenchi di attivita ancora necessarie per chiudere v0.0.1.
+Prevalenza: `DEC-028` approva prefisso dei click senza sliding e indici hull obbligatori; `DEC-029` sostituisce lo stato bloccante della release descritto in precedenza da `DEC-027/028`. Le decisioni precedenti conservano l'evoluzione tecnica rilevante, non elenchi di attivita ancora necessarie per chiudere v0.0.1. Dopo la chiusura, `DEC-030` (2026-12-09) registra le correzioni di robustezza e usabilita su prese e pareti eterogenee e la rimozione del codice legacy, `DEC-031` le scelte dell'utente su istanza unica e asset non conformi; dove indicato prevalgono sulle decisioni precedenti, senza riscriverne il contenuto storico.
 
 ## DEC-001 - Shortcut tastiera trasformazioni
 
@@ -96,7 +96,7 @@ Decisione:
 
 Stato: CHIUSA.
 
-Nota di prevalenza: per la camera durante il drag prevale `DEC-015`, che congela completamente OrbitControls, zoom e pan, non soltanto il pointer corrente. Il contenuto storico sotto resta invariato.
+Nota di prevalenza: per la camera durante il drag prevale `DEC-015`, che congela completamente OrbitControls, zoom e pan, non soltanto il pointer corrente. Per `DEC-030`, in targeting il tasto destro ruota la camera (con Ctrl/Shift/Meta la trasla); fuori dal targeting il sinistro ruota e il destro trasla. Il contenuto storico sotto resta invariato.
 
 Decisione:
 - fase 9UX mouse desktop;
@@ -187,7 +187,7 @@ Decisione:
 
 Stato: CHIUSA.
 
-Nota di prevalenza: ogni precedente conservazione dell'offset pointer-contact point e sostituita da `DEC-024`. Nel drag libero il contact point coincide con il puntatore; il vincolo di direzione delle frecce resta valido.
+Nota di prevalenza: ogni precedente conservazione dell'offset pointer-contact point e sostituita da `DEC-024`. Nel drag libero il contact point coincide con il puntatore; il vincolo di direzione delle frecce resta valido. A sua volta `DEC-030` ripristina nel drag libero la conservazione dell'offset: il bersaglio e la proiezione iniziale del contact point piu lo spostamento del puntatore.
 
 Decisione:
 - il drag diretto sulla hold e disponibile soltanto dopo aver attivato `Sposta`;
@@ -265,6 +265,8 @@ Decisione:
 
 Stato: CHIUSA.
 
+Nota di prevalenza: per `DEC-030` il drag libero conserva l'offset di presa anziche portare il contact point sotto al puntatore, e lo spawn nasce nel campo visivo; restano drag globale, validazione endpoint-only e trasporto dell'orientamento con la rotazione minima.
+
 Decisione:
 - il drag attached usa il primo punto visibile sull'intero modello e puo passare fra pannelli, aggiornando la normale di aggancio al commit;
 - il percorso intermedio non viene validato e la soglia di 5 gradi resta soltanto per i click incrementali;
@@ -319,7 +321,7 @@ Decisione storica:
 
 ## DEC-028 - Prefisso dei click e indici hull obbligatori
 
-Stato: CHIUSA, entrambe le scelte APPROVATE esplicitamente dall'utente. La decisione tecnica resta valida; lo stato di release precedentemente bloccante e superato dall'accettazione esplicita `DEC-029`.
+Stato: CHIUSA, entrambe le scelte APPROVATE esplicitamente dall'utente. La decisione tecnica resta valida; lo stato di release precedentemente bloccante e superato dall'accettazione esplicita `DEC-029`. Dei metodi legacy basati sul KinematicCharacterController citato sotto come foundation legacy/opzionale, `DEC-030` ha rimosso tutti i metodi di movimento: resta soltanto l'istanza configurata, non usata dai movimenti; il `collider.json` contiene inoltre `generatorVersion` lato backend, senza cambiare l'obbligatorieta di hash, vertici e indici.
 
 Scelta 1, `REQ-FIS-004`:
 - sostituire il precedente obbligo move-and-slide con il prefisso conservativo valido lungo la direzione del click richiesto, entro riproiezione e surface-lock locali; non mantenere separatamente componenti libere per scorrere automaticamente lungo un ostacolo o aggirarlo;
@@ -344,3 +346,35 @@ Decisione:
 - mantenere le scelte tecniche `DEC-028`. Questa decisione supera il precedente stato di blocco della release di `DEC-027/028`, non la loro evoluzione tecnica valida e non riapre il bug originale;
 - conservare esiti, limiti e provenienza delle verifiche: accettazione utente non significa esecuzione delle suite, test non eseguiti o falliti non diventano superati. I gate obbligatori mantengono il fallimento sui test falliti; le verifiche esplorative non sono blocchi di release;
 - non imporre ulteriori sviluppi, upgrade, prove hardware o run CI remote come prerequisiti retroattivi della chiusura. Eventuali miglioramenti successivi richiedono un nuovo perimetro concordato.
+
+## DEC-030 - Robustezza e usabilita su prese e pareti eterogenee
+
+Stato: APPLICATA il 2026-12-09 nel branch `improvement-main-app`, dopo la chiusura di v0.0.1. Perimetro concordato di correzioni emerse dai test su pareti e prese sintetiche eterogenee (`test-walls`); non riapre `DEC-029`, non cambia tolleranze, surface-lock, Rapier o il contratto degli indici `DEC-028`, non introduce nuovi ID requisito. Effetti sui punti di attenzione e limiti noti emersi: [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md), sezione degli aggiornamenti successivi.
+
+Decisione, backend:
+- leggere i vertici del GLB soltanto dai nodi della scena di default (altrimenti la prima), con le trasformazioni dei nodi, senza validazione Strict di SharpGLTF; GLB con compressione Draco o meshopt dichiarati non supportati;
+- limitare l'hull a `2048` vertici con riduzione interna deterministica e rifiutare geometrie piatte o degeneri (bounding box o spessore dell'hull sotto `0,1 mm`, meno di 4 vertici, hull non calcolabile);
+- scrivere `generatorVersion` (oggi `2`) nel `collider.json`: un documento con versione diversa viene rigenerato come un hash diverso;
+- esporre in `GET /api/holds` e `GET /api/holds/status` il campo `colliderFailureReason`, valorizzato solo per `Failed` con un testo italiano di un insieme chiuso, senza dettagli tecnici;
+- registrare a `Warning` cartelle e file scartati dalla discovery e a `Information` la radice asset; servire gli asset con `Cache-Control: no-cache`, `Last-Modified` ed `ETag`;
+- rimuovere la cartella inutilizzata `source/backend/Data`.
+
+Decisione, frontend:
+- `Utilizza` fa nascere la presa nel campo visivo corrente e la seleziona; la griglia frontale storica a `2 m` resta solo come ripiego. Sostituisce l'algoritmo di spawn di `REQ-SCN-005` precedente e la conservazione dello spawn citata in `DEC-024`;
+- orientamento di aggancio e targeting ancorato alla verticale del mondo (rollio nullo, riferimento sull'asse `Z` per superfici quasi orizzontali) anziche rotazione minima da `+Z`; il drag continua a trasportare l'orientamento con la rotazione minima;
+- il drag libero dalla presa conserva l'offset fra puntatore e contact point: sostituisce la regola "contact point sotto al puntatore" di `DEC-017`/`DEC-024`; il drag da freccia resta vincolato all'asse;
+- una presa coperta dalla parete lungo il raggio del click non e selezionabile ne trascinabile attraverso di essa; evidenziazione anche su materiali senza `emissive`;
+- sonda aggiuntiva per il contatto presa-presa numericamente degenere; un click arrestato da un contatto accertato e riportato come `wall-collision`/`hold-collision`, `path-unresolved` resta per la sola incertezza; i messaggi di arresto per cambio di faccia suggeriscono il trascinamento;
+- popup e frecce senza sovrapposizione e dentro il contenitore; camera con distanza minima `0,05 m` e zoom verso il cursore; in `attach-targeting` il tasto destro ruota la camera (con Ctrl/Shift/Meta trasla). Precisa `DEC-009` per la mappatura del tasto destro;
+- parete caricata anche se il catalogo fallisce; riferimento frontale con ripiego sul fronte del bounding box; manifest validato; GLB Draco/meshopt rifiutati con messaggio esplicito; geometrie parete con attributi interleaved accettate; prese con hull fuori scala o pivot non sul retro rifiutate secondo `DEC-031`; motivo del `Failed` mostrato sulla card;
+- rimuovere dal frontend il codice legacy non raggiungibile dalla UX corrente e usato solo dai test (snap automatico per prossimita, sgancio a `0.25 m`, movimento pre-snap e avanti/indietro, comandi continui a pressione, metodi cinematici move-and-slide basati sul KinematicCharacterController, ricerca spawn non cooperativa, helper `nextInteractionMode` e `quantizeRotationDelta` non usati) con i relativi test. L'istanza del KinematicCharacterController resta creata e configurata in `PhysicsWorld` (autostep e snap-to-ground disabilitati), esposta nello snapshot diagnostico e verificata dagli smoke test, ma nessun movimento la usa: la "fondazione legacy/opzionale" citata in `DEC-028`, `C18`, `REQ-FIS-004` e design §6 si riduce a questa configurazione inerte.
+
+Gli esiti delle verifiche eseguite su questo perimetro non sostituiscono le evidenze storiche della chiusura v0.0.1.
+
+## DEC-031 - Istanza unica per modello e asset non conformi
+
+Stato: APPROVATA esplicitamente dall'utente il 2026-12-09.
+
+Decisione:
+- resta **una sola istanza per modello di presa**: `REQ-CAT-007` e confermato senza modifiche;
+- prese con pivot non sul retro o scala non plausibile ricevono **solo un messaggio d'errore chiaro**, senza alcuna correzione automatica lato applicazione (ricentraggio, scala, rotazione). Prima dell'inserimento il frontend rifiuta un hull la cui diagonale del bounding box e fuori da `5 mm`..`3 m` o la cui base dista piu di `2 mm` dal piano locale `z = 0`; la presa torna nel catalogo con la misura rilevata nel messaggio. La correzione resta a carico di chi prepara gli asset (`REQ-MOD-005`, `REQ-FIS-005`).

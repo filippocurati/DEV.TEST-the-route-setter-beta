@@ -5,6 +5,8 @@ Questo documento descrive il design della baseline v0.0.1 e i contratti di `01-s
 
 I requisiti correnti, entro costituzione e decisioni esplicite, prevalgono su implementazione e report. Lo sviluppo di **v0.0.1 e CHIUSO e ACCETTATO dall'utente con limiti noti** (`DEC-029`); il design non converte questa accettazione in garanzie universali o correzioni tecniche. [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md) e l'unica fonte dello stato di versione, rischi, eccezioni ed evidenze. Le attenzioni accettate non bloccano la chiusura; gli esiti originali di fase restano storici.
 
+Le sezioni seguenti includono le correzioni successive alla chiusura registrate in `DEC-030` e `DEC-031` (2026-12-09): lettura GLB e collider backend, inserimento nel campo visivo, orientamento di aggancio, drag con offset, camera, rimozione del codice legacy. Nomi di file, classi e API citati corrispondono al codice corrente.
+
 ## 1. Architettura
 
 Target ufficiale v0.0.1: Chrome Stable desktop con WebGL 2.0, ultima versione testata Chrome 152. Nessuna promessa automatica per future Stable del vendor; Edge e Firefox sono esplorativi e non bloccano la release (`C12`, `REQ-ARC-007`, `DEC-029`).
@@ -37,39 +39,45 @@ Backend ASP.NET Core Web API:
 
 ## 3. Struttura logica delle cartelle
 
-Schema logico, non inventario dei percorsi fisici: i sorgenti applicativi risiedono in `source/backend` e `source/frontend`.
+Struttura delle cartelle sorgente (percorsi relativi a `source`); gli asset `main-wall` e `holds` stanno fuori da `source`, nella radice indicata da `AssetStorage.RootPath`.
 
 ```text
 /backend
-  /src
-    /Controllers
+  /src/TheRouteSetter.Api
+    /Controllers      HoldsController, WallController, LogsController, SystemController, AssetFileResponses
+    /Middleware       ApiErrors (+ SafeErrorResultFilter), ExceptionHandlingMiddleware,
+                      RequestCorrelationMiddleware, SafeErrorOperationFilter
+    /Models           AssetModels (HoldManifest, HoldStatus, ...)
     /Services
-      /Catalog
-      /Wall
-      /ConvexHull
-      /Logging
-    /Middleware
-    /Models
-  /main-wall
-  /holds
-  /tests
+      /Assets         FileSystemAssetCatalogService, AssetDirectoryReader, AssetStorageOptions
+      /ConvexHull     ColliderGenerationWorker, ColliderJobStore, FileSystemColliderProcessor,
+                      SharpGltfVertexReader, MiConvexHullBuilder, ColliderModels, ColliderContracts
+      /Logging        BoundedAsyncSink, FrontendLogService, LogFileRetention, SafeJsonLogFormatter,
+                      SensitiveDataSanitizer, ServerLoggingConfiguration
+    Program.cs
+  /tests/TheRouteSetter.Api.Tests   (+ /Support)
 
 /frontend
+  /public             physics-config.json
   /src
-    /scene
-    /physics
-    /holds
-    /catalog
-    /api
-    /errors
-    /logging
-    /export
-  /tests
-    /physics
-    /e2e
+    main.ts           bootstrap, catalogo DOM, collegamento HoldOverlay/scena/export
+    /api              http.ts, holdApi.ts, wallApi.ts
+    /catalog          sessionCatalog.ts, holdDetailsModal.ts
+    /config           physicsConfig.ts
+    /errors           AppError.ts, ErrorReporter.ts
+    /export           guideImage.ts
+    /holds            holdResources.ts
+    /input            holdCommands.ts (costanti dei passi click: 1 cm, 1 grado)
+    /interaction      holdOverlay.ts, interactionTypes.ts, targetSampling.ts
+    /physics          physicsWorld.ts, snapMath.ts, rapierRuntime.ts, transformSync.ts
+    /scene            wallScene.ts, wallLoader.ts, wallTriMesh.ts, spawnCandidates.ts
+  /tests              catalog, config, errors, export, input, interaction, physics, scene,
+                      e2e, performance
 
-/docs
+/scripts              gate documentazione e tracciabilita
 ```
+
+Non esistono cartelle backend `Services/Catalog` o `Services/Wall` (catalogo e parete sono serviti da `Services/Assets`) ne una cartella frontend `logging`: il reporter e in `errors/ErrorReporter.ts`. La cartella `source/backend/Data` e stata rimossa (`DEC-030`). I file legacy rimossi da `DEC-030` (per esempio `physics/normalMovement.ts`) non fanno parte della struttura.
 
 ## 4. API baseline (vincolante minima)
 
@@ -83,15 +91,19 @@ Mantenere almeno questi endpoint:
 
 E consentito aggiungere endpoint ulteriori se necessari, senza alterare i vincoli dei requisiti.
 
-Manifest hold: deve includere almeno id, previewUrl, modelUrl, colliderUrl e stato disponibilita collider.
+Manifest hold: deve includere almeno id, previewUrl, modelUrl, colliderUrl e stato disponibilita collider; include anche `optionalAssetUrls` e `colliderFailureReason`.
 
 ### Cache e disponibilita progressiva
 
-`HoldsController.GetStatus` delega a `IAssetCatalogService.GetHoldStatuses` e restituisce HTTP `200` con `Cache-Control: no-store`: array di `HoldStatus` con soli `id`, `colliderStatus`, `colliderUrl`. Stati `Missing`, `Pending`, `Ready`, `Failed`; URL `/api/holds/{id}/collider` soltanto per `Ready`, altrimenti `null`. Nessun preview/model URL, asset opzionale, hash o geometria. La discovery rilegge nomi di file/cartelle e job store corrente, non il contenuto GLB. `AssetDirectoryReader` e il worker isolano i guasti delle singole cartelle/job e li correlano con ErrorId; suffissi Hold non rappresentabili come interi sono ignorati senza bloccare le altre prese.
+`HoldsController.GetStatus` delega a `IAssetCatalogService.GetHoldStatuses` e restituisce HTTP `200` con `Cache-Control: no-store`: array di `HoldStatus` con soli `id`, `colliderStatus`, `colliderUrl`, `colliderFailureReason`. Stati `Missing`, `Pending`, `Ready`, `Failed`; URL `/api/holds/{id}/collider` soltanto per `Ready`, altrimenti `null`; motivo valorizzato soltanto per `Failed` (`ColliderJobStore.GetFailureReason`, testi di `ColliderFailureReasons` descritti in §5), altrimenti `null`. Nessun preview/model URL, asset opzionale, hash o geometria. La discovery rilegge nomi di file/cartelle e job store corrente, non il contenuto GLB. `AssetDirectoryReader` e il worker isolano i guasti delle singole cartelle/job e li correlano con ErrorId; suffissi Hold non rappresentabili come interi sono ignorati senza bloccare le altre prese.
+
+Discovery (`FileSystemAssetCatalogService`): nome cartella con regex case-sensitive `\AHold([0-9]+)\z` e `int.TryParse`; modello = primo `.glb` in ordine alfabetico `OrdinalIgnoreCase` (stessa regola per `main-wall`); preview = primo file con prefisso `PREV_` senza distinzione di maiuscole; gli altri file, esclusi `collider.json` e i temporanei `collider.json.*.tmp`, sono asset opzionali. Alla prima discovery vengono registrati una sola volta, a `Warning`, cartelle con nome non conforme, cartelle senza `.glb`, cartelle con piu `.glb` (indicando il file usato) e cartelle asset mancanti; la radice asset risolta e registrata a `Information`. Manifest e download usano lo stesso descrittore risolto.
+
+`AssetFileResponses.ToFileResult` serve parete, modello, preview, collider e asset opzionali con `Cache-Control: no-cache`, `Last-Modified` ed `ETag` `"<ticks data modifica>-<lunghezza>"` in esadecimale, con range abilitati: il browser rivalida a ogni uso (HTTP `304` se invariato) e un GLB sostituito non resta abbinato a un collider nuovo.
 
 `ColliderGenerationWorker.StartAsync` accoda i modelli scoperti come `Pending`, quindi chiama `CompleteInitialDiscovery`. Da quel momento `ColliderJobStore.GetStatus` restituisce `Failed` per un ID mai accodato, anche se la directory torna leggibile o contiene un collider non verificato; prima conserva i fallback `Missing`/`Ready`. Gli stati espliciti noti prevalgono sempre. Il worker consuma il backlog iniziale e termina quando vuoto, senza hot reload o riaccodamento automatico di ID nuovi.
 
-`source/frontend/src/catalog/sessionCatalog.ts` conserva una sola promessa del manifest e una cache di object URL delle preview. I metadati originali non vengono mutati: una mappa readiness separata sovrappone soltanto stato/URL collider in `availableHolds`. `watchReadiness` usa `fetchHoldReadiness` di `api/holdApi.ts`, che valida array, ID univoci `Hold<number>`, stati e URL coerenti, tramite `api/http.ts` e fetch `no-store`.
+`source/frontend/src/catalog/sessionCatalog.ts` conserva una sola promessa del manifest e una cache di object URL delle preview. I metadati originali non vengono mutati: una mappa readiness separata sovrappone soltanto stato/URL collider e motivo del fallimento in `availableHolds`. `fetchHoldManifest` e `fetchHoldReadiness` di `api/holdApi.ts` validano array, ID univoci `Hold<number>`, stati, URL coerenti relativi a `/api/` e `colliderFailureReason` stringa o `null`, tramite `api/http.ts` (readiness con fetch `no-store`). In `main.ts` il manifest viene richiesto in parallelo alla creazione della scena: un suo errore e mostrato nel pannello catalogo dopo il caricamento della parete, non lo blocca; la card di una presa `Failed` mostra `colliderFailureReason`.
 
 Il watcher parte dopo `1 s`, senza richieste concorrenti; programma il successivo controllo `1 s` dopo la conclusione del precedente. Interroga l'endpoint solo finche almeno una hold gia nel manifest e `Pending`/`Missing` e applica aggiornamenti solo a queste hold. `Ready`/`Failed` sono terminali per la sessione; nuove hold eventualmente presenti nella risposta non vengono aggiunte al manifest. Il callback `onChange` aggiorna il catalogo solo quando cambia readiness/URL, senza refetch dei metadati/preview e senza eager-load GLB. Su errore mantiene lo stato precedente, notifica il reporter e ritenta con backoff `2, 4, 8, 16, 30 s`, azzerato dopo fetch riuscita; timeout per richiesta `10 s`. `dispose` cancella timer, abortisce la richiesta e rilascia le preview; nessun aggiornamento tardivo dopo distruzione. Nessun legame con frame o mouse move. Il codice attuale ritenta anche errori di parsing del payload, non solo errori di rete.
 
@@ -101,19 +113,20 @@ La preview usa `fetchBlob` preservando il MIME (incluso SVG), senza mutare i met
 
 Flusso:
 1. scansione cartelle `holds/Hold<number>` (es. `Hold1`, `Hold2`);
-2. lettura GLB con SharpGLTF;
-3. calcolo hull con MIConvexHull (.NET), indipendente da Rapier;
+2. lettura GLB con SharpGLTF (`SharpGltfVertexReader`): `ValidationMode.Skip` al posto della validazione Strict; rifiuto di `KHR_draco_mesh_compression`/`EXT_meshopt_compression`; vertici `POSITION` delle sole mesh dei nodi della scena di default (altrimenti la prima), trasformati con la matrice mondo del nodo, filtrati sui valori finiti e deduplicati; meno di 4 vertici = geometria degenere;
+3. calcolo hull con MIConvexHull (.NET), indipendente da Rapier (`MiConvexHullBuilder`): rifiuto se la dimensione minima del bounding box (`MinExtent = 1e-4 m`) o lo spessore dell'hull lungo le normali delle facce e sotto `0,1 mm`, o se la libreria fallisce; oltre `MaxHullVertices = 2048` vertici, riduzione ai punti di supporto lungo 2048 direzioni fisse (sei assi e sfera di Fibonacci) e ricalcolo; vertici e facce ordinati per un output deterministico;
 4. serializzazione `collider.json`:
 
 ```json
 {
   "sourceHash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "generatorVersion": 2,
   "vertices": [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
   "indices": [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]
 }
 ```
 
-5. invalidazione su hash;
+5. invalidazione su hash e `generatorVersion` (`FileSystemColliderProcessor.GeneratorVersion = 2`, da incrementare quando cambia la geometria prodotta);
 6. generazione in background non bloccante;
 7. hold esposte come utilizzabili quando collider pronto.
 
@@ -123,15 +136,28 @@ Esempio strutturale di tetraedro: l'hash effettivo deve corrispondere al GLB sor
 
 Non sono necessari migrazione o supporto retrocompatibile per documenti senza indici; non aggiungere fallback frontend. La rigenerazione ordinaria di file invalidi resta distinta da una migrazione.
 
+`ColliderDocument` include `generatorVersion` (intero); il riuso richiede hash, versione e geometria validi, altrimenti il collider viene rigenerato. Il frontend ignora il campo. I guasti di generazione sono `ColliderGenerationException` con un motivo di `ColliderFailureReasons`, insieme chiuso esposto come `colliderFailureReason`:
+
+| Testo | Causa |
+|---|---|
+| `Modello GLB non leggibile o non valido.` | File corrotto, troncato, bloccato o fuori schema |
+| `Compressione Draco o meshopt non supportata: esportare il GLB senza compressione.` | Estensione di compressione dichiarata |
+| `Geometria insufficiente o degenere.` | Meno di 4 vertici validi, mesh piatta, hull non calcolabile |
+| `Scrittura del collider negata o non riuscita.` | Permessi o I/O sulla cartella della presa |
+| `Presa non rilevata all'avvio: riavviare il backend.` | ID mai accodato dopo la discovery iniziale (nessun hot reload) |
+| `Errore interno durante la generazione del collider.` | Ogni altro guasto |
+
+Il dettaglio tecnico resta nei log, correlato da ErrorId.
+
 ## 6. Fisica frontend
 
 - mondo Rapier con gravita zero;
 - parete: TriMesh statico client-side;
 - hold: collider Convex Hull da backend;
-- movimento cinematico richiesto: shape-cast e contact query native Rapier coordinate dal solver; `KinematicCharacterController` fondazione legacy/opzionale;
+- movimento cinematico richiesto: shape-cast e contact query native Rapier coordinate dal solver (`PhysicsWorld.validatePose`, `maximumValidPoseFraction`, `hasIntersections`, `setKinematicTransform`);
 - no autostep/snap-to-ground.
 
-`DEC-028` aggiorna esplicitamente `REQ-FIS-004`: i click devono conservare il prefisso valido nella direzione richiesta, entro i vincoli locali, senza move-and-slide automatico o estrazione delle componenti libere per aggirare gli ostacoli. Il percorso attivo usa `maximumValidPoseFraction` (§7.9). `PhysicsWorld.characterController` resta inizializzato nella foundation e disponibile ai metodi legacy, ma non e richiesto come solver dei click correnti; la sua configurazione slide non determina la semantica dell'interazione attiva. Restano query native Rapier, architettura client-side, assenza di impulsi/dinamica e separazione mesh/collider. I drag restano editoriali endpoint-only; la chiusura normativa non certifica i limiti fisici generali.
+`DEC-028` aggiorna esplicitamente `REQ-FIS-004`: i click devono conservare il prefisso valido nella direzione richiesta, entro i vincoli locali, senza move-and-slide automatico o estrazione delle componenti libere per aggirare gli ostacoli. Il percorso attivo usa `maximumValidPoseFraction` (§7.9). `DEC-030` ha rimosso i metodi cinematici legacy (`moveKinematicObject`, `moveTangentialWithCollisions`, `movePreSnapWithCollisions`, `rotateKinematicObject`, `translateKinematicObject`, `canPlaceWithoutHoldOverlap`) e i relativi test foundation. `PhysicsWorld.characterController` resta creato e configurato (slide abilitato, autostep e snap-to-ground disabilitati) ed e letto soltanto dallo snapshot diagnostico e dagli smoke test: nessun movimento lo usa. Restano query native Rapier, architettura client-side, assenza di impulsi/dinamica e separazione mesh/collider. I drag restano editoriali endpoint-only; la chiusura normativa non certifica i limiti fisici generali.
 
 ### Convenzione spaziale degli asset
 
@@ -140,6 +166,12 @@ La camera iniziale viene posizionata sul semiasse `+Z` e orientata verso il cent
 
 Il frontend non applica euristiche per determinare automaticamente il fronte.
 Eventuali modelli non conformi devono essere corretti prima dell'importazione.
+
+Controlli senza correzione (`DEC-031`):
+- `holds/holdResources.ts` `assertSupportedGlb`, chiamato da `loadHoldModel` e da `scene/wallLoader.ts` prima del parsing, rifiuta un GLB che dichiara `KHR_draco_mesh_compression` in `extensionsUsed` o `EXT_meshopt_compression` in `extensionsRequired` (meshopt facoltativo ha un buffer di ripiego ed e lasciato al loader) con il messaggio `GLB compresso (Draco o meshopt) non supportato: esporta il modello senza compressione.`;
+- `loadHoldModel` rifiuta la presa se il `LoadingManager` segnala il fallimento di una risorsa referenziata dal GLB (`Impossibile caricare le risorse del modello della presa.`);
+- `assertPlausibleHoldCollider`, chiamato da `addHold` prima di creare il collider, calcola il bounding box dei vertici dell'hull: diagonale fuori da `MIN_HOLD_SIZE_METERS = 0.005`..`MAX_HOLD_SIZE_METERS = 3` produce `Dimensione della presa non plausibile: <misura> (attesi da 5 mm a 3 m). Verifica che il modello sia in metri.`; `|min.z| > MAX_PIVOT_OFFSET_METERS = 0.002` produce `Il pivot della presa non e sul retro: la base dista <misura> dal piano di appoggio (massimo 2 mm). Correggi l'origine del modello.`. La presa torna nel catalogo; nessun ricentraggio, scala o rotazione viene applicato;
+- `scene/wallTriMesh.ts` legge le posizioni tramite l'accessor dell'attributo, quindi anche attributi interleaved con buffer condivisi.
 
 ### Stato fisico e modalita di interazione 9UX
 
@@ -159,25 +191,20 @@ Ogni cambio modalita interrompe timer, drag e pointer capture della modalita pre
 
 ### Spawn iniziale detached
 
-Il riferimento dello spawn non e il centro volumetrico della parete.
+Aggiornato da `DEC-030`: la presa nasce nel campo visivo corrente (`REQ-SCN-005`).
 
-Il frontend:
-1. calcola il centro geometrico del bounding box della parete;
-2. proietta tale punto sulla superficie frontale nella direzione `+Z`;
-3. seleziona deterministicamente l'intersezione frontale valida;
-4. definisce il primo candidato con offset `2.0 m` lungo `+Z`;
-5. se il candidato e occupato, genera una griglia sul piano parallelo al fronte;
-6. usa come assi della griglia la base locale del piano frontale della parete;
-7. visita i punti della griglia per distanza crescente dal centro e con ordinamento stabile;
-8. utilizza una distanza di `0.30 m` tra i punti;
-9. mantiene per ogni candidato l'offset di `2.0 m` lungo `+Z`;
-10. valida ogni posizione con Rapier rispetto a parete e hold presenti;
-11. seleziona il primo candidato non compenetrante.
+Riferimento frontale (`findFrontReference` in `scene/wallScene.ts`, calcolato una volta al caricamento della parete): raggio three.js lungo `-Z` dal centro `(x, y)` del bounding box, partendo davanti alla faccia frontale; si sceglie l'intersezione finita con `z` maggiore. Se il centro e vuoto (finestra, pareti separate) il riferimento e `(centro.x, centro.y, bounds.max.z)` e l'avvio prosegue.
 
-L'inserimento viene annullato soltanto quando nessun candidato valido e disponibile nel dominio di ricerca.
-La ricerca e limitata all'area frontale proiettata della parete (bounding frontale) estesa da un margine configurabile.
+`addHold`, dopo il controllo `assertPlausibleHoldCollider`:
+1. `computeViewSpawn` lancia `PhysicsWorld.castRayToWall` dalla camera lungo la direzione di vista; l'ancora e il punto colpito oppure, senza hit, il riferimento frontale;
+2. il centro di ricerca arretra dall'ancora verso la camera di `computeSpawnBackoff(d, r) = min(2, max(0.4 d, min(r + 0.05, 0.8 d)))`, con `d` distanza camera-ancora e `r` massima distanza dei vertici dell'hull dal pivot (`SPAWN_MAX_BACKOFF_METERS = 2`);
+3. la griglia giace sul piano perpendicolare alla vista, con assi destro e alto della camera; `createViewSpawnOffsets` la limita all'`80%` delle semidimensioni inquadrate alla distanza del centro (FOV, zoom e aspect correnti), con passo `min(SPAWN_GRID_STEP_METERS = 0.30, max(meta del lato minore, 0.01))` e margine nullo;
+4. i candidati sono visitati per distanza crescente dal centro; a parita, in senso orario a partire dall'alto (alto, destra, basso, sinistra e diagonali secondo l'angolo), con ordinamento stabile;
+5. `findFirstAvailableSpawnCooperatively` valida ogni candidato con `PhysicsWorld.hasIntersections` rispetto a parete e hold presenti e seleziona il primo libero, cedendo il controllo alla UI durante la ricerca;
+6. se l'area inquadrata e tutta occupata, la stessa ricerca usa la griglia storica: centro a `2.0 m` dal riferimento frontale lungo `+Z`, assi `X`/`Y` del mondo, passo `0.30 m`, dominio pari al bounding frontale esteso di `SPAWN_GRID_MARGIN_METERS = 0.30` (costante, non configurabile a runtime);
+7. la presa viene creata con orientamento identita, aggiunta in stato `detached` e selezionata (`setSelection`), cosi il popup compare subito.
 
-A parita di distanza dal centro, l'ordine dei candidati deve essere deterministico: alto, destra, basso, sinistra, quindi diagonali in senso orario.
+L'inserimento viene annullato soltanto quando nessun candidato valido e disponibile in entrambe le griglie.
 
 ## 7. Targeting, aggancio e validazione (vincolante dalla fase 9UX)
 
@@ -240,12 +267,16 @@ Il commit costruisce:
 
 ```text
 position = punto candidato
-rotation = align(local +Z, normal) + twist
+rotation = twist(normal, twistRadians) * base(right, up, normal)
 ```
+
+`orientationFromNormal` in `physics/snapMath.ts` (`DEC-030`) costruisce la base con `normal` come asse locale `+Z`, `up` = verticale del mondo `+Y` ortogonalizzata rispetto alla normale e `right = up x normal` orizzontale (rollio nullo). Se `|normal.y| > 0.999` (tetto o pavimento, circa `2,5 gradi` dalla verticale) il riferimento `up` diventa `+Z` mondo per normali verso il basso e `-Z` per normali verso l'alto. Il twist e una rotazione attorno alla normale applicata dopo la base. La stessa funzione orienta shadow di targeting, commit di aggancio, click di movimento e shadow di rotazione; il drag di movimento usa invece `transportOrientationToNormal` (rotazione minima fra la normale iniziale e quella colpita, §7.6). Sostituisce la precedente rotazione minima da `+Z` alla normale.
 
 La trasformazione detached-target e un teletrasporto editoriale: il percorso non viene interrogato. La posa finale viene validata mediante il Convex Hull contro il TriMesh parete e tutti i collider hold. Il contatto e valido. Secondo `DEC-026`, `wallPenetrationToleranceMeters = wallPenetrationToleranceMm / 1000` (intervallo `0.001..0.010 m`, default `0.005 m`), mentre `HOLD_PENETRATION_TOLERANCE_METERS = 0.001 m` resta immutabile. `CONTACT_NUMERICAL_EPSILON = 2e-6 m` resta distinto e invariato. Ogni contatto contribuisce `margin = distance + tolerance`; governa il minimo di questi margini, non il contatto con la distanza grezza piu profonda. Il rifiuto avviene per `minMargin < -2e-6 m` oppure per esito incerto. Una posa valida viene applicata atomicamente; una posa invalida non modifica corpo, mesh o stato.
 
 `PhysicsWorld.poseClearance` seleziona i candidati con la broadphase nativa `collidersWithAabbIntersectingAabb`, AABB centrata sulla posa con semiestensione `colliderRadius + prediction`, quindi usa `candidate.contactShape` sulla posa originale contro l'intero collider TriMesh, senza offset uscente o selezione di un solo pannello. Le contraddizioni fra contatto e `intersectsShape` (intersezione senza contatto o con distanza positiva oltre epsilon; distanza negativa oltre epsilon senza intersezione) sono conservate separatamente dai contatti confermati. Se il margine minimo confermato viola la soglia oltre epsilon, tale violazione prevale sull'incertezza di un altro collider: `uncertain = false` e tutti i campi diagnostici appartengono al contatto governante. Altrimenti, in presenza di contraddizioni, si seleziona deterministicamente il collider incerto con handle minore: `uncertain = true`, margine zero, distanza riportata dalla query (o prediction in assenza di contatto), soglia e handle dello stesso collider; posa rifiutata e percorso irrisolto, senza sentinelle infinite. Per le sole coppie convex/convex supportate (ConvexPolyhedron, Cuboid, Ball), le query usano copie scalate di fattore `100` e traslazioni relative, riportando le distanze in metri. Gli hull mantengono gli stessi vertici precalcolati e indici: non vengono generati nuovi hull ne aggiunti collider al mondo. Asset, geometria renderizzata e collider fisici restano invariati.
+
+Contatto presa-presa degenere (`DEC-030`): due hull con retro complanare, soprattutto con lo stesso punto di contatto, portano GJK/EPA in un caso degenere in cui la distanza riportata e circa zero anche con prese compenetrate. Quando la distanza di una coppia presa-presa rientra nell'epsilon, `probeDegenerateContact` ripete `contactShape` su quattro pose della presa mobile traslate di `DEGENERATE_PROBE_METERS = 2e-5 m` lungo direzioni non complanari (`(1,1,1)`, `(1,-1,-1)`, `(-1,1,-1)`, `(-1,-1,1)`); una distanza piu negativa di `-(2e-5 + 2e-6) m`, confermata da `intersectsShape`, sostituisce la misura degenere (la piu profonda) e la posa e rifiutata come `hold-collision`. Se tutte le sonde restano entro lo spostamento, le prese si toccano soltanto. Regressione: `tests/physics/coincidentContact.test.ts`.
 
 Per gli endpoint `prediction` e la tolleranza parete, che e sempre almeno quella fra prese; per gli intervalli e `bound + wallPenetrationToleranceMeters`. Distanza, soglia e dati diagnostici del contatto governante devono restare associati: una parete a `-4 mm` con soglia `5 mm` non puo mascherare una hold a `-2 mm` con soglia `1 mm`. `lastPoseDiagnostic.toleranceMeters` descrive la soglia scelta; `penetrationMeters` non e una ricerca indipendente della massima profondita grezza. Le contraddizioni restano bloccanti indipendentemente dalle tolleranze.
 
@@ -308,29 +339,29 @@ Il confronto con `attachmentNormal`, non con la sola normale del passo precedent
 Il drag attached non modifica lo stato fisico della hold. All'inizio viene creato:
 
 ```text
-TransformDragSession {
-  kind: move
-  pointerId
-  holdId
-  startPose
-  candidatePose
-  startContactPoint
-  candidateContactPoint
-  attachmentNormal
-  startCurrentNormal
-  candidateNormal
-  startTwistRadians
+TransformDragSession {          // scene/wallScene.ts, condivisa con il drag di rotazione
+  kind: 'move' | 'rotate'
+  pointerId, holdId
+  startPosition, startRotation, startContactPoint, startNormal, startTwist
+  startScreenPoint              // proiezione iniziale del contact point
+  pointerStartPoint             // posizione iniziale del puntatore
+  moveDirection: MoveDirection | 'free' | null
+  screenAxis: Vector2 | null
+  shadow, previousOrbitEnabled
+  lastPointerAngle, accumulatedAngle
+  candidatePosition, candidateRotation, candidateNormal, candidateFeatureId,
+  candidateEndpointAvailable, candidateTwist, candidateScreenPoint, requestedScreenPoint
 }
 ```
 
 La direzione e fissata dalla freccia origine del drag. La distanza richiesta e la proiezione firmata del delta pointer sull'asse screen-space della freccia; la componente perpendicolare viene ignorata. La traiettoria richiesta e la linea retta fra origine e target.
 
-Se il drag inizia direttamente sulla mesh della hold selezionata, `moveDirection` e `screenAxis` sono nulli: il contact point richiesto coincide con il puntatore corrente e non viene conservato l'offset iniziale fra punto afferrato e contact point. Il drag da freccia mantiene invece il vincolo screen-space della freccia.
+Se il drag inizia direttamente sulla mesh della hold selezionata, `screenAxis` e nullo e il movimento e libero nelle due dimensioni. In entrambi i casi il punto richiesto e `startScreenPoint + (pointer - pointerStartPoint)`, con il delta proiettato sull'asse per le frecce: il drag libero conserva l'offset iniziale fra punto afferrato e contact point (`DEC-030`, che supera la regola "contact point sotto al puntatore" di `DEC-017`/`DEC-024`). L'avvio sulla mesh usa lo stesso picking della selezione, che ignora una presa coperta dalla parete (§8.3).
 
 Durante pointermove:
 
 1. accumulare l'ultimo evento e aggiornare al massimo una volta per frame;
-2. nel drag libero usare il pointer corrente come contact point richiesto; nel drag da freccia applicare il vincolo screen-space della freccia;
+2. calcolare il punto richiesto dal delta del pointer rispetto a `pointerStartPoint`, applicato a `startScreenPoint`; nel drag da freccia proiettare prima il delta sull'asse screen-space della freccia;
 3. eseguire un singolo ray camera-verso-TriMesh sull'intero modello e scegliere il primo punto visibile;
 4. aggiornare punto e normale candidati e trasportare l'orientamento iniziale sulla nuova normale mediante la rotazione minima;
 5. consentire il passaggio fra pannelli e inclinazioni senza confrontare la normale con quella iniziale;
@@ -372,7 +403,7 @@ I click incrementali di movimento e rotazione mantengono la validazione continua
 
 `maximumValidPoseFraction` usa lo shape cast nativo solo per traslazioni a rotazione fissa (differenza angolare `< 1e-8`), su candidati AABB centrati a meta percorso con semiestensione `raggio + distanzaTraslazione / 2 + epsilon`. Per ogni ostacolo inizialmente separato, arresto al primo contatto sottraendo alla frazione TOI `2e-6 / travel`: anche verso il pavimento ci si ferma prima di toccarlo, senza avanzare fino alla penetrazione tollerata. I contatti gia presenti sono gestiti dagli intervalli: lo shape cast nativo non viene usato per risolvere questa condizione. Per includere anche la rotazione, il percorso viene suddiviso ricorsivamente da sinistra a destra, interpolando posizione e quaternion. Posto `travel = distanzaTraslazione + raggio * angolo`, per l'intervallo `[a,b]` il massimo moto di ogni punto rispetto alla posa centrale e limitato da `bound = travel * (b-a) / 2`. L'intervallo e accettato solo se non incerto e `min_i(distance_i + tolerance_i) >= bound + 2e-6`, con la soglia propria di ciascun contatto, come per gli endpoint. Non usare `min_i(distance_i)` seguito dall'aggiunta di un'unica tolleranza.
 
-Ogni chiamata ha budget `512` valutazioni di intervallo; a `bound <= 2e-6 m` o budget esaurito si conserva soltanto il prefisso accettato, segnalando `unresolved` quando la verifica resta irrisolta. Un esito `uncertain` arresta subito la verifica come irrisolta. Non si accetta un intervallo solo perche i suoi endpoint sono liberi. Il bound geometrico non elimina i limiti delle distanze Rapier descritti in §7.3. `wallScene` verifica anche l'endpoint prima di applicare il prefisso ammesso; un movimento parziale riproiettato sulla parete viene verificato nuovamente per percorso e posa. Nessuna di queste query viene eseguita durante pointermove del drag.
+Ogni chiamata ha budget `512` valutazioni di intervallo; a `bound <= 2e-6 m` o budget esaurito si conserva soltanto il prefisso accettato. Se l'intervallo minimo si chiude su un contatto accertato al limite della tolleranza, l'arresto riporta il relativo `blocker` (`wall`/`hold`) con `unresolved = false` e la UI restituisce `wall-collision`/`hold-collision` (`DEC-030`); `unresolved` resta per blocker assente, budget esaurito con intervalli pendenti o esito `uncertain`, che arresta subito la verifica come irrisolta. Non si accetta un intervallo solo perche i suoi endpoint sono liberi. Il bound geometrico non elimina i limiti delle distanze Rapier descritti in §7.3. `wallScene` verifica anche l'endpoint prima di applicare il prefisso ammesso; un movimento parziale riproiettato sulla parete viene verificato nuovamente per percorso e posa. Nessuna di queste query viene eseguita durante pointermove del drag.
 
 La soglia click/drag e inizialmente `4 px`. Sotto soglia il rilascio produce il click incrementale; sopra soglia produce la sessione drag.
 
@@ -392,38 +423,39 @@ La soglia click/drag e inizialmente `4 px`. Sotto soglia il rilascio produce il 
 
 ### 8.1 Componenti UI
 
-- `HoldContextMenu`: popup, stato abilitazione azioni e apertura del `HoldDetailsModal` condiviso con il catalogo;
-- `WallTargetOverlay`: stato della shadow targeting e hint `Escape`;
-- `HoldMoveHandles`: quattro frecce con click da 1 cm e drag transazionale oltre la soglia di 4 px;
-- `HoldRotationHandles`: frecce circolari e drag;
-- `HoldShadowPreview`: clone Three.js runtime, linea/freccia e arco;
-- `HoldInteractionController`: macchina a stati e coordinamento pointer/OrbitControls.
+La UI non e suddivisa in un componente per ciascun controllo: due moduli concentrano gesti DOM e stato della scena.
+
+- `HoldOverlay` (`interaction/holdOverlay.ts`): unico overlay DOM della hold selezionata. Contiene il popup `role="toolbar"` (`Dettagli`, `Aggancia`, `Sgancia`, `Ruota`, `Sposta`, `Rimuovi`), le quattro frecce di movimento, le due frecce circolari di rotazione, l'indicatore DOM della traiettoria del drag e l'hint `Escape`. Gestisce click, soglia click/drag di `4 px`, pointer capture, coalescing RAF degli aggiornamenti, cancellazione e posizionamento (`layoutHoldControls`, §8.4). Non modifica lo stato fisico: delega ogni comando tramite l'interfaccia `HoldOverlayActions` e si aggiorna con `update(snapshot)` a ogni `InteractionSnapshot`.
+- `createWallScene` (`scene/wallScene.ts`): restituisce il `WallSceneController` e contiene macchina a stati delle modalita (`setMode`), selezione ed evidenziazione, coordinamento OrbitControls, targeting con shadow 3D nel `previewGroup`, sessioni `TransformDragSession`, click incrementali, validazioni fisiche, spawn ed export. Il drag libero sulla mesh e il targeting sono gestiti dai listener del canvas della scena.
+- `HoldDetailsModal` (`catalog/holdDetailsModal.ts`): viewer 3D on-demand condiviso fra card del catalogo e azione `Dettagli` del popup.
+- `main.ts`: crea il DOM di catalogo e menu superiore, istanzia `HoldOverlay` collegando `HoldOverlayActions` al controller della scena (`remove` usa `removeHold` e rilascia la presa nel `SessionCatalog`), inoltra i risultati al feedback e abilita `Genera immagine` dallo snapshot.
+
+Tipi condivisi in `interaction/interactionTypes.ts` (`InteractionMode`, `MoveDirection`, `RotationDirection`, `SceneActionResult`, `TargetPreview`, `DragPreview`, `InteractionSnapshot`); campionamento e clustering del targeting in `interaction/targetSampling.ts`.
 
 Gli overlay usano un contenitore con `pointer-events: none`; solo popup e handle interattivi usano `pointer-events: auto`.
 
 ### 8.2 API scena
 
-La scena deve esporre azioni semantiche e risultati espliciti:
+`WallSceneController` espone azioni semantiche e risultati espliciti:
 
 ```text
-getSelectedHoldState
-beginAttachTargeting
-updateAttachTarget
-commitAttachTarget
-detachSelected
-moveSelected
-rotateSelected
-beginMoveDrag
-updateMoveDrag
-commitMoveDrag
-beginRotationDrag
-updateRotationDrag
-commitRotationDrag
-cancelTransformDrag
-cancelInteraction
-removeSelected
-onSelectedHoldStateChange
+addHold(hold)                       removeHold(id)            hasHold(id)
+selectedHoldId()                    clearSelection()
+interactionSnapshot()               onInteractionChange(listener) -> disiscrizione
+beginAttachTargeting()              updateAttachTarget(point) commitAttachTarget(point)
+detachSelected()
+beginMoving()                       moveSelected(direction)
+beginMoveDrag(direction|'free', point, pointerId)
+updateMoveDrag(point, pointerId)    commitMoveDrag(pointerId)
+beginRotating()                     rotateSelected(direction, steps?)
+beginRotationDrag(point, pointerId) updateRotationDrag(point, pointerId)
+commitRotationDrag(pointerId)
+cancelTransformDrag()               cancelInteraction()
+setOrbitEnabled(enabled)            generateGuideImage()
+dispose()
 ```
+
+`interactionSnapshot()` restituisce modalita, eventuale hold selezionata (stato fisico, bounds proiettati, punto di contatto a schermo), anteprima del target, anteprima drag, ultimo risultato, stato di export e guasto della scena; e l'unico stato letto dalla UI, senza oggetti three.js o Rapier.
 
 Esiti minimi:
 
@@ -446,16 +478,17 @@ surface-limit
 - usare esclusivamente Pointer Events per popup/gizmo;
 - drag con `setPointerCapture`;
 - cleanup su `pointerup`, `pointercancel`, `lostpointercapture`, blur, cambio selezione, rimozione, `Escape`;
-- in targeting il click sinistro non deve avviare OrbitControls;
+- in targeting il click sinistro non deve avviare OrbitControls (`stopImmediatePropagation` sul pointerdown del canvas);
 - in modalita `moving`, un pointerdown sinistro sulla mesh della hold selezionata puo avviare il drag libero dopo 4 px; non deve cambiare selezione ne orbitare la camera;
-- tasto destro e rotella mantengono navigazione camera;
+- selezione e avvio del drag libero usano `pickVisibleHold`: la mesh colpita viene ignorata se `castRayToWall` trova la parete lungo lo stesso raggio piu vicina di `tolleranza parete + WALL_OCCLUSION_MARGIN_METERS (0.002 m)`, cosi una presa coperta da uno spigolo non si seleziona attraverso la superficie;
+- mappatura OrbitControls (`setMode`, `DEC-030`): sinistro `ROTATE`, centrale `DOLLY`, destro `PAN` fuori dal targeting; destro `ROTATE` in `attach-targeting`, dove Ctrl/Shift/Meta trasformano la rotazione in pan secondo il comportamento di OrbitControls. Rotella sempre disponibile per lo zoom, con `zoomToCursor = true` e `minDistance = 0.05 m`;
 - durante drag di un handle OrbitControls, zoom e pan sono completamente disabilitati;
 - il valore precedente di `controls.enabled` viene memorizzato e ripristinato su ogni uscita;
 - la camera resta immutata per tutta la sessione, cosi coordinate e candidato non cambiano durante il drag.
 
 ### 8.4 Posizionamento popup e gizmo
 
-Usare il bounding box world della hold proiettato nella camera per ottenere il rettangolo CSS. Aggiornare su camera change, resize, selezione e trasformazione. Se il bounding box e interamente dietro la camera o fuori viewport, nascondere popup e gizmo; se e parzialmente visibile, clamp del popup ai bordi della viewport. Il popup usa dimensioni compatte, fondo scuro semitrasparente e blur moderato, evitando un pannello opaco che copra la scena. Anche gli handle circolari usano diametro ridotto, fondo giallo semitrasparente, bordo sottile e ombra attenuata.
+Usare il bounding box world della hold proiettato nella camera per ottenere il rettangolo CSS. Aggiornare su camera change, resize, selezione e trasformazione. Se il bounding box e interamente dietro la camera o fuori viewport, nascondere popup e gizmo; se e parzialmente visibile, clamp del popup ai bordi della viewport. `layoutHoldControls` (`DEC-030`) limita il riquadro delle frecce al contenitore, considerando l'ingombro esterno delle frecce, e in modalita `moving` riserva sopra la freccia "su" una fascia per il popup: popup e frecce non si sovrappongono per nessuna dimensione della presa e restano raggiungibili anche quando la presa riempie la vista; fuori da `moving` il popup resta subito sopra la presa. Le frecce circolari sono centrate sul punto di contatto proiettato. Il popup usa dimensioni compatte, fondo scuro semitrasparente e blur moderato, evitando un pannello opaco che copra la scena. Anche gli handle circolari usano diametro ridotto, fondo giallo semitrasparente, bordo sottile e ombra attenuata.
 
 L'azione `Dettagli` risolve dal manifest gia memorizzato la hold selezionata e richiama la stessa istanza `HoldDetailsModal` usata dalle card catalogo. Il GLB viene caricato solo all'apertura e renderer, controlli e risorse vengono rilasciati alla chiusura.
 
@@ -537,11 +570,11 @@ Per v0.0.1 le limitazioni del metodo e delle misure sono eccezioni di release ac
 
 Versioni iniziali da adottare (vincolanti) come baseline:
 - Frontend runtime: `three@0.161.0`, `@dimforge/rapier3d-compat@0.12.0`.
-- Frontend build/tooling: `vite@5.2.0`, `typescript@5.4.5`.
+- Frontend build/tooling: `vite@5.2.0`, `typescript@5.4.5`, `@types/three@0.161.0`.
 - Frontend test: `vitest@1.6.0`, `@playwright/test@1.44.0`.
-- Backend/runtime: `Serilog.AspNetCore@8.0.1`, `Serilog.Sinks.File@5.0.0`, `SharpGLTF.Core@1.0.0`, `MIConvexHull@1.1.19.504`.
-- Backend test: `xunit@2.7.1`, `Microsoft.AspNetCore.Mvc.Testing@8.0.5`.
-- Framework target: `.NET 8` LTS; SDK `8.0.424`.
+- Backend/runtime: `Serilog.AspNetCore@8.0.1`, `Serilog.Sinks.File@5.0.0`, `SharpGLTF.Core@1.0.0`, `MIConvexHull@1.1.19.504`, `Swashbuckle.AspNetCore@6.5.0`.
+- Backend test: `xunit@2.7.1`, `xunit.runner.visualstudio@2.5.8`, `Microsoft.NET.Test.Sdk@17.10.0`, `Microsoft.AspNetCore.Mvc.Testing@8.0.5`.
+- Framework target: `.NET 8` LTS; SDK `8.0.424` in `source/global.json` con `rollForward: latestPatch` e `allowPrerelease: false` (ammesse patch successive della stessa feature band `8.0.4xx`).
 - Toolchain frontend: `Node.js 22.18.0` LTS con `npm 10.9.3`.
 
 Regola aggiornamenti:

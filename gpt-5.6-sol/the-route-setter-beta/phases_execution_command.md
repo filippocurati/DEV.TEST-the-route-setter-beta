@@ -2,7 +2,7 @@
 
 ## Vincoli in sviluppo fase
 
-Leggi integralmente `sdd_istructions.md` e tutti i file in `sdd-specs`.
+Leggi integralmente `sdd_instructions.md` e tutti i file in `sdd-specs`.
 Implementa SOLO la fase che ti viene comunicata inerente al sdd-specs/03-piano-implementazione.md, senza anticipare fasi successive.
 Rispetta 00-costituzione.md e 01-specifica-requisiti.md.
 

@@ -21,7 +21,7 @@ Le specifiche SDD risultano coerenti con i vincoli principali richiesti:
 
 ## 1) Struttura del pacchetto sdd-specs
 
-### `sdd_istructions.md`
+### `sdd_instructions.md`
 Scopo del pacchetto e ordine di lettura. Definisce la regola d'uso: i vincoli sono obbligatori, gli OPEN sono guidati.
 
 ### `sdd-specs/00-costituzione.md`

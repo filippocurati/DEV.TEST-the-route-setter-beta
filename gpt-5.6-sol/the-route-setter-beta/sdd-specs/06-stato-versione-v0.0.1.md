@@ -8,7 +8,7 @@ Lo sviluppo previsto per questa prima versione viene considerato concluso. Le at
 
 Questo e **l'unico registro corrente di stato, limiti e punti da rivalutare della v0.0.1**. Consolida e sostituisce:
 
-- `phases-outcome/Specifications_alignment_review.md` (il file indicato come `Specification_alignement_review.md`);
+- `phases-outcome/Specifications_alignment_review.md`;
 - `phases-outcome/Consolidation_physics_residuals.md`;
 - `sdd-specs/06-stato-conformita.md`.
 
@@ -100,7 +100,7 @@ I percorsi dall'esterno verso l'interno sono bloccati nei casi esaminati, con fr
 
 Nelle API pubbliche/raw della versione installata non e stata individuata una correzione generale minima: `containsPoint` e `projectPoint(solid=true)` non distinguono correttamente il contenimento del TriMesh; cambiare solo query/prediction non risolve. Half-space o convex solidi non sostituiscono una parete arbitraria concava. Un eventuale cambio motore o rappresentazione richiede una valutazione dedicata, senza presumere che una versione nuova risolva automaticamente questi casi.
 
-Evidenze di dettaglio temporanee: `C:/Users/FCurati/AppData/Local/Temp/opencode/con09-parameters.json`, `con09-results.json`, `con09-analysis-handoff.md`, `con09-current-source-runner.mjs`. La prova ha verificato 246 hash invariati, senza mutazioni di corpi, target cinematici, geometrie o maschere. I file temporanei non sono necessari per leggere questo registro e potrebbero non essere disponibili dopo una pulizia della macchina.
+Evidenze di dettaglio temporanee: file locali di parametri, risultati, analisi e runner della riproduzione CON09, conservati fuori dal repository. La prova ha verificato 246 hash invariati, senza mutazioni di corpi, target cinematici, geometrie o maschere. I file temporanei non sono necessari per leggere questo registro e potrebbero non essere disponibili dopo una pulizia della macchina.
 
 ### ATT02 - Browser Esplorativi
 
@@ -134,3 +134,36 @@ L'audit del 2026-09-08 sulla baseline `45eaefd` distingueva correttamente bug ri
 | [Risultati macchina](../phases-outcome/Consolidation_verification_results.json) | 447 unit, 110 backend, 14 tool, 57 E2E su ciascuno dei tre runtime verificati; hash/evidenze |
 
 La decisione finale dell'utente chiude **v0.0.1 con ATT01..ATT07 accettati**. Alla ripresa degli sviluppi questi punti possono essere rivalutati: non richiedono di riaprire o riscrivere retroattivamente la release.
+
+## Aggiornamenti Successivi Alla v0.0.1 (branch improvement-main-app, 2026-12-09)
+
+Questa sezione si aggiunge allo storico sopra senza modificarlo: la chiusura v0.0.1, i suoi esiti e i conteggi delle suite restano quelli riportati. Le decisioni sono `DEC-030` (correzioni di robustezza e usabilita, rimozione del codice legacy) e `DEC-031` (istanza unica confermata; asset non conformi solo segnalati, senza correzione automatica). Le correzioni nascono da prove d'uso eseguite dall'agente con il [kit di pareti di test](../test-walls/README.md) (4 pareti sintetiche piu uno smoke, prese GLB generate, UI reale pilotata con Playwright su Chromium), non da verifiche dell'utente ne da nuove esecuzioni su Chrome.
+
+Interventi:
+
+- backend: vertici dalla sola scena di default, caricamento senza validazione Strict, hull limitato a 2048 vertici con riduzione deterministica, rifiuto di geometrie piatte o degeneri sotto 0,1 mm, `generatorVersion` (2) con rigenerazione automatica, `colliderFailureReason` in manifest e readiness, warning di discovery e log della radice asset, asset serviti con `no-cache` ed ETag, GLB Draco/meshopt non supportati, rimozione della cartella `source/backend/Data`;
+- frontend: presa nuova nel campo visivo e selezionata (griglia frontale a 2 m come ripiego), orientamento di aggancio ancorato alla verticale del mondo, drag libero che conserva l'offset di presa, presa coperta dalla parete non selezionabile, sonda per il contatto presa-presa degenere, arresti dei click per contatto riportati come collisione e messaggi che suggeriscono il trascinamento, popup e frecce senza sovrapposizioni, zoom verso il cursore fino a 5 cm, tasto destro che ruota la camera in targeting, parete caricata anche se il catalogo fallisce, manifest validato, parete con attributi interleaved, rifiuto esplicito di GLB compressi e di prese con scala fuori da 5 mm..3 m o base a piu di 2 mm dal piano di appoggio, evidenziazione su materiali senza emissive, motivo del Failed sulla card;
+- rimozione del codice legacy usato solo dai test (snap automatico, metodi di movimento basati sul KinematicCharacterController, di cui resta solo l'istanza configurata, comandi continui, helper non usati) e dei relativi test.
+
+Effetti sui punti di attenzione accettati:
+
+| ID | Effetto dell'aggiornamento |
+|---|---|
+| ATT01 | Invariato per giunzioni interne e contenimento TriMesh. Mitigato soltanto il caso distinto di due prese con retro complanare, ora rilevato dalla sonda del contatto degenere |
+| ATT02 | Invariato: le prove sulle pareti di test usano Chromium Playwright, nessuna nuova verifica su Chrome, Edge o Firefox |
+| ATT03 | Il limite di 2048 vertici contiene il costo delle query per prese molto dettagliate; nessuna nuova misura prestazionale |
+| ATT04 | Mitigato: pivot non sul retro e scala non plausibile sono rifiutati con messaggio chiaro, GLB compressi segnalati, cartelle e file scartati registrati nel log, motivo del Failed visibile in catalogo. Restano a carico di chi prepara gli asset orientamento `Y-up`/`+Z`, unita, centratura dell'origine sul retro e coerenza mesh/collider: nessuna correzione automatica (`DEC-031`) |
+| ATT05 | Esteso dai test d'uso su 4 pareti in `test-walls` (placca e spigolo, strapiombo e board, diedro e tetto, prua e macro) e dalle nuove regressioni unitarie; restano le lacune gia elencate su sgancio esaurito, eventi rari e cicli lunghi |
+| ATT06 | Il motivo del Failed e un testo sicuro di un insieme chiuso; il dettaglio resta nei log. Nessun altro cambiamento |
+| ATT07 | Cambia il comportamento di cache degli asset (`no-cache` con rivalidazione ETag); proxy e deploy reali restano non verificati |
+
+Limiti noti emersi dalle prove e non corretti:
+
+| Limite | Conseguenza |
+|---|---|
+| Nessun controllo di appoggio | La validazione misura solo la compenetrazione: una presa puo sporgere oltre il bordo libero della parete, scendere sotto il pavimento o stare a cavallo di uno spigolo convesso senza essere rifiutata |
+| Click da 1 cm fermi a spigoli e cambi di faccia | Per progetto (`REQ-FIS-015`) i click non attraversano spigoli, diedri o gap; per cambiare faccia si usa il trascinamento, suggerito dal messaggio di arresto |
+| Prese piccole nel JPG d'insieme | Prese di 2-4 cm risultano quasi invisibili nell'immagine esportata con la vista dell'intera parete |
+| Una sola parete, nessun hot reload | Una installazione serve una sola parete (`main-wall`); una presa aggiunta a backend avviato resta `Failed` ("Presa non rilevata all'avvio") fino al riavvio del backend |
+
+Questi limiti sono registrati per la prossima rivalutazione; non sono stati accettati come nuova release ne trasformati in requisiti.

@@ -15,6 +15,10 @@ I criteri restano normativi entro costituzione e decisioni esplicite; design, co
 
 Lo sviluppo di **v0.0.1 e CHIUSO e ACCETTATO dall'utente con limiti noti** (`DEC-029`). `REQ-ARC-007` e aggiornato al supporto ufficiale solo Chrome; `DEC-028` mantiene prefisso dei click senza sliding e indici hull obbligatori. Le limitazioni accettate sono eccezioni di release, non eliminazioni di funzionalita, test implicitamente superati o correzioni dei limiti. [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md) e l'unica fonte di stato, rischi, eccezioni ed esiti con provenienza; le attenzioni residue non bloccano questa chiusura.
 
+### Aggiornamenti successivi alla v0.0.1
+
+Dopo la chiusura, `DEC-030` (robustezza e usabilita su prese e pareti eterogenee, rimozione del codice legacy) e `DEC-031` (istanza unica confermata, asset non conformi solo segnalati) aggiornano il testo dei requisiti esistenti senza introdurre nuovi ID: discovery e formati asset (`REQ-MOD-*`, `REQ-HUL-*`), inserimento nel campo visivo (`REQ-SCN-005`), orientamento di aggancio (`REQ-FIS-006`), drag libero con offset (`REQ-UX-007`), camera (`REQ-UI-003`, `REQ-UX-008`), feedback (`REQ-UX-010`) e baseline dipendenze (`REQ-DEP-004`). Effetti sui punti di attenzione e nuovi limiti noti in [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md).
+
 ## ARC - Architettura
 
 **REQ-ARC-001 - Architettura a due livelli.**
@@ -48,16 +52,21 @@ OpenAPI/Swagger + separazione Controller/Service.
 **REQ-MOD-001 - Struttura cartelle.**
 `main-wall` + `holds/Hold<number>` (es. `Hold1`, `Hold2`).
 - Criteri: naming hold univoco `Hold<number>` in tutti i flussi.
+- Discovery: e una presa soltanto la cartella il cui nome corrisponde esattamente, con maiuscole e minuscole, a `Hold` seguito da cifre rappresentabili come intero; il modello e il primo `.glb` in ordine alfabetico (estensione e ordinamento senza distinzione di maiuscole), anche per la parete in `main-wall`. Cartelle con altro nome (`hold3`, `Hold_3`), cartelle senza `.glb` e cartelle con piu `.glb` sono segnalate una sola volta a `Warning` nel log di avvio, insieme alla radice asset risolta (`Information`) e alle cartelle `main-wall`/`holds` mancanti; non sono errori bloccanti per le altre prese.
 
 **REQ-MOD-002 - Caricamento tollerante.**
 GLB obbligatorio; texture/asset opzionali.
 - Criteri: hold senza texture e comunque caricabile.
+- "Opzionale" vale per i file della cartella non referenziati dal GLB: la loro assenza non impedisce discovery ne caricamento. Una risorsa referenziata dal GLB (texture o buffer esterni) che non si carica e invece un errore di caricamento dell'intera presa (`AssetLoad`), non un asset opzionale mancante.
 
 **REQ-MOD-003 - Anteprima PREV_.**
 - Criteri: catalogo usa file `PREV_`; errore preview singola hold non blocca il catalogo.
+- E usato il primo file il cui nome inizia con `PREV_` (prefisso senza distinzione di maiuscole) in ordine alfabetico; la preview resta facoltativa.
 
 **REQ-MOD-004 - File statici backend.**
 - Criteri: GLB/preview/collider serviti come statici con URL risolvibili.
+- Parete, modello, preview, collider e asset opzionali sono serviti con `Cache-Control: no-cache`, `Last-Modified` ed `ETag` derivato da data di modifica e dimensione, cosi un GLB sostituito viene rivalidato e non resta abbinato a un collider nuovo; range, `206` e `416` invariati. Manifest e download usano lo stesso file risolto dalla discovery.
+- Formati: i GLB con compressione Draco (`KHR_draco_mesh_compression`) o meshopt (`EXT_meshopt_compression`) non sono supportati. Il backend lascia la presa `Failed` con motivo dedicato; il frontend rifiuta prima del parsing un GLB di parete o di presa che dichiara Draco o che richiede meshopt, con un messaggio esplicito. Le geometrie di parete con attributi interleaved sono lette come le altre.
 
 **REQ-MOD-005 - Convenzione orientamento modelli.**
 - Tutti i modelli devono utilizzare un sistema di coordinate destrorso coerente con three.js.
@@ -66,6 +75,7 @@ GLB obbligatorio; texture/asset opzionali.
 - I modelli devono essere espressi in metri, con `1 unita = 1 metro`.
 - Rotazione e scala devono essere applicate prima dell'esportazione GLB.
 - Criteri: la camera iniziale posta sul semiasse `+Z` visualizza il fronte arrampicabile senza correzioni automatiche lato applicazione.
+- Per le prese valgono anche pivot sul retro (`REQ-FIS-005`) e asse `+Z` uscente dal lato arrampicabile. L'applicazione non corregge scala, origine o orientamento (`DEC-031`); controlla soltanto, prima dell'inserimento in scena, che la diagonale del bounding box dell'hull sia compresa fra `5 mm` e `3 m` (modello plausibilmente in metri) e che la base dell'hull disti al massimo `2 mm` dal piano locale `z = 0`. Fuori soglia la presa non viene inserita, torna nel catalogo e il messaggio riporta la misura rilevata (`Dimensione della presa non plausibile...`, `Il pivot della presa non e sul retro...`). Orientamento di parete e prese, `Y-up` e fronte `+Z` non sono verificati automaticamente.
 
 ## CAT - Catalogo
 
@@ -74,10 +84,11 @@ GLB obbligatorio; texture/asset opzionali.
 
 **REQ-CAT-002 - Box hold.**
 - Criteri: ogni box mostra `PREV_`, `Utilizza`, `Dettagli`.
+- Per una presa `Failed` il box mostra sotto lo stato il testo `colliderFailureReason` ricevuto dal backend (`REQ-HUL-005`). Il manifest e validato prima dell'uso (ID `Hold<number>` univoci, stati noti, URL relativi a `/api/`); un manifest non valido e un errore del catalogo.
 
 **REQ-CAT-003 - Cache catalogo.**
 - Criteri: manifest e preview richiesti una volta per sessione.
-- La cache riguarda i metadati statici immutabili e le preview; la readiness evolve separatamente tramite `GET /api/holds/status`, senza refetch del manifest/preview o caricamento GLB. Si aggiornano soltanto stati e URL collider delle hold gia note in `Pending`/`Missing`, non i metadati o l'insieme dei modelli della sessione.
+- La cache riguarda i metadati statici immutabili e le preview; la readiness evolve separatamente tramite `GET /api/holds/status`, senza refetch del manifest/preview o caricamento GLB. Si aggiornano soltanto stati, URL collider e motivo del fallimento delle hold gia note in `Pending`/`Missing`, non i metadati o l'insieme dei modelli della sessione.
 - Criteri watcher: prima richiesta dopo `1 s`, richieste seriali con intervallo base `1 s` dalla conclusione della precedente; solo finche esistono hold `Pending`/`Missing`. `Ready`/`Failed` sono terminali per il watcher; nessun timer o richiesta dopo dispose. Errori transitori conservano l'ultimo stato, vengono segnalati e ritentati con backoff `2, 4, 8, 16, 30 s`, reset a `1 s` al successo; timeout richiesta `10 s`, abort su timeout/dispose. Nessun polling per frame o mouse move.
 
 **REQ-CAT-004 - Lazy load GLB.**
@@ -91,6 +102,7 @@ GLB obbligatorio; texture/asset opzionali.
 
 **REQ-CAT-007 - Unicita uso hold.**
 - Criteri: stessa hold non utilizzabile due volte contemporaneamente.
+- Confermato dall'utente dopo la v0.0.1 (`DEC-031`): una sola istanza per modello di presa.
 
 ## SCN - Scena e istanze
 
@@ -99,25 +111,25 @@ GLB obbligatorio; texture/asset opzionali.
 
 **REQ-SCN-002 - Selezione via click.**
 - Criteri: hold selezionata evidenziata; compare popup contestuale ancorato alla hold; azioni e overlay agiscono solo sulla selezionata.
+- L'evidenziazione usa il canale emissivo del materiale oppure, sui materiali che ne sono privi (unlit), schiarisce il colore del clone di selezione. Una hold coperta dalla parete lungo il raggio del click (margine pari alla tolleranza parete piu `2 mm`) non e selezionabile ne trascinabile attraverso la superficie che la copre.
 
 **REQ-SCN-003 - Rimozione hold selezionata.**
 - Criteri: rimozione elimina istanza e collider associato.
 
 **REQ-SCN-004 - Parete auto-load.**
 - Criteri: parete visibile all'avvio senza input utente.
+- Il caricamento della parete non dipende dal catalogo: se `GET /api/holds` fallisce o restituisce un manifest non valido, la parete viene comunque caricata e il pannello catalogo mostra l'errore al posto delle card (`REQ-ERR-005`).
 
 **REQ-SCN-005 - Posizionamento iniziale hold in stato detached.**
-- All'aggiunta in scena, la hold deve essere posta in stato `detached`.
-- Il sistema deve individuare il punto di riferimento frontale della parete lungo la direzione globale `+Z`, in corrispondenza del centro geometrico proiettato sul fronte.
-- Il primo punto candidato deve essere posto a `2.0 m` dal punto frontale, verso l'esterno lungo `+Z`.
-- Se il punto candidato e occupato o genera compenetrazione, il sistema deve cercare una posizione libera mediante una griglia deterministica sul piano parallelo al fronte della parete.
-- La ricerca deve partire dal centro e procedere per distanza crescente, con ordinamento stabile, mantenendo sempre l'offset di `2.0 m` lungo `+Z`.
-- La distanza tra i punti della griglia deve essere di `0.30 m`.
-- Gli assi della griglia devono essere definiti sul piano locale frontale della parete.
-- La ricerca su griglia deve essere limitata all'area frontale proiettata della parete (bounding frontale) estesa da un margine configurabile.
-- Ogni posizione candidata deve essere validata tramite Rapier rispetto alla parete e alle hold gia presenti.
-- L'inserimento deve essere annullato soltanto se nessuna posizione valida e disponibile dopo esaurimento deterministico di tutti i candidati nel dominio di ricerca.
-- Criteri: la hold compare in una posizione detached libera, non compenetra, non viene agganciata automaticamente e piu hold possono essere aggiunte contemporaneamente.
+- All'aggiunta in scena, la hold deve essere posta in stato `detached`, con orientamento identita (asse locale `+Z` verso `+Z` mondo), e risultare selezionata con il popup visibile.
+- La presa nasce nel campo visivo corrente: l'ancora e il primo punto della parete colpito dal raggio della camera al centro dello schermo; se il raggio non colpisce la parete l'ancora e il punto di riferimento frontale.
+- Il punto di riferimento frontale e il primo punto della parete colpito da un raggio lungo `-Z` dal centro `(x, y)` del bounding box; se il raggio non colpisce nulla (centro vuoto) e il centro della faccia frontale del bounding box, senza bloccare l'avvio.
+- Il centro di ricerca arretra dall'ancora verso la camera di `min(2 m, max(40% della distanza camera-ancora, min(raggio dell'hull dal pivot + 0.05 m, 80% di tale distanza)))`: al massimo `2 m`, mai oltre l'`80%` della distanza, quindi sempre davanti alla camera.
+- I candidati sono una griglia deterministica sul piano perpendicolare alla direzione di vista (assi destro e alto della camera), limitata all'`80%` della semiampiezza e semialtezza inquadrate a quella distanza, con passo `min(0.30 m, max(meta del lato minore del dominio, 0.01 m))`, senza margine aggiuntivo. La visita parte dal centro e procede per distanza crescente, a parita in senso orario dall'alto, con ordinamento stabile.
+- Solo se tutti i candidati dell'area inquadrata sono occupati si usa la griglia storica: centro a `2.0 m` dal riferimento frontale lungo `+Z`, assi `X`/`Y` del mondo, passo `0.30 m`, dominio pari al bounding frontale della parete esteso di un margine fisso di `0.30 m`.
+- Ogni posizione candidata deve essere validata tramite Rapier rispetto alla parete e alle hold gia presenti, con ricerca cooperativa che non blocca la UI.
+- L'inserimento deve essere annullato soltanto se nessuna posizione valida e disponibile dopo esaurimento deterministico di entrambe le griglie.
+- Criteri: la hold compare in una posizione detached libera, non compenetra, non viene agganciata automaticamente e piu hold possono essere aggiunte contemporaneamente. Sostituisce per `DEC-030` il precedente criterio "primo candidato a `2.0 m` dal punto frontale con griglia sul piano frontale e margine configurabile".
 
 ## FIS - Fisica, aggancio, movimento
 
@@ -139,16 +151,18 @@ Gravita off, corpi hold cinematici, no dinamica, no inerzia, no rimbalzo, no att
 **REQ-FIS-004 - Click cinematici al prefisso valido, senza sliding.**
 - Per `DEC-028` (approvazione esplicita utente), il click conserva un prefisso conservativo del movimento richiesto nella stessa direzione, entro riproiezione e surface-lock locali. Al blocco non deve scomporre il movimento per mantenere componenti libere, aggirare l'ostacolo o avviare move-and-slide automatico. Anche la rotazione incrementale si arresta al prefisso angolare validato; gli intervalli irrisolti non autorizzano ulteriori commit.
 - Criteri: avanzamento integrale quando il percorso e valido, prefisso o arresto quando bloccato/irrisolto, nessuna deviazione automatica tangenziale all'ostacolo. `maximumValidPoseFraction` coordina shape-cast/contact query native Rapier; non introduce un altro motore fisico o hull frontend. Autostep, snap-to-ground, dinamica e impulsi restano esclusi.
-- KinematicCharacterController: fondazione legacy/opzionale, non necessario nei click attivi; la sua presenza e i test foundation non dimostrano la semantica corrente. Drag e riposizionamenti editoriali restano endpoint-only.
+- KinematicCharacterController: fondazione legacy/opzionale, non necessario nei click attivi. Con `DEC-030` sono stati rimossi i metodi di movimento che lo usavano e i relativi test foundation; resta solo l'istanza creata e configurata (autostep e snap-to-ground disabilitati), senza ruolo nella semantica corrente. Drag e riposizionamenti editoriali restano endpoint-only.
 - Prevalenza: `DEC-028` sostituisce esplicitamente il precedente criterio move-and-slide; prefisso senza sliding approvato, non una scelta ancora aperta.
 
 **REQ-FIS-005 - Origine hold.**
 - Criteri: rotazione attorno al punto di contatto posteriore.
+- L'origine locale del modello deve coincidere con il centro del retro della presa: l'applicazione non la ricentra (`DEC-031`) e rifiuta l'inserimento se la base dell'hull dista piu di `2 mm` dal piano locale `z = 0` (`REQ-MOD-005`). Il controllo non verifica la centratura in `x`/`y` dell'origine sul retro.
 
 **REQ-FIS-006 - Aggancio diretto al target.**
 - L'aggancio e avviato esclusivamente dall'azione contestuale `Aggancia` e dal click su un target della parete.
 - Il percorso fra posa detached e target non viene simulato ne validato.
 - La posa finale allinea l'asse locale `+Z` della hold alla normale stabilizzata della superficie dominante e conserva il twist corrente.
+- L'orientamento di base e ancorato alla verticale del mondo (`DEC-030`): con twist nullo l'asse locale `+Y` della hold punta verso l'alto del mondo proiettato sul piano della superficie (rollio nullo, asse locale `+X` orizzontale). Se la normale e quasi verticale (componente `|y| > 0.999`, circa `2,5 gradi`), il riferimento diventa `+Z` mondo sotto un tetto e `-Z` sopra un piano, in continuita con strapiombo e placca. Il twist si applica attorno alla normale dopo questo allineamento. Sostituisce la rotazione minima da `+Z` per targeting e aggancio; il drag di movimento continua a trasportare l'orientamento con la rotazione minima (`REQ-UX-007`).
 - Criteri: nessuno snap automatico per prossimita; target valido produce stato `attached`; target invalido lascia invariata la hold e mantiene attiva la modalita di targeting.
 
 **REQ-FIS-007 - Sgancio progressivo controllato.**
@@ -184,6 +198,7 @@ Gravita off, corpi hold cinematici, no dinamica, no inerzia, no rimbalzo, no att
 - Il contatto a distanza zero e valido; la tolleranza geometrica verso la parete e configurabile in `1..10 mm` inclusi, con decimali e default `5 mm`; fra prese resta immutabile a `1 mm`. L'epsilon numerico separato resta `2e-6 m` (`DEC-026`, che supera soltanto la parte tolleranza di `DEC-025`).
 - `PhysicsWorld` usa il minimo per contatto di `distance + tolerance`, non la distanza grezza piu profonda con una soglia unica. Questo margine governa sia gli endpoint sia gli intervalli dei click; uno scontro fra prese non puo essere mascherato da una maggiore penetrazione parete entro la propria soglia.
 - La validazione interroga la posa originale contro l'intero TriMesh e le altre hold, senza offset uscente dipendente dal pannello; un contatto negativo deve essere corroborato dall'intersezione nativa. Una violazione accertata prevale sull'incertezza di un altro collider, con blocker, handle, penetrazione, tolleranza e `uncertain: false` coerenti con il contatto governante. In assenza di violazioni accertate, risposte contraddittorie oltre epsilon rendono la posa incerta (`lastPoseDiagnostic.uncertain`), rifiutata con feedback `path-unresolved` anziche collisione accertata. Il criterio vale anche per gli intervalli ed e indipendente dall'ordine broadphase.
+- Contatto presa-presa numericamente degenere (`DEC-030`): quando la distanza fra due prese rientra nell'epsilon (tipicamente retri complanari sullo stesso pannello), il contatto viene ripetuto su quattro pose spostate di `2e-5 m` (20 micron) in direzioni non complanari; una penetrazione oltre lo spostamento, confermata dall'intersezione nativa, sostituisce la misura degenere e rifiuta la posa come `hold-collision`; altrimenti le prese si toccano soltanto e la posa resta valida.
 - I click incrementali di spostamento e rotazione continuano ad arrestarsi all'ultima posa valida.
 - I drag di spostamento e rotazione validano esclusivamente l'endpoint al rilascio; il percorso puo attraversare ostacoli per scelta editoriale esplicita.
 - Criteri: ogni posa committata deve rispettare la soglia del singolo contatto con il solo epsilon numerico dichiarato; endpoint drag invalido annulla integralmente il drag; nessun commit parziale. Gli sweep da partenza separata continuano a fermarsi prima del primo contatto, anche con il pavimento, senza avanzare fino alla profondita tollerata.
@@ -221,19 +236,23 @@ Uso di MIConvexHull (.NET), indipendente da Rapier.
 **REQ-HUL-002 - Parsing GLB backend.**
 Uso SharpGLTF.
 - Criteri: vertici letti da GLB via SharpGLTF.
+- Sono letti soltanto i nodi con mesh della scena di default del GLB (in assenza, la prima scena), con le trasformazioni dei nodi applicate; nodi orfani o di altre scene sono ignorati, skin e morph target non applicati. Il caricamento avviene senza validazione Strict (accessor con `min`/`max` incoerenti accettati), mantenendo i controlli a valle su valori finiti e numero di vertici. GLB con `KHR_draco_mesh_compression` o `EXT_meshopt_compression` sono rifiutati con motivo dedicato (`REQ-MOD-004`).
 
 **REQ-HUL-003 - Formato collider JSON.**
-`sourceHash`, `vertices`, `indices` tutti obbligatori e non null (`DEC-028`).
+`sourceHash`, `vertices`, `indices` tutti obbligatori e non null (`DEC-028`); il backend scrive anche `generatorVersion` (`DEC-030`).
 - Criteri: `sourceHash` SHA-256 del GLB con prefisso `sha256:` e 64 cifre esadecimali; `vertices` array piatto XYZ di numeri finiti, almeno 12 valori e cardinalita multipla di 3; `indices` array di interi non negativi, almeno 12 valori e cardinalita multipla di 3, ciascuno inferiore al numero di vertici. Le facce triangolari descrivono l'hull generato dal backend; nessuna ricostruzione hull nel browser.
 - `ColliderDocument` backend e schema OpenAPI devono dichiarare gli indici obbligatori. Riuso solo con hash coerente e geometria valida; indici mancanti, nulli, vuoti o fuori intervallo invalidano il file anche con hash uguale. `HoldColliderDocument` e `convexMesh` consumano i dati precalcolati; il frontend verifica anche rappresentabilita finita dei vertici in float32.
 - Non sono necessari migrazione o supporto retrocompatibile per documenti senza indici. La normale invalidazione/rigenerazione backend resta `REQ-HUL-004`, non un percorso di migrazione.
+- Geometria: almeno 4 vertici validi; geometria rifiutata come degenere se la dimensione minima del bounding box o lo spessore dell'hull lungo le normali delle facce e inferiore a `0,1 mm`, o se l'hull non e calcolabile (punti coplanari). L'hull ha al massimo `2048` vertici: oltre la soglia e ridotto ai punti di supporto lungo `2048` direzioni fisse (sei assi e sfera di Fibonacci) e ricalcolato, approssimazione interna deterministica che conserva il bounding box; sotto la soglia resta esatto.
+- `generatorVersion` e un intero (oggi `2`) che identifica l'algoritmo di generazione; il frontend non lo richiede ne lo valida.
 
 **REQ-HUL-004 - Invalidazione hash.**
 - Criteri: hash uguale -> riuso; hash diverso -> rigenerazione.
+- Il riuso richiede anche `generatorVersion` uguale alla costante del backend e geometria valida: un collider prodotto da una versione diversa dell'algoritmo viene rigenerato all'avvio come un hash diverso.
 
 **REQ-HUL-005 - Generazione asincrona non bloccante.**
 - Criteri: backend disponibile anche con collider in generazione.
-- Le prese devono diventare utilizzabili nel catalogo man mano che il collider e pronto, senza reload della sessione. `GET /api/holds/status` restituisce HTTP `200`, `no-store`, array di soli `{ id, colliderStatus, colliderUrl }`; stati `Missing`, `Pending`, `Ready`, `Failed`, URL `/api/holds/{id}/collider` solo per `Ready`, altrimenti `null`. Nessun metadato preview/modello, hash o geometria nella risposta; discovery senza leggere il contenuto GLB. Dopo la discovery iniziale, ID mai accodati nel job store risultano `Failed`, anche se la directory torna leggibile o contiene un collider non verificato; prima valgono i fallback `Missing`/`Ready`, senza sovrascrivere stati espliciti. Il worker elabora il backlog iniziale, non esegue hot reload. Il watcher segue `REQ-CAT-003`; test backend reali e browser simulati restano evidenze distinte.
+- Le prese devono diventare utilizzabili nel catalogo man mano che il collider e pronto, senza reload della sessione. `GET /api/holds/status` restituisce HTTP `200`, `no-store`, array di soli `{ id, colliderStatus, colliderUrl, colliderFailureReason }`; stati `Missing`, `Pending`, `Ready`, `Failed`, URL `/api/holds/{id}/collider` solo per `Ready`, altrimenti `null`. `colliderFailureReason`, presente anche in ogni elemento di `GET /api/holds`, e valorizzato solo per `Failed` con uno dei testi di un insieme chiuso in italiano (modello non leggibile, compressione Draco/meshopt non supportata, geometria insufficiente o degenere, scrittura del collider non riuscita, presa non rilevata all'avvio, errore interno), senza messaggi di eccezione o percorsi; altrimenti `null`. Nessun metadato preview/modello, hash o geometria nella risposta; discovery senza leggere il contenuto GLB. Dopo la discovery iniziale, ID mai accodati nel job store risultano `Failed`, anche se la directory torna leggibile o contiene un collider non verificato; prima valgono i fallback `Missing`/`Ready`, senza sovrascrivere stati espliciti. Il worker elabora il backlog iniziale, non esegue hot reload: una presa aggiunta a backend avviato resta `Failed` con motivo "presa non rilevata all'avvio" fino al riavvio. Il watcher segue `REQ-CAT-003`; test backend reali e browser simulati restano evidenze distinte.
 
 **REQ-HUL-006 - Consumo collider dal frontend.**
 - Criteri: nessun calcolo hull nel frontend.
@@ -252,6 +271,7 @@ La pipeline deve fallire se non e rispettato il comportamento hull richiesto.
 
 **REQ-UI-003 - OrbitControls.**
 - Criteri: orbit/zoom/pan con target parete.
+- Mappatura fuori dal targeting: sinistro rotazione, rotella zoom, destro pan. Lo zoom avvicina la camera verso il punto sotto il cursore fino a una distanza minima costante di `0.05 m` dal punto di lavoro, indipendente dalle dimensioni della parete (`DEC-030`). Il targeting segue `REQ-UX-008`.
 
 **REQ-UI-004 - Tastiera e accessibilita.**
 - Non esistono shortcut globali per spostamento o rotazione hold.
@@ -270,6 +290,7 @@ La pipeline deve fallire se non e rispettato il comportamento hull richiesto.
 - Stato attached: `Sgancia`, `Ruota`, `Sposta`, `Rimuovi` abilitati.
 - Il popup e compatto e usa uno sfondo semitrasparente con blur leggero per limitare l'occlusione della scena.
 - Criteri: popup aggiornato durante camera, resize e trasformazioni; mantenuto nella viewport; nascosto in `attach-targeting`, dopo `Escape` e durante export.
+- Popup e frecce non si sovrappongono e restano dentro il contenitore della viewport per qualsiasi dimensione della hold proiettata: il riquadro delle frecce e limitato al contenitore e in `moving` il popup occupa una fascia separata sopra la freccia "su" (`DEC-030`).
 
 **REQ-UX-002 - Macchina a stati interazione.**
 - Stati fisici hold: `detached`, `attached`.
@@ -300,6 +321,7 @@ La pipeline deve fallire se non e rispettato il comportamento hull richiesto.
 **REQ-UX-005 - Commit aggancio.**
 - Il click in `attach-targeting` costruisce una posa sul gruppo dominante.
 - Il punto candidato e il campione del gruppo dominante piu vicino al centro del footprint; a pari distanza vince l'indice campione minore. La normale e stabilizzata usando soltanto i campioni del gruppo entro `5 gradi` dalla normale del punto candidato e deve restare entro `5 gradi` da tale normale, garantendo che punto e orientamento appartengano alla stessa patch locale anche sui raccordi.
+- L'orientamento della posa e della shadow segue `REQ-FIS-006` (verticale del mondo, poi twist corrente).
 - La posa valida viene applicata direttamente e il popup ricompare nello stato attached.
 - La posa invalida non sposta la hold, colora il target di rosso e mantiene il targeting.
 - `Escape` annulla senza modifiche.
@@ -318,16 +340,16 @@ La pipeline deve fallire se non e rispettato il comportamento hull richiesto.
 - Quattro frecce DOM/SVG compatte e semitrasparenti ai bordi della hold proiettata.
 - Click senza drag = `1 cm`; piu click singoli restano disponibili. La pressione prolungata non avvia piu ripetizione automatica: superata la soglia drag, inizia la preview transazionale.
 - Drag dalla freccia = shadow 3D aderente alla parete piu linea/freccia gialla retta verso il target richiesto; movimento vincolato all'asse della freccia.
-- In modalita `moving`, il drag puo iniziare anche direttamente sulla mesh della hold selezionata; in questo caso il contact point segue il puntatore in entrambe le dimensioni screen-space, senza conservare l'offset iniziale pointer-contact point.
+- In modalita `moving`, il drag puo iniziare anche direttamente sulla mesh della hold selezionata (non coperta dalla parete, `REQ-SCN-002`); in questo caso il contact point segue il puntatore in entrambe le dimensioni screen-space conservando l'offset iniziale pointer-contact point (`DEC-030`): il punto richiesto e la proiezione iniziale del contact point piu lo spostamento del puntatore, cosi una hold grande afferrata dal bordo non scatta sotto il cursore.
 - La modalita resta attiva fino a `Escape`; click esterno non la chiude.
 - Durante pointermove e consentito un raycast globale sul primo punto visibile, ma nessuna validazione Convex Hull o collision query.
-- Durante il drag libero il contact point coincide con il puntatore. La shadow usa il primo punto visibile dell'intero modello, puo passare fra pannelli e adegua posizione e orientamento alla nuova normale trasportando il twist con la rotazione minima; non viene validato il percorso intermedio.
+- Durante il drag libero il contact point richiesto e il punto di partenza traslato dello spostamento del puntatore, non il puntatore stesso. La shadow usa il primo punto visibile dell'intero modello, puo passare fra pannelli e adegua posizione e orientamento alla nuova normale trasportando il twist con la rotazione minima; non viene validato il percorso intermedio.
 - Al pointerup esattamente una query applicativa endpoint solo se il candidato e cambiato e disponibile; no-change, no-hit e annullamento non eseguono query endpoint ne commit. Endpoint invalido annulla integralmente il drag.
 - Criteri: direzioni coerenti con lo schermo; shadow sul punto visibile richiesto; nessun limite totale; hold reale immutata fino al commit; cambio pannello consentito; commit aggiorna punto, normale di aggancio e orientamento; cleanup completo su annullamento.
 
 **REQ-UX-008 - Interazione camera durante targeting.**
-- In `attach-targeting` il click sinistro e riservato al target.
-- Rotazione/pan tramite tasto destro e zoom tramite rotella restano disponibili.
+- In `attach-targeting` il click sinistro e riservato al target e non raggiunge OrbitControls.
+- Il tasto destro ruota la camera e, con Ctrl/Shift/Meta premuto, la trasla; la rotella resta lo zoom verso il cursore (`REQ-UI-003`). All'uscita dalla modalita torna la mappatura ordinaria (sinistro rotazione, destro pan) (`DEC-030`).
 - Durante drag di movimento o rotazione OrbitControls, zoom e pan sono completamente congelati fino alla chiusura della sessione.
 - Criteri: target e popup si riallineano dopo camera/resize; nessun doppio comando camera+hold.
 
@@ -338,7 +360,7 @@ La pipeline deve fallire se non e rispettato il comportamento hull richiesto.
 
 **REQ-UX-010 - Risultati e feedback.**
 - Le azioni scena restituiscono esiti distinguibili: `applied`, `blocked`, `invalid-target`, `not-available`, `previewing`, `committed`, `cancelled`, `invalid-endpoint`, `surface-limit`, con motivo non tecnico.
-- La diagnostica locale espone un `reason` opzionale: `wall-collision`, `hold-collision`, `no-surface`, `surface-gap`, `normal-limit`, `no-change`, `path-unresolved`. Un percorso irrisolto non va presentato come collisione accertata; lo snapshot dell'ultima query posa e consultabile senza log persistenti o rete per frame. Non sostituisce la gestione globale errori definita nei requisiti ERR.
+- La diagnostica locale espone un `reason` opzionale: `wall-collision`, `hold-collision`, `no-surface`, `surface-gap`, `normal-limit`, `no-change`, `path-unresolved`. Un percorso irrisolto non va presentato come collisione accertata; un click arrestato da un contatto accertato al limite della tolleranza e riportato come `wall-collision` o `hold-collision`, mentre `path-unresolved` resta per risposte contraddittorie o budget di intervalli esaurito (`DEC-030`). Quando un click di movimento si arresta per `surface-gap` o `normal-limit`, il messaggio suggerisce il trascinamento per passare su un'altra faccia; lo snapshot dell'ultima query posa e consultabile senza log persistenti o rete per frame. Non sostituisce la gestione globale errori definita nei requisiti ERR.
 - Lo snapshot read-only `window.__ROUTE_SETTER_SCENE__.collisionTolerancesMm` espone i valori attivi, normalmente `{ wall: 5, holds: 1 }`. `lastPoseDiagnostic.toleranceMeters` indica la soglia del contatto governante selezionato dal minimo `distance + tolerance`, non necessariamente quello con distanza grezza piu profonda; non e un controllo per modificare la configurazione.
 - Criteri: nessun messaggio `comando applicato` quando la trasformazione non avviene; errore locale non chiude il popup o la modalita salvo necessita.
 
@@ -401,6 +423,7 @@ Le limitazioni di copertura e classificazione sono eccezioni di release accettat
 
 **REQ-ERR-005 - Isolamento errori locali.**
 - Criteri: errore su singola hold non blocca il resto quando possibile.
+- Un errore del catalogo (manifest non disponibile o non valido) non impedisce il caricamento della parete (`REQ-SCN-004`); una hold rifiutata per formato, risorse o convenzioni (`REQ-MOD-002`, `REQ-MOD-004`, `REQ-MOD-005`) torna nel catalogo con un messaggio comprensibile, senza effetti sulle altre.
 - Guasti recuperabili devono rilasciare risorse/stato parziale; se un callback compromette la coerenza della scena, fermare il flusso coinvolto e comunicare il problema in sicurezza, senza promettere prosecuzione illimitata. Blocco collisionale e target invalido attesi sono feedback, non errori da notificare per frame.
 
 ## LOG - Logging
@@ -470,7 +493,7 @@ La copertura non esaustiva e i casi limite sono attenzioni accettate, non blocca
 
 **REQ-TST-010 - Test interazione contestuale 9UX.**
 - Criteri: copertura automatica popup, stati, targeting, superficie dominante, target invalido, aggancio diretto, sgancio progressivo e click incrementali.
-- Criteri drag: shadow creata senza richieste PNG/GLB/asset; geometrie e texture condivise; nessun rigid body/collider; shadow esclusa dal picking; hold reale, collider, contact point, normale e twist immutati durante pointermove; nessuna `validatePose`, `contactShape` o shape-cast Convex Hull durante pointermove; contact point sotto al mouse nel drag libero; passaggio fra pannelli e adeguamento alla nuova normale; rotazione quantizzata a 1 grado; linea/arco coerenti; nessun limite totale alla distanza richiesta; esattamente una query applicativa endpoint al pointerup solo per candidato cambiato e disponibile, zero per no-change/no-hit/annullamento; endpoint valido committato una sola volta; endpoint invalido con rollback totale di tutti gli stati; endpoint libero oltre ostacolo intermedio accettato; cleanup pointer/materiali/preview; camera congelata; shadow esclusa dall'export; nessuna perdita risorse dopo drag ripetuti.
+- Criteri drag: shadow creata senza richieste PNG/GLB/asset; geometrie e texture condivise; nessun rigid body/collider; shadow esclusa dal picking; hold reale, collider, contact point, normale e twist immutati durante pointermove; nessuna `validatePose`, `contactShape` o shape-cast Convex Hull durante pointermove; contact point che segue il mouse conservando l'offset di presa nel drag libero (`DEC-030`); passaggio fra pannelli e adeguamento alla nuova normale; rotazione quantizzata a 1 grado; linea/arco coerenti; nessun limite totale alla distanza richiesta; esattamente una query applicativa endpoint al pointerup solo per candidato cambiato e disponibile, zero per no-change/no-hit/annullamento; endpoint valido committato una sola volta; endpoint invalido con rollback totale di tutti gli stati; endpoint libero oltre ostacolo intermedio accettato; cleanup pointer/materiali/preview; camera congelata; shadow esclusa dall'export; nessuna perdita risorse dopo drag ripetuti.
 
 ## DOC - Documentazione
 
@@ -500,11 +523,11 @@ La copertura non esaustiva e i casi limite sono attenzioni accettate, non blocca
 
 **REQ-DEP-004 - Baseline versioni stabili (no prerelease).**
 - Frontend runtime: `three@0.161.0`, `@dimforge/rapier3d-compat@0.12.0`.
-- Frontend tooling: `vite@5.2.0`, `typescript@5.4.5`.
+- Frontend tooling: `vite@5.2.0`, `typescript@5.4.5`, `@types/three@0.161.0`.
 - Frontend test: `vitest@1.6.0`, `@playwright/test@1.44.0`.
-- Backend runtime: `Serilog.AspNetCore@8.0.1`, `Serilog.Sinks.File@5.0.0`, `SharpGLTF.Core@1.0.0`, `MIConvexHull@1.1.19.504`.
-- Backend test: `xunit@2.7.1`, `Microsoft.AspNetCore.Mvc.Testing@8.0.5`.
-- Framework target: `.NET 8` LTS; SDK `8.0.424`.
+- Backend runtime: `Serilog.AspNetCore@8.0.1`, `Serilog.Sinks.File@5.0.0`, `SharpGLTF.Core@1.0.0`, `MIConvexHull@1.1.19.504`, `Swashbuckle.AspNetCore@6.5.0`.
+- Backend test: `xunit@2.7.1`, `xunit.runner.visualstudio@2.5.8`, `Microsoft.NET.Test.Sdk@17.10.0`, `Microsoft.AspNetCore.Mvc.Testing@8.0.5`.
+- Framework target: `.NET 8` LTS; SDK `8.0.424` come versione minima in `source/global.json`, con `rollForward: latestPatch` e `allowPrerelease: false`: la feature band resta `8.0.4xx`, ma puo essere usata una patch successiva installata. Il pinning esatto vale per i pacchetti, non per la patch dell'SDK.
 - Toolchain frontend: `Node.js 22.18.0` LTS con `npm 10.9.3`.
 - Versioni NuGet dirette espresse come intervalli esatti (esempio: `[1.1.19.504]`).
 - Criteri: nessuna dipendenza prerelease (`-alpha`, `-beta`, `-rc`) in baseline/CI.

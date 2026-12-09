@@ -8,6 +8,8 @@ Lo sviluppo di **v0.0.1 e CHIUSO e ACCETTATO dall'utente con limiti noti** (`DEC
 
 [06-stato-versione-v0.0.1.md](sdd-specs/06-stato-versione-v0.0.1.md) e l'unica fonte dello stato di versione, dei rischi, delle eccezioni accettate e degli esiti con relativa provenienza. I requisiti funzionali restano in vigore, con le eccezioni di release esplicitamente accettate in `DEC-029`; le attenzioni residue non bloccano la chiusura di v0.0.1. I report originali di fase restano storici.
 
+Nota sugli aggiornamenti successivi alla v0.0.1 (`DEC-030`, `DEC-031`, 2026-12-09): questo documento iniziale non viene riscritto; dove differisce, prevalgono i requisiti correnti. In particolare: una risorsa referenziata dal GLB che non si carica rende non caricabile la presa (l'opzionalita riguarda i file non referenziati, `REQ-MOD-002`); `GET /api/holds/status` espone anche `colliderFailureReason` (`REQ-HUL-005`); nel drag libero il contact point segue il puntatore conservando l'offset di presa, non coincide con il puntatore (`REQ-UX-007`); in targeting il tasto destro ruota la camera e la trasla con un modificatore (`REQ-UX-008`); la presa aggiunta nasce nel campo visivo (`REQ-SCN-005`); prese con pivot non sul retro o scala non plausibile vengono rifiutate con un messaggio, senza correzione automatica (`REQ-MOD-005`).
+
 ## DESCRIZIONE DELL'APPLICAZIONE
 
 L'applicazione che devi generare è un'applicazione che serve per assistere i tracciatori di vie di climbing indoor su pareti di arrampicata in palestre indoor.
