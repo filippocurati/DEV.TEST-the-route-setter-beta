@@ -12,7 +12,7 @@
   "REQ-MOD-003": ["backend/src/TheRouteSetter.Api/Services/Assets/FileSystemAssetCatalogService.cs", "frontend/src/catalog/sessionCatalog.ts", "frontend/src/main.ts"],
   "REQ-MOD-004": ["backend/src/TheRouteSetter.Api/Controllers/HoldsController.cs", "backend/src/TheRouteSetter.Api/Controllers/WallController.cs", "backend/tests/TheRouteSetter.Api.Tests/AssetApiIntegrationTests.cs"],
   "REQ-MOD-005": ["frontend/src/scene/wallLoader.ts", "frontend/src/scene/wallScene.ts", "frontend/src/holds/holdResources.ts"],
-  "REQ-CAT-001": ["frontend/src/main.ts", "frontend/src/style.css"],
+  "REQ-CAT-001": ["frontend/src/main.ts", "frontend/src/style.css", "frontend/tests/e2e/catalog-layout.spec.ts"],
   "REQ-CAT-002": ["frontend/src/main.ts", "frontend/src/catalog/sessionCatalog.ts", "frontend/tests/e2e/catalog.spec.ts"],
   "REQ-CAT-003": ["frontend/src/catalog/sessionCatalog.ts", "frontend/src/api/holdApi.ts", "frontend/src/main.ts", "backend/src/TheRouteSetter.Api/Controllers/HoldsController.cs", "frontend/tests/catalog/sessionCatalog.test.ts", "frontend/tests/e2e/readiness.spec.ts", "backend/tests/TheRouteSetter.Api.Tests/ApiContractTests.cs"],
   "REQ-CAT-004": ["frontend/src/main.ts", "frontend/src/holds/holdResources.ts", "frontend/src/catalog/holdDetailsModal.ts", "frontend/tests/e2e/catalog.spec.ts"],

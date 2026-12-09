@@ -34,7 +34,7 @@ h3 { font-size: 1.05rem; }
 .catalog-feedback { min-height: 1.2rem; margin: 0 0 .55rem; color: #d9aa7c; font-size: .74rem; }
 .catalog-list { display: flex; flex-direction: column; gap: .75rem; min-height: 0; padding-right: .3rem; overflow-y: auto; }
 .catalog-empty { color: #89958e; font-size: .85rem; }
-.hold-card { overflow: hidden; border: 1px solid #35423c; border-radius: .5rem; background: #19221e; box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / 16%); }
+.hold-card { flex-shrink: 0; overflow: hidden; border: 1px solid #35423c; border-radius: .5rem; background: #19221e; box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / 16%); }
 .hold-preview { display: grid; height: 8rem; place-items: center; color: #6f7c75; background: linear-gradient(145deg, #202b26, #111714); font-size: .72rem; }
 .hold-preview img { width: 100%; height: 100%; object-fit: cover; }
 .hold-card-body { display: grid; gap: .75rem; padding: .75rem; }
