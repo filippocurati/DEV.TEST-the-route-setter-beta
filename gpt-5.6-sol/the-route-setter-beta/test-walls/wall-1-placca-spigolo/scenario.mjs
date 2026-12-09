@@ -146,7 +146,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
   };
   const overview = async (name, caption, distance = 6.5) => {
     await rec(await sim.escape());
-    await rec(await sim.aimAt({ point: F('PLACCA-BASSA').at(0.8, 0.85).point, normal: [0, 0, 1] }, { distance }));
+    { const t = F('PLACCA-BASSA').at(0.8, 0.85); await rec(await sim.aimAt({ point: add(t.point, mul(t.normal, 0.03)), normal: [0, 0, 1] }, { distance }), { label: 'inquadratura complessiva' }); }
     await shot(name, caption);
   };
   /** Misura nel DOM le sovrapposizioni fra popup e maniglie e gli elementi fuori dal canvas. */
@@ -228,9 +228,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     await profile('Hold10');          // flat su faccia di volume
     await profile('Hold7', 1.2);      // macro
     await profile('Hold11', 0.8);     // horn su faccia laterale
-    await profile('Hold12', 0.8);     // dual
     await profile('Hold13', 0.8);     // duotex su faccia molto appoggiata
-    await profile('Hold17', 0.8);     // jug su strapiombo
 
     // ------------------------------------------------------------------ MESSA A PUNTO
     // Popup/frecce con presa piccola e con macro.
@@ -274,7 +272,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     await rec(await sim.moveStep('Hold9', 'down', 9));
 
     // Attraverso lo spigolo: click (arresto atteso) poi drag libero.
-    await rec(await sim.aimAt({ point: areteAt(0.42), normal: areteNormal }, { distance: 2.6 }));
+    await rec(await sim.aimAt({ point: add(areteAt(0.42), mul(areteNormal, 0.03)), normal: areteNormal }, { distance: 2.6 }), { label: 'inquadratura in asse con lo spigolo' });
     await shot('spigolo-prima', 'Spigolo inquadrato in asse prima degli spostamenti');
     await rec(await sim.moveStep('Hold4', 'right', 25), { label: 'click verso lo spigolo: arresto atteso al cambio di superficie', faceId: 'PLACCA-BASSA', expected: true });
     await shot('spigolo-click', 'Hold4 dopo i click verso lo spigolo: il centro arriva sul filo');
@@ -288,21 +286,21 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     await rec(await sim.rotateDrag('Hold4', 90));
     await rec(await sim.moveDragFree('Hold4', F('VERT-BASSO').at(0.14, 0.3)), { label: 'ritorno sul pannello verticale', faceId: 'VERT-BASSO' });
     // Bordo libero della parete: angolo in basso a destra del pannello verticale.
-    await rec(await sim.aimAt({ point: F('VERT-BASSO').at(0.7, 0.15).point, normal: outward }, { distance: 2.5 }));
+    await rec(await sim.aimAt({ point: F('VERT-BASSO').at(0.55, 0.12).point, normal: outward }, { distance: 4.2 }));
     await rec(await sim.moveDragFree('Hold19', F('VERT-BASSO').at(0.992, 0.008)), { label: 'drag libero sull\'ANGOLO libero in basso a destra (a ~1.5 cm dai bordi)', faceId: 'VERT-BASSO' });
     await shot('angolo-parete', 'Pinza di 26 cm rilasciata sull\'angolo del pannello: accettata o rifiutata?');
     await poseNote('Hold19', 'Rilascio sull\'angolo libero (pavimento y=0)');
     await rec(await sim.moveDragFree('Hold19', F('VERT-BASSO').at(0.8, 0.2)), { label: 'rientro dall\'angolo', faceId: 'VERT-BASSO' });
 
     // Da pannello a volume con drag libero.
-    await rec(await sim.aimAt(F('PLACCA-BASSA').at(0.3, 0.6), { distance: 2.8 }));
+    await rec(await sim.aimAt(F('PLACCA-BASSA').at(0.12, 0.72), { distance: 2.8 }));
     await rec(await sim.moveDragFree('Hold2', F('PIR/1').at(0.3, 0.3)), { label: 'drag libero pannello→volume (PIR/1)', faceId: 'PIR/1' });
     await shot('drag-pannello-volume', 'Hold2 trascinata dalla placca alla faccia destra della piramide');
-    await rec(await sim.moveStep('Hold2', 'up', 30), { label: 'click sul volume fino al bordo della faccia: arresto atteso', faceId: 'PIR/1', expected: true });
+    await rec(await sim.moveStep('Hold2', 'up', 45), { label: 'click sul volume fino al bordo della faccia: arresto atteso', faceId: 'PIR/1', expected: true });
     await shot('click-bordo-volume', 'Hold2 dopo i click verso lo spigolo fra due facce del volume');
     await poseNote('Hold2', 'Dopo i click verso il bordo della faccia PIR/1');
     // Da volume a pannello.
-    await rec(await sim.aimAt(F('VERT-BASSO').at(0.75, 0.4), { distance: 3 }));
+    await rec(await sim.aimAt(F('VERT-BASSO').at(0.88, 0.4), { distance: 3 }));
     await rec(await sim.moveDragFree('Hold11', F('VERT-BASSO').at(0.9, 0.3)), { label: 'drag libero volume→pannello', faceId: 'VERT-BASSO' });
     await shot('drag-volume-pannello', 'Horn trascinato dal prisma al pannello verticale');
 
@@ -311,17 +309,44 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     const occupied = { point: before.holdStates.Hold1.contactPoint, normal: before.holdStates.Hold1.attachmentNormal, faceId: 'PLACCA-BASSA' };
     await rec(await sim.detach('Hold6'));
     await shot('dopo-sgancia', 'Hold6 sganciata: presa libera davanti alla parete');
-    await rec(await sim.attachAt('Hold6', occupied, { distance: 2 }), { label: 'aggancio SOPRA la jug: rifiuto atteso', expected: true });
-    await shot('sovrapposte-aggancio', 'Dopo il tentativo di agganciare Hold6 sopra Hold1');
     const jugSize = holds.find((hold) => hold.id === 'Hold1').size;
-    const beside = { point: add(occupied.point, [jugSize[0] / 2 + 0.06, 0, 0]), normal: occupied.normal, faceId: 'PLACCA-BASSA' };
+    const shifted = (dx) => ({ point: add(occupied.point, [dx, 0, 0]), normal: occupied.normal, faceId: 'PLACCA-BASSA' });
+    await rec(await sim.attachAt('Hold6', shifted(0.015), { distance: 2 }), { label: 'aggancio SOPRA la jug (1.5 cm dal suo centro): rifiuto atteso', expected: true });
+    await shot('sovrapposte-aggancio', 'Dopo il tentativo di agganciare Hold6 sopra Hold1 (1.5 cm dal centro)');
+    // Stesso identico punto di contatto della jug (stesso pixel, stessa camera): anche qui il rifiuto e atteso.
+    const coincident = await rec(await sim.attachAt('Hold6', occupied, { distance: 2 }), { label: 'aggancio con punto di contatto COINCIDENTE con la jug: rifiuto atteso', faceId: 'PLACCA-BASSA', expected: true });
+    if (coincident.ok) {
+      const scene = await sim.state();
+      const a6 = scene.holdStates.Hold6.contactPoint, a1 = scene.holdStates.Hold1.contactPoint;
+      report.defect('Sovrapposizione accettata con punti di contatto coincidenti', `Hold6 (foot) agganciata DENTRO Hold1 (jug): contatti Hold6 ${JSON.stringify(a6)} / Hold1 ${JSON.stringify(a1)}; lastActionResult ${JSON.stringify(scene.lastActionResult)}; lastPoseDiagnostic ${JSON.stringify(scene.lastPoseDiagnostic)}`);
+      await shot('sovrapposte-coincidenti', 'DIFETTO: piede Hold6 agganciato dentro la jug Hold1 (non visibile)');
+      for (const direction of ['left', 'right']) await rec(await sim.moveStep('Hold6', direction, 1), { label: `presa inglobata: click ${direction}`, faceId: 'PLACCA-BASSA' });
+      await rec(await sim.detach('Hold6'), { label: 'recupero della presa inglobata con Sgancia (ancora selezionata)' });
+    }
+    const beside = shifted(jugSize[0] / 2 + 0.06);
     await rec(await sim.attachAt('Hold6', beside, { distance: 2 }), { label: 'riaggancio accanto alla jug (separata)' });
-    await rec(await sim.moveDragFree('Hold6', occupied), { label: 'drag del piede SOPRA la jug: rifiuto atteso', faceId: 'PLACCA-BASSA', expected: true });
+    await rec(await sim.moveDragFree('Hold6', shifted(0.02)), { label: 'drag del piede SOPRA la jug: rifiuto atteso', faceId: 'PLACCA-BASSA', expected: true });
     await shot('sovrapposte-drag', 'Dopo il tentativo di trascinare Hold6 sopra Hold1');
     await rec(await sim.moveStep('Hold6', 'left', 8), { label: 'click verso la jug vicina: arresto atteso al contatto', faceId: 'PLACCA-BASSA', expected: true });
     await shot('vicine-click', 'Hold6 avvicinata a click fino al contatto con Hold1');
     await rec(await sim.moveStep('Hold6', 'right', 6), { label: 'separazione a click' });
     await shot('vicine-separate', 'Hold6 e Hold1 separate');
+    // Repro deterministico della sovrapposizione: due drag liberi rilasciati sullo STESSO pixel con la stessa camera.
+    // L'esito dell'app con origini coincidenti e instabile (accettata 4 volte su 6 nelle prove): fino a 3 tentativi su punti diversi.
+    for (const T of [F('PLACCA-BASSA').at(0.06, 0.62), F('PLACCA-BASSA').at(0.1, 0.75), F('PLACCA-BASSA').at(0.05, 0.4)]) {
+    await rec(await sim.moveDragFree('Hold1', T), { label: 'jug trascinata su un punto libero T', faceId: 'PLACCA-BASSA' });
+    const same = await rec(await sim.moveDragFree('Hold6', T), { label: 'piede trascinato sullo stesso punto T (stesso pixel) occupato dalla jug: rifiuto atteso', faceId: 'PLACCA-BASSA', expected: true });
+    if (same.ok) {
+      const scene = await sim.state();
+      report.defect('Sovrapposizione accettata con drag sullo stesso pixel', `Hold6 (foot) trascinata DENTRO Hold1 (jug): contatti Hold6 ${JSON.stringify(scene.holdStates.Hold6.contactPoint)} / Hold1 ${JSON.stringify(scene.holdStates.Hold1.contactPoint)}; lastActionResult ${JSON.stringify(scene.lastActionResult)}; lastPoseDiagnostic ${JSON.stringify(scene.lastPoseDiagnostic)}`);
+      await shot('sovrapposte-stesso-pixel', 'DIFETTO: piede Hold6 trascinato dentro la jug Hold1 (non visibile)');
+      for (const direction of ['left', 'right']) await rec(await sim.moveStep('Hold6', direction, 1), { label: `presa inglobata: click ${direction}`, faceId: 'PLACCA-BASSA' });
+      await rec(await sim.rotateStep('Hold6', 'clockwise', 1), { label: 'presa inglobata: rotazione', faceId: 'PLACCA-BASSA' });
+      await rec(await sim.detach('Hold6'), { label: 'recupero della presa inglobata con Sgancia (ancora selezionata)' });
+      await rec(await sim.attachAt('Hold6', F('PLACCA-BASSA').at(0.14, 0.05), { distance: 2 }), { label: 'piede riportato alla posizione di partenza', faceId: 'PLACCA-BASSA' });
+      break;
+    }
+    }
 
     // Sgancia e riaggancia altrove: bordo libero, facce orizzontali del prisma, TRI/2.
     await rec(await sim.detach('Hold15'));
@@ -331,6 +356,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     await rec(await sim.detach('Hold15'));
     await rec(await sim.attachAt('Hold15', F('PRI/3').at(0.3, 0.3), { distance: 1.8 }), { label: 'piede sul "tetto" orizzontale del prisma (normale verso l\'alto)' });
     await shot('piede-tetto-prisma', 'Piede sulla faccia superiore orizzontale del prisma');
+    await rec(await sim.focusHold('Hold18', { distance: 1.5 }));
     await rec(await sim.detach('Hold18'));
     await rec(await sim.attachAt('Hold18', F('TRI/2').at(0.3, 0.3), { distance: 1.8 }), { label: 'riaggancio su TRI/2 (faccia inferiore sinistra)' });
     // Rimuovi e riusa.

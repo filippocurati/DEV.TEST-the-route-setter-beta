@@ -17,8 +17,12 @@ const FRONTEND = 5192;
 const BACKEND = 5092;
 
 // ---------- 1. Parete ----------
-// Kilter 12x12: pannello 3.66 x 3.66 m + kickboard; MoonBoard: 2.44 x 3.17 m a 40 gradi, kicker 0.37 m.
-// Qui: largo 3.6 m, kicker verticale 0.40 m, board 3.4 m a 40 gradi, fascia sommitale 0.5 m a 15 gradi.
+// Proporzioni (ricerca web 2026-12-09):
+//  - MoonBoard standard 40 gradi: largo 2440 mm, alto 3174 mm, profondo 2353 mm, kickboard 370 mm
+//    (moonclimbing.com "How to build a MoonBoard v2.2"; eu.moonclimbing.com/choose-your-moonboard).
+//  - Kilter Board 12x12: pannello 12 x 12 ft (3.66 x 3.66 m) + kickboard esposto 1.5-3 ft (0.46-0.91 m),
+//    telaio regolabile 0-70 gradi (settercloset.com/pages/kb-board-sizes; kiltergrips.com/pages/the-kilter-board).
+// Qui: largo 3.6 m (Kilter), kicker verticale 0.40 m (MoonBoard), board 3.4 m a 40 gradi, fascia sommitale 0.5 m a 15 gradi.
 const wall = writeWall(root, {
   name: 'wall-2-strapiombo-board',
   columns: [{
@@ -45,6 +49,7 @@ const holds = generateHolds(root, {
     'pocket', 'macro', 'blob', 'rail', 'flat', 'horn', 'dual', 'duotex', 'sloper', 'pinch'],
 });
 const report = createReport({ root, scenario: 'wall-2-strapiombo-board', wall, holds });
+report.note('Fonti proporzioni: MoonBoard 40° = 2440 × 3174 mm, kickboard 370 mm (https://moonclimbing.com/media/moonboard-pdf/How-to-build-a-MoonBoard_v2.2.pdf, https://eu.moonclimbing.com/choose-your-moonboard); Kilter Board 12x12 = 3,66 × 3,66 m + kickboard 0,46–0,91 m, 0–70° (https://settercloset.com/pages/kb-board-sizes, https://kiltergrips.com/pages/the-kilter-board). Parete di test: 3,6 m di larghezza, kicker 0,40 m verticale, pannello 3,4 m a 40°, fascia 0,5 m a 15°, 3 volumi (cuneo 0,9×0,8×0,35; piramide 1,0×1,0×0,4; prisma 1,1×0,6×0,45).');
 report.note(`Facce parete: ${wall.faces.map((face) => `${face.id} (${face.kind}, tilt ${face.tiltDeg}°, ${face.area.toFixed(2)} m²)`).join('; ')}`);
 if (wall.warnings.length) report.note(`Avvisi parete: ${wall.warnings.join(' | ')}`);
 
@@ -63,6 +68,37 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
   report.note(`Apertura pagina fino a "Parete pronta": ${Date.now() - openStart} ms`);
   const shot = async (name, caption) => report.shot(await sim.screenshot(name), caption);
   const orientations = [];
+  const freePos = {};
+  const offscreen = [];
+  /** Una presa libera (appena presa dal catalogo o sganciata) e in vista col popup? Altrimenti la cerca come farebbe l'utente. */
+  const bringFree = async (id, why) => {
+    const p = freePos[id];
+    if (!p) return;
+    const scene = await sim.state();
+    const projected = await sim.project(p);
+    const menuVisible = await sim.page.locator('[data-context-menu] [data-action="attach"]').isVisible().catch(() => false);
+    if (projected.inView && (scene.selectedHoldId !== id || menuVisible)) return;
+    offscreen.push(`${id} (${why}): presa in ${JSON.stringify(roundVec(p, 2))}, camera in ${JSON.stringify(roundVec(scene.cameraPosition, 2))}, davanti alla camera=${projected.depth > 0}, selezionata=${scene.selectedHoldId === id}, popup visibile=${menuVisible}`);
+    report.add(await sim.aimAt({ point: p, normal: [0, 0, 1] }, { distance: 3, attempts: 1 }), { label: `ricerca di ${id} libera fuori vista (${why})` });
+  };
+  /** Misura in pixel la sovrapposizione fra le maniglie (frecce) e i pulsanti del popup. */
+  const overlayProbe = async (id, selector = '[data-move]') => {
+    const data = await sim.page.evaluate((sel) => {
+      const rect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+      const menu = document.querySelector('[data-context-menu]');
+      if (!menu || menu.hidden) return null;
+      const buttons = [...menu.querySelectorAll('button')].map((b) => ({ name: b.dataset.action, ...rect(b) }));
+      const handles = [...document.querySelectorAll(sel)].map((h) => ({ name: h.dataset.move ?? h.dataset.rotate, ...rect(h) })).filter((h) => h.w > 0);
+      const out = [];
+      for (const h of handles) for (const b of buttons) {
+        const w = Math.min(h.r, b.r) - Math.max(h.l, b.l); const hh = Math.min(h.b, b.b) - Math.max(h.t, b.t);
+        if (w > 0 && hh > 0) out.push(`${h.name}∩${b.name}=${Math.round(w)}×${Math.round(hh)}px (${Math.round((100 * w * hh) / (b.w * b.h))}% del pulsante)`);
+      }
+      const centre = handles.map((h) => { const el = document.elementFromPoint((h.l + h.r) / 2, (h.t + h.b) / 2); return `${h.name}→${el?.dataset?.move ?? el?.dataset?.rotate ?? el?.dataset?.action ?? el?.tagName}`; });
+      return { overlaps: out, top: centre, menu: rect(menu), handleSize: handles[0] ? Math.round(handles[0].w) : null };
+    }, selector);
+    report.note(`Sovrapposizione maniglie/popup per ${id} (${typeOf(id)}): ${data ? `${data.overlaps.length ? data.overlaps.join('; ') : 'nessuna'}; elemento in primo piano al centro delle maniglie: ${data.top.join(', ')}; maniglia ${data.handleSize}px, popup ${Math.round(data.menu.w)}×${Math.round(data.menu.h)}px` : 'popup non visibile'}`);
+  };
 
   /** Vista libera: inquadra `point` guardandolo dalla direzione `dir` (verso la camera). */
   const view = async (point, dir, distance, label) => report.add(await sim.aimAt({ point, normal: normalize(dir) }, { distance, attempts: 1 }), { label });
@@ -80,13 +116,16 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
   };
   /** Utilizza + Aggancia con eventuale ripiego, screenshot e nota sull'esito. */
   const place = async (id, target, { distance = 1.8, fallback = null, label = null } = {}) => {
-    report.add(await sim.useHold(id));
+    const used = report.add(await sim.useHold(id));
+    if (used.ok && used.detail.position) freePos[id] = used.detail.position;
+    await bringFree(id, 'dopo Utilizza');
     let result = report.add(await sim.attachAt(id, target, { distance }), { label });
     await shot(`aggancio-${id}-${target.faceId.replace('/', '_')}${result.ok ? '' : '-RIFIUTO'}`, `${id} (${typeOf(id)}) su ${target.faceId}: ${result.ok ? 'agganciata' : `RIFIUTO ${result.reason}`}`);
     if (result.ok) await recordOrientation(id, target.faceId);
     else {
       report.note(`Aggancio rifiutato: ${id} (${typeOf(id)}) su ${target.faceId} @${JSON.stringify(roundVec(target.point, 3))} → ${result.reason} ${JSON.stringify(result.detail.poseDiagnostic ?? result.detail)}`);
       if (fallback) {
+        await bringFree(id, 'dopo aggancio rifiutato');
         result = report.add(await sim.attachAt(id, fallback, { distance }), { label: 'ripiego' });
         if (result.ok) await recordOrientation(id, fallback.faceId);
       }
@@ -115,7 +154,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     if (!sim.ready.ok) return;
     const boardCenter = F('B/1').center;
     const nBoard = F('B/1').normal;
-    await view(boardCenter, [1, 0.05, 0.12], 6, 'profilo parete');
+    await view(add(boardCenter, scale(nBoard, 0.9)), [1, 0.05, 0.12], 6, 'profilo parete');
     await shot('parete-profilo', 'Parete di profilo: kicker, 40°, fascia a 15°, volumi');
     await view(boardCenter, nBoard, 5, 'vista dal basso');
     await shot('parete-dal-basso', 'Parete vista dal basso, perpendicolare alla board');
@@ -124,7 +163,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     await place('Hold1', F('B/0').at(0.20, 0.5), { distance: 1.2 });
     await place('Hold2', F('B/0').at(0.35, 0.6), { distance: 1.2 });
     await place('Hold5', F('B/1').at(0.42, 0.12));
-    await place('Hold9', F('W/0').at(0.5, 0.5), { fallback: F('B/1').at(0.08, 0.2) });
+    await place('Hold9', F('W/0').at(0.5, 0.5), { fallback: F('B/1').at(0.45, 0.45) });
     await place('Hold7', F('W/3').at(), { distance: 1.4, fallback: F('B/1').at(0.45, 0.3) });
     await place('Hold10', F('B/1').at(0.07, 0.55));                      // vicino al bordo sinistro della parete
     await place('Hold16', F('R/1').at(0.5, 0.5), { fallback: F('B/1').at(0.5, 0.7) });   // faccia oltre l'orizzontale
@@ -145,7 +184,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     await place('Hold15', F('B/1').at(0.50, 0.62));                       // piatta 4-6 mm
     await place('Hold20', F('B/1').at(0.75, 0.90));
     await place('Hold13', F('B/2').at(0.70, 0.90), { distance: 2 });      // a 5 cm dal bordo superiore della parete
-    await view(F('B/1').at(0.72, 0.5).point, add(nBoard, [-0.25, 0, 0]), 4, 'insieme problema B');
+    await view(add(F('B/1').at(0.72, 0.5).point, scale(nBoard, 0.5)), add(nBoard, [-0.25, 0, 0]), 4, 'insieme problema B');
     await shot('problema-B', 'Problema B (metà destra) completo');
     await view(boardCenter, nBoard, 5.5, 'insieme dal basso');
     await shot('tracciatura-dal-basso', 'Le due tracciature viste perpendicolarmente alla board');
@@ -158,15 +197,17 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     report.add(await sim.focusHold('Hold5', { distance: 1.5 }));
     report.add(await sim.moveStep('Hold5', 'right', 5));
     report.add(await sim.moveStep('Hold5', 'up', 3));
+    await overlayProbe('Hold5');
     await shot('sposta-frecce-jug', 'Hold5 (jug) in modalità Sposta sullo strapiombo: frecce e popup');
     report.add(await sim.moveDragArrow('Hold5', 'left', 90));
     report.add(await sim.moveDragFree('Hold5', { dx: 110, dy: -70 }));
     // 3b. Piede piccolo: frecce attorno a una presa di 3 cm, click fino al raccordo kicker/board.
     report.add(await sim.focusHold('Hold1', { distance: 1.0 }));
     report.add(await sim.moveStep('Hold1', 'right', 2));
+    await overlayProbe('Hold1');
     await shot('sposta-frecce-piede', 'Hold1 (piede) in modalità Sposta sul kicker');
     const climb = report.add(await sim.moveStep('Hold1', 'up', 25), { faceId: 'B/0', label: 'click fino al raccordo kicker→board' });
-    report.note(`Click "su" del piede dal kicker verso lo strapiombo: applicati ${climb.detail.applied}/25, esito ${climb.reason ?? 'ok'} (${climb.detail.message ?? ''})`);
+    report.note(`Click "su" del piede dal kicker verso lo strapiombo: applicati ${climb.detail.applied}/25, esito ${climb.reason ?? 'ok'} (${climb.detail.message ?? ''}) ${JSON.stringify(climb.detail.poseDiagnostic ?? {})}; contatto finale ${JSON.stringify(roundVec((await stateOf('Hold1')).contactPoint, 3))}`);
     await shot('piede-al-raccordo', 'Hold1 dopo i click verso l\'alto: fermo al raccordo kicker/board');
     await profile('Hold1', 0.5);
     // 3c. Drag libero dal kicker allo strapiombo.
@@ -198,6 +239,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     report.add(await sim.focusHold('Hold10', { distance: 1.4 }));
     report.add(await sim.rotateStep('Hold10', 'clockwise', 10));
     report.add(await sim.rotateDrag('Hold10', 80));
+    await overlayProbe('Hold10', '[data-rotate]');
     await shot('ruota-pinza', 'Hold10 (pinza) ruotata: maniglie di rotazione');
     report.add(await sim.focusHold('Hold9', { distance: 1.4 }));
     report.add(await sim.rotateStep('Hold9', 'counterclockwise', 5));
@@ -206,6 +248,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     report.add(await sim.focusHold('Hold12', { distance: 2.2 }));
     report.add(await sim.rotateDrag('Hold12', 45));
     report.add(await sim.moveStep('Hold12', 'left', 3));
+    await overlayProbe('Hold12');
     await shot('macro-maniglie', 'Hold12 (macro): popup e frecce con una presa grande');
     report.add(await sim.rotateStep('Hold16', 'clockwise', 3), { faceId: 'R/1' });
     await shot('ruota-oltre-tetto', 'Hold16 (horn) in rotazione sulla faccia oltre l\'orizzontale');
@@ -217,9 +260,9 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     const h2After = await stateOf('Hold2');
     report.note(`Sovrapposizione Hold2→Hold1 con drag: ${overlap.ok ? 'ACCETTATA (inatteso)' : overlap.reason} ${JSON.stringify(overlap.detail.poseDiagnostic ?? {})}; posa ripristinata: ${JSON.stringify(h2Before.contactPoint) === JSON.stringify(h2After.contactPoint)}`);
     await shot('sovrapposizione-rifiutata', 'Dopo il tentativo di trascinare Hold2 sopra Hold1');
-    report.add(await sim.moveDragFree('Hold2', { point: add(h1.contactPoint, [0.08, 0, 0]), normal: h1.attachmentNormal }), { label: 'drag a 8 cm da Hold1' });
+    report.add(await sim.moveDragFree('Hold2', { point: add(h1.contactPoint, [0.08, -0.015, 0]), normal: h1.attachmentNormal }), { label: 'drag a 8 cm da Hold1' });
     const squeeze = report.add(await sim.moveStep('Hold2', 'left', 8), { label: 'click verso Hold1 (atteso arresto)' });
-    report.note(`Click di Hold2 verso Hold1 (partenza a 8 cm): applicati ${squeeze.detail.applied}/8, esito ${squeeze.reason ?? 'ok'} (${squeeze.detail.message ?? ''})`);
+    { const hs = (await sim.state()).holdStates; report.note(`Click di Hold2 verso Hold1 (partenza a 8 cm): applicati ${squeeze.detail.applied}/8, esito ${squeeze.reason ?? 'ok'} (${squeeze.detail.message ?? ''}); distanza finale fra i punti di contatto ${round(length(sub(hs.Hold2.contactPoint, hs.Hold1.contactPoint)) * 1000, 1)} mm; lastPoseDiagnostic ${JSON.stringify(squeeze.detail.poseDiagnostic ?? {})}`); }
     await shot('prese-a-contatto', 'Hold2 portata a click contro Hold1');
     report.add(await sim.moveStep('Hold2', 'right', 6), { label: 'separazione' });
     // 3i. Escape a metà operazione.
@@ -235,6 +278,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
       const detached = report.add(await sim.detach(id));
       const scene = await sim.state();
       const position = scene.selectedHoldId === id ? scene.selectedHoldPosition : null;
+      if (detached.ok && position) freePos[id] = position;
       const seen = position ? await sim.visibility(position, null) : null;
       report.note(`Sgancio ${id} (${typeOf(id)}) da ${JSON.stringify(roundVec(before.contactPoint, 2))} normale ${JSON.stringify(roundVec(before.attachmentNormal, 2))}: ${detached.ok ? `libera in ${JSON.stringify(position && roundVec(position, 2))}, spostata di ${position ? round(length(sub(position, before.contactPoint)), 2) : '?'} m, in vista=${seen?.inView}, coperta dalla parete=${seen?.occluded}` : detached.reason}`);
       await shot(`sgancio-${id}`, `${id} appena sganciata (stessa inquadratura)`);
@@ -242,6 +286,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
         report.add(await sim.menu('attach'));
         report.add(await sim.escape(), { label: 'Escape durante il targeting' });
       }
+      await bringFree(id, 'dopo Sgancia');
       const again = report.add(await sim.attachAt(id, next, { distance: 1.8 }), { label: 'riaggancio altrove' });
       if (again.ok) await recordOrientation(id, next.faceId);
       else report.note(`Riaggancio ${id} su ${next.faceId}: ${again.reason} ${JSON.stringify(again.detail.poseDiagnostic ?? again.detail)}`);
@@ -250,25 +295,47 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     // 3k. Rimuovi e riusa; riuso dello stesso modello; aggancio sopra un'altra presa; raccordo concavo; mensola.
     report.add(await sim.useHold('Hold6'), { label: 'secondo esemplare di una presa già in scena (atteso: non possibile)' });
     report.add(await sim.remove('Hold13'));
-    report.add(await sim.useHold('Hold13'), { label: 'riuso dopo Rimuovi' });
+    const reused = report.add(await sim.useHold('Hold13'), { label: 'riuso dopo Rimuovi' });
+    if (reused.ok && reused.detail.position) freePos.Hold13 = reused.detail.position;
+    await bringFree('Hold13', 'dopo Utilizza');
     const h20 = await stateOf('Hold20');
     if (h20?.contactPoint) {
       const onTop = report.add(await sim.attachAt('Hold13', { point: h20.contactPoint, normal: h20.attachmentNormal, faceId: 'B/1' }, { distance: 1.8 }), { label: 'aggancio SOPRA Hold20 (atteso rifiuto)' });
       report.note(`Aggancio di Hold13 (blob) sopra Hold20: ${onTop.ok ? 'ACCETTATO (inatteso)' : onTop.reason} ${JSON.stringify(onTop.detail.poseDiagnostic ?? {})}`);
       await shot('aggancio-su-presa', 'Tentativo di agganciare il blob sopra la pinza');
     }
+    await bringFree('Hold13', 'dopo aggancio rifiutato');
     const crease = report.add(await sim.attachAt('Hold13', F('B/1').at(0.5, 0.0), { distance: 1.5 }), { label: 'aggancio sul raccordo concavo kicker/board' });
     report.note(`Blob sul raccordo concavo kicker/board: ${crease.ok ? 'accettato' : crease.reason} ${JSON.stringify(crease.detail.poseDiagnostic ?? crease.detail)}`);
     await shot('raccordo-concavo', `Blob sul raccordo kicker/board: ${crease.ok ? 'accettato' : crease.reason}`);
-    if (crease.ok) { await profile('Hold13', 0.7); report.add(await sim.detach('Hold13')); }
+    if (crease.ok) { await profile('Hold13', 0.7); report.add(await sim.detach('Hold13')); const sc = await sim.state(); if (sc.selectedHoldPosition) freePos.Hold13 = sc.selectedHoldPosition; }
+    await bringFree('Hold13', 'prima della mensola');
     const shelf = report.add(await sim.attachAt('Hold13', F('W/1').at(0.5, 0.5), { distance: 1.5 }), { label: 'mensola del cuneo' });
     if (shelf.ok) { await recordOrientation('Hold13', 'W/1'); await profile('Hold13', 0.7); } else {
       report.note(`Blob sulla mensola W/1: ${shelf.reason} ${JSON.stringify(shelf.detail.poseDiagnostic ?? shelf.detail)}`);
+      await bringFree('Hold13', 'dopo aggancio rifiutato');
       report.add(await sim.attachAt('Hold13', F('B/2').at(0.70, 0.5), { distance: 2 }), { label: 'ripiego' });
     }
+    // Rimuovi una presa agganciata e riusala sul fianco verticale del prisma (faccia piccola, 0.13 m²).
+    report.add(await sim.remove('Hold2'), { label: 'Rimuovi presa agganciata' });
+    await place('Hold2', F('R/2').at(), { distance: 1.4, fallback: F('B/0').at(0.35, 0.6), label: 'riuso sul fianco del prisma' });
     // 3l. Dettagli.
     report.add(await sim.details('Hold12', 'dettagli-macro'));
     report.add(await sim.details('Hold1', 'dettagli-piede'));
+    report.add(await sim.focusHold('Hold17', { distance: 1.5 }));
+    {
+      // Presa "dual" (due corpi separati): il punto di contatto cade nel vuoto fra i due corpi, dove il click non seleziona nulla.
+      // Il select() del kit clicca li: qui si clicca su uno dei due corpi, come farebbe l'utente.
+      const st = await sim.state();
+      const h = st.holdStates.Hold17;
+      const lateral = normalize(cross([0, 1, 0], h.attachmentNormal));
+      for (const off of [-0.05, 0.05, -0.07, 0.07]) {
+        const p = await sim.project(add(add(h.contactPoint, scale(lateral, off)), scale(h.attachmentNormal, 0.01)));
+        await sim.page.mouse.click(p.x, p.y);
+        await sim.page.waitForTimeout(150);
+        if ((await sim.state()).selectedHoldId === 'Hold17') break;
+      }
+    }
     report.add(await sim.details('Hold17', 'dettagli-dual'));
     report.add(await sim.escape());
     // 3m. Camera: sotto lo strapiombo, di profilo, zoom.
@@ -279,7 +346,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     report.add(await sim.zoom(900));
     report.add(await sim.orbit(60, 0));
     report.add(await sim.pan(80, -40));
-    await view(boardCenter, [1, 0.05, 0.12], 6, 'profilo finale');
+    await view(add(boardCenter, scale(nBoard, 0.9)), [1, 0.05, 0.12], 6, 'profilo finale');
     await shot('profilo-finale', 'Tracciatura di profilo');
 
     // ---------- 4. Export ----------
@@ -294,6 +361,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
 
     const scene = await sim.state();
     report.note(`Stato finale: ${Object.entries(scene.holdStates).map(([id, hold]) => `${id}=${hold.physicalState}`).join(', ')}`);
+    report.note(`Prese libere fuori vista dopo Utilizza/Sgancia/rifiuto (${offscreen.length}): ${offscreen.join(' | ') || 'nessuna'}`);
     report.note(`Tolleranze attive (mm): ${JSON.stringify(scene.collisionTolerancesMm)}`);
     report.note(`Orientamento delle prese agganciate (rollDeg = inclinazione dell'asse laterale della presa rispetto all'orizzontale; upErrDeg = angolo fra "alto" della presa e direzione di salita sulla superficie): ${orientations.map((o) => `${o.id} ${o.type} su ${o.faceId} n=${JSON.stringify(o.normal)} roll=${o.rollDeg}° upErr=${o.upErrDeg ?? 'n/d'}°`).join('; ')}`);
   } finally {

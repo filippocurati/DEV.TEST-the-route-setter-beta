@@ -167,9 +167,9 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     const macroVsWedge = await attach('Hold2', 'F/0', 0.74, 0.42, { distance: 2.4, label: 'macro contro CUNEO (atteso rifiuto)', escapeOnFail: false });
     await shot('rifiuto-macro-contro-cuneo', `Hold2 macro a 12 cm dal fianco del cuneo: ${macroVsWedge.ok ? 'ACCETTATA' : `rifiutata (${macroVsWedge.reason})`}`);
     report.note(`Feedback UI dopo macro contro cuneo: "${(await sim.feedback())?.trim()}"`);
-    if (macroVsWedge.ok) { A(await sim.detach('Hold2')); await attach('Hold2', 'F/0', 0.6, 0.82, { distance: 2.4 }); } else {
+    if (macroVsWedge.ok) { A(await sim.detach('Hold2')); await attach('Hold2', 'F/0', 0.3, 0.82, { distance: 2.4 }); } else {
       // Come farebbe l'utente: resta in modalita Aggancia, sposta il mouse su un punto libero e riclicca.
-      const target = F('F/0', 0.6, 0.82);
+      const target = F('F/0', 0.3, 0.82);
       const retry = await custom('attach', 'Hold2', async () => {
         const before = await sim.state();
         if (before.interactionMode !== 'attach-targeting') return { ok: false, reason: 'mode-not-entered', detail: { mode: before.interactionMode } };
@@ -187,8 +187,8 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
         return { ok: attached, reason: attached ? null : (scene.lastActionResult?.reason ?? scene.lastActionResult?.status ?? 'no-result'), detail: { status: scene.lastActionResult?.status, message: scene.lastActionResult?.message, faceId: 'F/0', ...(attached ? { positionErrorMm: round(distance(hold.contactPoint, target.point) * 1000, 1), normalErrorDeg: round(angleDeg(hold.attachmentNormal, target.normal), 2), upRollDeg: await upRoll('Hold2') } : {}) } };
       });
       A(retry, { faceId: 'F/0', label: 'secondo click nella stessa modalita Aggancia, punto libero' });
-      placements.push(`Hold2 macro → F/0 u=0.6 v=0.82 (secondo click senza uscire da Aggancia): ${retry.ok ? `OK, errore posizione ${retry.detail.positionErrorMm} mm, alto ${retry.detail.upRollDeg}°` : `KO ${retry.reason}`}`);
-      if (!retry.ok) { A(await sim.escape()); await attach('Hold2', 'F/0', 0.6, 0.82, { distance: 2.4 }); }
+      placements.push(`Hold2 macro → F/0 u=0.3 v=0.82 (secondo click senza uscire da Aggancia): ${retry.ok ? `OK, errore posizione ${retry.detail.positionErrorMm} mm, alto ${retry.detail.upRollDeg}°` : `KO ${retry.reason}`}`);
+      if (!retry.ok) { A(await sim.escape()); await attach('Hold2', 'F/0', 0.3, 0.82, { distance: 2.4 }); }
     }
 
     await place('Hold6', 'CUNEO/0', 0.3, 0.65, { distance: 1.8 });
@@ -283,6 +283,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     report.note(`Drag libero del macro dal bordo: ${JSON.stringify(edgeDrag.detail)} (${edgeDrag.reason ?? 'ok'})`);
     await shot('drag-macro-dal-bordo-fine', 'Hold1 dopo il drag libero dal bordo');
 
+    A(await sim.escape());
     A(await sim.focusHold('Hold1', { distance: 0.5 }));
     A(await sim.selectHold('Hold1'));
     await overlayAudit('macro popup 0.5 m');
@@ -302,7 +303,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     const beforeDown = await contactOf('Hold2');
     const down = A(await sim.moveStep('Hold2', 'down', 18), { faceId: 'F/0', label: 'macro a passi da 1 cm contro il cuneo (atteso arresto)' });
     const afterDown = await contactOf('Hold2');
-    report.note(`Hold2 macro verso il cuneo: ${down.detail.applied}/${down.detail.requested} passi, ${mm(beforeDown, afterDown)} mm, motivo ${down.reason ?? '-'} ${JSON.stringify(down.detail.poseDiagnostic ?? {})}; distanza libera teorica fra macro e mensola ≈ ${round(((0.82 - 0.42) * wall.face('F/0').height - 0.45 + holdOf('Hold2').min[1]) * 1000, 0)} mm`);
+    report.note(`Hold2 macro verso il cuneo: ${down.detail.applied}/${down.detail.requested} passi, ${mm(beforeDown, afterDown)} mm, motivo ${down.reason ?? '-'} ${JSON.stringify(down.detail.poseDiagnostic ?? {})}; distanza libera teorica lungo il pannello fra bordo basso del macro e sommita del cuneo ≈ ${round(((beforeDown[1] - wall.face('CUNEO/1').vertices[0][1]) / Math.cos((15 * Math.PI) / 180) + holdOf('Hold2').min[1]) * 1000, 0)} mm`);
     await shot('macro2-contro-cuneo-passi', 'Hold2 (macro) dopo i passi verso il cuneo');
     A(await sim.orbit(80, 0));
     await shot('macro2-contro-cuneo-profilo', 'Hold2 (macro) e cuneo di profilo');
@@ -323,7 +324,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     const edgeSteps = A(await sim.moveStep('Hold20', 'right', 20), { faceId: 'L/0', label: 'click verso lo spigolo L|F' });
     report.note(`Hold20 click destra verso lo spigolo (distante ~138 mm): ${edgeSteps.detail.applied}/${edgeSteps.detail.requested} passi, ${edgeSteps.detail.movedMm} mm, motivo ${edgeSteps.reason ?? '-'}`);
     await shot('click-fino-allo-spigolo', 'Hold20 portata a click verso lo spigolo L|F');
-    const arrowEdge = A(await sim.moveDragArrow('Hold20', 'right', 170), { label: 'drag freccia oltre lo spigolo L→F' });
+    const arrowEdge = A(await sim.moveDragArrow('Hold20', 'right', 60), { label: 'drag freccia oltre lo spigolo L→F' });
     report.note(`Hold20 drag freccia oltre lo spigolo: ${arrowEdge.ok ? 'ok' : arrowEdge.reason}, ${arrowEdge.detail.movedMm} mm; normale finale ${JSON.stringify(roundVec((await sim.state()).holdStates.Hold20.attachmentNormal, 2))}`);
     await shot('drag-freccia-oltre-spigolo', 'Hold20 dopo il drag della freccia oltre lo spigolo');
     A(await sim.moveDragFree('Hold20', F('F/0', 0.1, 0.9)), { faceId: 'F/0', label: 'drag libero L→F attraverso lo spigolo' });
@@ -440,7 +441,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     await overlayAudit('piede popup 7 m');
     await shot('selezione-piede-da-lontano', `Click su Hold13 (piede) da 7 m: ${farSelect.ok ? 'selezionata' : `non selezionata (${farSelect.detail.selected})`}, ${farSelect.detail.sizeOnScreenPx} px a schermo`);
     A(await sim.escape());
-    A(await sim.aimAt(F('R/1', 0.5, 0.3), { distance: 5 }));
+    A(await sim.orbit(60, 0), { label: 'vista da destra: la faccia sinistra e nascosta dietro la prua' });
     const hiddenSelect = await custom('select:presa-nascosta', 'Hold15', async () => {
       const scene = await sim.state();
       const hold = scene.holdStates.Hold15;

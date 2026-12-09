@@ -197,6 +197,19 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     const crimpPush = A(await sim.moveStep('Hold2', 'left', 35), { faceId: 'DX', label: 'ATTESO ARRESTO: tacca a click verso lo spigolo interno' });
     report.note(`Tacca Hold2 a click verso lo spigolo: applicati ${crimpPush.detail.applied}/${crimpPush.detail.requested}, motivo ${crimpPush.reason}; ${JSON.stringify(await diag())}`);
     await shot('tacca-allo-spigolo', 'Hold2 spinta a click fino allo spigolo interno');
+    {
+      const before = (await sim.state()).holdStates.Hold2;
+      const dragged = A(await sim.moveDragArrow('Hold2', 'left', 170), { label: 'drag della freccia sinistra oltre lo spigolo interno (DX→SX)' });
+      const after = (await sim.state()).holdStates.Hold2;
+      const landed = wall.faces.filter((face) => dot(face.normal, after.attachmentNormal) > 0.995)
+        .sort((l, r) => len(sub(l.center, after.contactPoint)) - len(sub(r.center, after.contactPoint)))[0]?.id ?? '?';
+      const crossed = landed !== 'DX';
+      if (dragged.ok) await noteOrientation('Hold2', landed, 'drag freccia oltre lo spigolo');
+      report.note(`Drag freccia Hold2 oltre lo spigolo: ${dragged.ok ? 'ok' : dragged.reason}; normale prima ${r3(before.attachmentNormal)} dopo ${r3(after.attachmentNormal)} => faccia di arrivo ${landed}${crossed ? ' (ha cambiato superficie)' : ' (rimasta su DX)'}; spostamento ${(len(sub(after.contactPoint, before.contactPoint)) * 1000).toFixed(0)} mm; ${JSON.stringify(dragged.detail)}`);
+      await shot('drag-freccia-oltre-spigolo', `Hold2 dopo il drag della freccia sinistra oltre lo spigolo interno: finita su ${landed}`);
+      const back = A(await sim.moveDragFree('Hold2', DX.at(0.1, 0.6)), { faceId: 'DX', label: 'drag libero di ritorno su DX vicino allo spigolo' });
+      if (back.ok) await noteOrientation('Hold2', 'DX', 'drag di ritorno SX→DX');
+    }
     A(await view(cornerAt(0.4), add(OUT, [0, 0.05, 0]), 2.6));
     {
       const target = SX.at(0.92, 0.24);
@@ -217,11 +230,11 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     }
 
     // 3e. Da pannello a volume con drag libero (blob → fianco esterno del prisma).
-    A(await view(F('VSOTTO/2').center, add(F('VSOTTO/2').normal, [-0.3, -0.25, 0.2]), 1.9));
+    A(await view(mul(add(F('VSOTTO/2').center, DX.at(0.75, 0.45).point), 0.5), add(add(DX.normal, F('VSOTTO/2').normal), [0, -0.1, 0]), 2.4));
     {
       const target = F('VSOTTO/2').at(0.3, 0.3);
       const moved = A(await sim.moveDragFree('Hold8', target), { faceId: 'VSOTTO/2', label: 'drag libero pannello→volume' });
-      if (moved.ok) await noteOrientation('Hold8', 'VSOTTO/2', 'drag DX→VSOTTO/2');
+      if (moved.ok) await noteOrientation('Hold8', moved.detail.normalErrorDeg < 5 ? 'VSOTTO/2' : 'ALTRA FACCIA', 'drag DX→VSOTTO/2');
       report.note(`Drag Hold8 DX→VSOTTO/2: ${moved.ok ? 'ok' : moved.reason} ${JSON.stringify(moved.detail)}`);
       await shot('drag-pannello-volume', `Hold8 (blob) trascinata da DX al fianco del prisma: ${moved.ok ? 'ok' : moved.reason}`);
     }
@@ -241,7 +254,11 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     // 3g. Lavoro sul tetto: rotazione a click e drag, spostamento a click.
     A(await sim.focusHold('Hold16', { distance: 1.4 }));
     A(await sim.rotateStep('Hold16', 'counterclockwise', 15), { faceId: 'TETTO' });
-    A(await sim.moveStep('Hold16', 'up', 4), { faceId: 'TETTO' });
+    {
+      const pushed = A(await sim.moveStep('Hold16', 'up', 4), { faceId: 'TETTO', label: 'ATTESO ARRESTO: maniglia sul tetto a click contro la piramide VTETTO' });
+      report.note(`Hold16 sul tetto a click verso la piramide: applicati ${pushed.detail.applied}/${pushed.detail.requested}, motivo ${pushed.reason}, messaggio "${pushed.detail.message ?? ''}"; ${JSON.stringify(await diag())}`);
+      A(await sim.moveStep('Hold16', 'down', 6), { faceId: 'TETTO', label: 'tetto: click in direzione libera' });
+    }
     await shot('tetto-ruota-click', 'Hold16 sul tetto dal basso: rotazione e spostamento a click');
     A(await sim.focusHold('Hold20', { distance: 1.4 }));
     A(await sim.rotateDrag('Hold20', -90), { faceId: 'TETTO' });
@@ -347,7 +364,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     }
     await shot('camera-zoom-dentro', 'Zoom al massimo dentro il diedro');
     A(await sim.zoom(900));
-    A(await view(TETTO.center, [0.05, -1, 0.25], 2.4));
+    A(await view(add(TETTO.center, mul(TETTO.normal, 0.3)), [0.05, -1, 0.25], 2.2));
     await shot('camera-tetto-dal-basso', 'Tetto visto dal basso');
 
     // ---------- 4. export ----------
@@ -355,7 +372,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     await shot('insieme-finale', 'Vista d\'insieme finale (prima dell\'export frontale)');
     A(await sim.generateImage(join(shotsDir, 'guida-frontale.jpg')), { label: 'export frontale nel diedro' });
     report.shot(join(shotsDir, 'guida-frontale.jpg'), 'JPG esportato: frontale nel diedro');
-    A(await view(TETTO.center, [0.05, -1, 0.45], 3));
+    A(await view(add(TETTO.center, mul(TETTO.normal, 0.3)), [0.05, -1, 0.45], 2.7));
     A(await sim.generateImage(join(shotsDir, 'guida-tetto.jpg')), { label: 'export dal basso verso il tetto' });
     report.shot(join(shotsDir, 'guida-tetto.jpg'), 'JPG esportato: dal basso verso il tetto');
 
