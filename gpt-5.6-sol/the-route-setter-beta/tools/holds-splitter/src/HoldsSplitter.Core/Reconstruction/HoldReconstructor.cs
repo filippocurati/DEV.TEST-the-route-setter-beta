@@ -32,6 +32,15 @@ public sealed class ReconstructionMetrics
     /// <summary>Colore medio lineare.</summary>
     public double[] MeanColorLinear { get; set; } = [0.5, 0.5, 0.5];
 
+    /// <summary>Colore medio sRGB 0–255, se scritto dal worker.</summary>
+    public int[]? MeanColorSrgb { get; set; }
+
+    /// <summary>Ingombro della mesh ricostruita, mm.</summary>
+    public MetricsBounds? BoundsMm { get; set; }
+
+    /// <summary>Bordi aperti della mesh di partenza (esclusa la base).</summary>
+    public MetricsOpenBoundaries? OpenBoundaries { get; set; }
+
     /// <summary>Avvisi del worker.</summary>
     public List<string> Warnings { get; set; } = [];
 
@@ -44,6 +53,29 @@ public sealed class ReconstructionMetrics
     /// <summary>Altri campi.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>Ingombro scritto dal worker in <c>metrics.json</c> (mm).</summary>
+public sealed class MetricsBounds
+{
+    /// <summary>Minimo x, y, z.</summary>
+    public double[] Min { get; set; } = [];
+
+    /// <summary>Massimo x, y, z.</summary>
+    public double[] Max { get; set; } = [];
+
+    /// <summary>Dimensioni x, y, z.</summary>
+    public double[] Size { get; set; } = [];
+}
+
+/// <summary>Bordi aperti della mesh di partenza.</summary>
+public sealed class MetricsOpenBoundaries
+{
+    /// <summary>Numero di bordi aperti.</summary>
+    public int Count { get; set; }
+
+    /// <summary>Perimetro del bordo più lungo, mm.</summary>
+    public double MaxPerimeterMm { get; set; }
 }
 
 /// <summary>
@@ -169,24 +201,24 @@ public static class HoldReconstructor
         var directory = Path.Combine(sessionDirectory, "holds", holdId.ToString(CultureInfo.InvariantCulture));
         var holdPath = Path.Combine(directory, HoldDocument.FileNames.Hold);
         var hold = JsonFiles.Read<HoldDocument>(holdPath);
+        var settings = hold.Reconstruction.Clone();
         var paramsPath = Path.Combine(directory, HoldDocument.FileNames.Params);
         JsonFiles.WriteAtomic(paramsPath, BuildParams(hold));
         var reconPath = Path.Combine(directory, HoldDocument.FileNames.Recon);
         var metricsPath = Path.Combine(directory, HoldDocument.FileNames.Metrics);
-        foreach (var stale in new[] { reconPath, metricsPath })
-        {
-            if (File.Exists(stale))
-            {
-                File.Delete(stale);
-            }
-        }
+
+        // Il worker scrive su file nuovi: se la ricostruzione viene annullata, la precedente resta intatta.
+        var newReconPath = Path.Combine(directory, NewReconFile);
+        var newMetricsPath = Path.Combine(directory, NewMetricsFile);
+        SafeFile.TryDelete(newReconPath);
+        SafeFile.TryDelete(newMetricsPath);
 
         var run = new ReconstructionRun();
         ReconstructionMetrics? metrics = null;
         try
         {
             var result = await worker.RunAsync(
-                new WorkerRequest(Path.Combine(directory, HoldDocument.FileNames.Raw), paramsPath, reconPath, metricsPath, timeout),
+                new WorkerRequest(Path.Combine(directory, HoldDocument.FileNames.Raw), paramsPath, newReconPath, newMetricsPath, timeout),
                 progress,
                 cancellationToken).ConfigureAwait(false);
             run.ExitCode = result.ExitCode;
@@ -194,14 +226,20 @@ public static class HoldReconstructor
             run.DurationSeconds = Math.Round(result.Duration.TotalSeconds, 2);
             run.PeakMemoryMb = Math.Round(result.PeakMemoryMb, 1);
             run.Message = string.IsNullOrWhiteSpace(result.ErrorTail) ? null : result.ErrorTail;
-            if (File.Exists(metricsPath))
+            if (File.Exists(newMetricsPath))
             {
-                metrics = JsonFiles.Read<ReconstructionMetrics>(metricsPath);
+                metrics = JsonFiles.Read<ReconstructionMetrics>(newMetricsPath);
                 if (metrics.PeakMemoryMb is { } workerPeak)
                 {
                     run.PeakMemoryMb = Math.Max(run.PeakMemoryMb, Math.Round(workerPeak, 1));
                 }
             }
+        }
+        catch (OperationCanceledException)
+        {
+            SafeFile.TryDelete(newReconPath);
+            SafeFile.TryDelete(newMetricsPath);
+            throw;
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or InvalidDataException or System.ComponentModel.Win32Exception)
         {
@@ -209,19 +247,41 @@ public static class HoldReconstructor
             run.Message = exception.Message;
         }
 
+        // Il risultato sostituisce quello precedente; il modello del visualizzatore va rigenerato.
+        foreach (var (produced, final) in new[] { (newReconPath, reconPath), (newMetricsPath, metricsPath) })
+        {
+            if (File.Exists(produced))
+            {
+                SafeFile.Replace(produced, final);
+            }
+            else
+            {
+                SafeFile.TryDelete(final);
+            }
+        }
+
+        SafeFile.TryDelete(Path.Combine(directory, HoldDocument.FileNames.View));
         run.FinishedAt = DateTimeOffset.UtcNow;
         var (status, reasons) = DecideStatus(hold, run, metrics, File.Exists(reconPath));
         hold = JsonFiles.Read<HoldDocument>(holdPath);
         hold.LastReconstruction = run;
+        hold.ReconstructedWith = settings;
+        hold.AutoStatus = status;
+        hold.StatusReasons = reasons;
         if (!hold.StatusSetByUser)
         {
             hold.Status = status;
-            hold.StatusReasons = reasons;
         }
 
         JsonFiles.WriteAtomic(holdPath, hold);
         return new ReconstructionOutcome(holdId, hold.Status, run, metrics);
     }
+
+    /// <summary>File temporaneo della mesh ricostruita, scritto dal worker e poi rinominato in <c>recon.ply</c>.</summary>
+    public const string NewReconFile = "recon.new.ply";
+
+    /// <summary>File temporaneo delle metriche, scritto dal worker e poi rinominato in <c>metrics.json</c>.</summary>
+    public const string NewMetricsFile = "metrics.new.json";
 
     /// <summary>
     /// Stato automatico: "da rivedere" se una verifica fallisce, se <c>reconstructedAreaRatio</c> supera 0,15,
@@ -247,13 +307,13 @@ public static class HoldReconstructor
 
         if (metrics.ReconstructedAreaRatio > MaxReconstructedAreaRatio)
         {
-            reasons.Add(string.Format(CultureInfo.InvariantCulture, "superficie ricostruita {0:0.0}% (oltre il {1:0}%)",
+            reasons.Add(string.Format(ItalianNumbers.Format, "superficie ricostruita {0:0.0}% (oltre il {1:0}%)",
                 metrics.ReconstructedAreaRatio * 100, MaxReconstructedAreaRatio * 100));
         }
 
         if (hold.NoDataFraction > MaxNoDataFraction)
         {
-            reasons.Add(string.Format(CultureInfo.InvariantCulture, "celle senza dati {0:0.0}% (oltre il {1:0}%)",
+            reasons.Add(string.Format(ItalianNumbers.Format, "celle senza dati {0:0.0}% (oltre il {1:0}%)",
                 hold.NoDataFraction * 100, MaxNoDataFraction * 100));
         }
 

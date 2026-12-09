@@ -1,6 +1,11 @@
 import type {
+  ExportJobResult,
   FileSystemListing,
   GlbModelInfo,
+  HoldDetail,
+  HoldList,
+  HoldPatch,
+  HoldSummary,
   JobInfo,
   RegionOperationResponse,
   SessionDetail,
@@ -64,6 +69,25 @@ export const api = {
   regionOperation: (id: string, body: RegionOperationBody) =>
     request<RegionOperationResponse>('POST', `/api/sessions/${enc(id)}/regions/ops`, body),
   undo: (id: string) => request<RegionOperationResponse>('POST', `/api/sessions/${enc(id)}/regions/undo`),
+  extract: (id: string, body: { ids?: number[]; force?: boolean } = {}) => request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/extract`, body),
+  holds: (id: string) => request<HoldList>('GET', `/api/sessions/${enc(id)}/holds`),
+  hold: (id: string, hid: number) => request<HoldDetail>('GET', `/api/sessions/${enc(id)}/holds/${hid}`),
+  patchHold: (id: string, hid: number, body: HoldPatch) => request<HoldSummary | null>('PATCH', `/api/sessions/${enc(id)}/holds/${hid}`, body),
+  rebuild: (id: string, hid: number) => request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/holds/${hid}/rebuild`, {}),
+  startExport: (id: string, body: { targetDirectory: string; includeToReview?: boolean }) =>
+    request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/export`, body),
+  /** Indirizzo del modello del visualizzatore (metri, riferimento della presa); <code>version</code> cambia a ogni ricostruzione. */
+  holdModelUrl: (id: string, hid: number, version: string) => `/api/sessions/${enc(id)}/holds/${hid}/model?v=${enc(version)}`,
+  holdPreviewUrl: (id: string, hid: number, version: string) => `/api/sessions/${enc(id)}/holds/${hid}/preview?v=${enc(version)}`,
+  /** Invia l'anteprima PNG 1280×720 con fondo trasparente. */
+  async putPreview(id: string, hid: number, png: Blob): Promise<{ saved: boolean; transparentFraction: number }> {
+    const response = await fetch(`/api/sessions/${enc(id)}/holds/${hid}/preview`, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: png });
+    const data = (await response.json().catch(() => null)) as { error?: string; saved?: boolean; transparentFraction?: number } | null;
+    if (!response.ok) {
+      throw new ApiError(response.status, data?.error ?? `Errore ${response.status}`);
+    }
+    return { saved: Boolean(data?.saved), transparentFraction: data?.transparentFraction ?? 0 };
+  },
   currentJob: () => request<{ job: JobInfo | null }>('GET', '/api/jobs/current'),
   cancelJob: () => request<{ job: JobInfo | null }>('POST', '/api/jobs/current/cancel'),
   /** Indirizzo di un file di analisi; <code>version</code> evita di riusare una copia vecchia nella cache del browser. */

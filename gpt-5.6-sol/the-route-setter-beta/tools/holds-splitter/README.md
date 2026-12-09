@@ -2,7 +2,7 @@
 
 Strumento locale che divide un modello GLB di fotogrammetria, con molte prese montate su un pannello, in modelli GLB di singole prese per TheRouteSetter. Il piano di sviluppo è in [`PIANO_IMPLEMENTAZIONE.md`](PIANO_IMPLEMENTAZIONE.md).
 
-Stato: **fase 2 (API, sessioni e identificazione nel browser)**. Il nucleo C# e il worker Python della fase 1 implementano tutti gli stadi della pipeline per prese a finitura unica (lettura a flusso del GLB, pannello e scala, raster, regioni, estrazione, ricostruzione, export, sessioni, riga di comando). In fase 2 si aggiungono l'API delle sessioni, dell'analisi e delle regioni con un lavoro lungo alla volta, e le schermate Sessioni, Nuova sessione e Identificazione. Mancano ancora le schermate Prese ed Esporta con le relative API (fase 3) e le zone lucide (fase 4).
+Stato: **fase 3 (revisione delle prese, ritocco, export)**. Il nucleo C# e il worker Python della fase 1 implementano tutti gli stadi della pipeline per prese a finitura unica (lettura a flusso del GLB, pannello e scala, raster, regioni, estrazione, ricostruzione, export, sessioni, riga di comando). In fase 2 si aggiungono l'API delle sessioni, dell'analisi e delle regioni con un lavoro lungo alla volta, e le schermate Sessioni, Nuova sessione e Identificazione. In fase 3 si aggiungono "conferma e dividi" (estrazione e ricostruzione come lavoro), le schermate Prese (griglia, visualizzatore 3D, ritocchi, correzioni locali con un clic sul modello) ed Esporta, le anteprime senza sfondo generate nel browser e le relative API. Mancano le zone grip e lucido (fase 4).
 
 ## Struttura
 
@@ -12,14 +12,15 @@ src/HoldsSplitter.Core/        libreria del nucleo (nessuna dipendenza da ASP.NE
   Glb/                         lettura a flusso del GLB (offset a 64 bit, blocchi), scrittore GLB minimo
   Panel/ Raster/ Imaging/      stima del pannello, raster e superficie, PNG
   Regions/                     regioni, modifiche (unisci, dividi, elimina, aggiungi, annulla), contorni
-  Holds/                       estrazione delle prese (raw.ply)
+  Holds/                       estrazione delle prese (raw.ply), elenco e ritocchi (HoldCatalog),
+                               riferimento del visualizzatore (HoldViewFrame)
   Reconstruction/              lanciatore del worker Python e stato automatico
   Export/                      scrittura e verifica dei GLB Hold<n>
   Sessions/                    sessioni su disco e pipeline
   Ply/ Geometry/ Synthetic/    PLY, geometria, generatore del modello sintetico
 src/HoldsSplitter.Cli/         riga di comando (eseguibile holds-splitter)
 src/HoldsSplitter.Api/         ASP.NET Core, 127.0.0.1:5090; serve anche web/dist
-  Endpoints/                   file system, sessioni, analisi e regioni, lavoro corrente
+  Endpoints/                   file system, sessioni, analisi e regioni, prese ed export, lavoro corrente
   Jobs/JobManager.cs           un solo lavoro lungo alla volta, avanzamento e annullamento (riusabile in fase 3)
   Sessions/SessionService.cs   risoluzione sicura delle sessioni, controllo "occupato", cache delle regioni
 tests/HoldsSplitter.Core.Tests/
@@ -29,7 +30,9 @@ worker/holds_worker/           pacchetto Python della ricostruzione (§6.8)
 worker/tests/                  test pytest del worker
 worker/requirements.txt        versioni Python fissate
 web/                           interfaccia: Vite, TypeScript, three.js, vitest; porta 5174
-  src/screens/                 Sessioni, Nuova sessione, Identificazione
+  src/screens/                 Sessioni, Nuova sessione, Identificazione, Prese, Esporta
+  src/holds/                   riferimento del visualizzatore e clic, logica della revisione, visualizzatore three.js,
+                               anteprime
   src/identify/                conversioni schermo ↔ raster ↔ pannello, sovrapposizione, vista dall'alto, richieste
   src/api/ src/jobBar.ts       client dell'API, barra del lavoro in corso
 ```
@@ -110,7 +113,9 @@ Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta 
 
 - **Sessioni**: elenco con stato degli stadi, apertura ed eliminazione (cancella solo la cartella della sessione, mai il GLB sorgente).
 - **Nuova sessione**: scelta del GLB sfogliando le cartelle del PC o incollando il percorso, riepilogo del file (vertici, triangoli, ingombro), lati del pannello, prese attese, prese lucide, scala dal lato lungo o corto e, nelle opzioni avanzate, il lato della cella. "Crea e analizza" avvia l'analisi come lavoro in corso.
-- **Identificazione**: vista dall'alto del pannello (foto, rilievo e regioni, con zoom con la rotella, spostamento trascinando e "Adatta"). Strumenti: seleziona (clic, Maiusc o Ctrl per più regioni), unisci, dividi con una spezzata, elimina, aggiungi con un poligono, ricalcola con nuovi parametri (con conferma), annulla (Ctrl+Z). Ogni modifica è salvata subito sul server. Correzioni del pannello: quattro angoli del rettangolo e misura di scala tra due punti; entrambe rieseguono l'analisi (con conferma, perché le modifiche manuali alle regioni vengono sostituite). Gli avvisi mostrano la scala usata e l'alternativa, i dati fuori dal rettangolo e il confronto con le prese attese. Le impostazioni della sessione (nome, prese lucide, prese attese, lato della scala) si modificano dal pannello laterale. "Conferma e dividi" è disattivato fino alla fase 3.
+- **Identificazione**: vista dall'alto del pannello (foto, rilievo e regioni, con zoom con la rotella, spostamento trascinando e "Adatta"). Strumenti: seleziona (clic, Maiusc o Ctrl per più regioni), unisci, dividi con una spezzata, elimina, aggiungi con un poligono, ricalcola con nuovi parametri (con conferma), annulla (Ctrl+Z). Ogni modifica è salvata subito sul server. Correzioni del pannello: quattro angoli del rettangolo e misura di scala tra due punti; entrambe rieseguono l'analisi (con conferma, perché le modifiche manuali alle regioni vengono sostituite). Gli avvisi mostrano la scala usata e l'alternativa, i dati fuori dal rettangolo e il confronto con le prese attese. Le impostazioni della sessione (nome, prese lucide, prese attese, lato della scala) si modificano dal pannello laterale. "Conferma e dividi" avvia estrazione e ricostruzione delle regioni nuove o cambiate e apre la schermata Prese.
+- **Prese** (`#/sessione/<id>/prese`): griglia con miniatura (l'anteprima, oppure il colore), misure, stato e indicatori di qualità (superficie ricostruita, controlli non superati, celle senza dati, contatto con il bordo, bordi aperti, ritocchi non applicati); filtro per stato. Un clic su una presa apre il dettaglio: visualizzatore 3D (trascina per ruotare, rotella per lo zoom; colori di scansione, colore finale o parti ricostruite), misure e metriche, nome e stato (automatico, valida, da rivedere, scartata), ritocco (altezza del taglio, levigatura, triangoli), correzioni locali "riempi qui" e "liscia qui" con il raggio, indicate con un clic sul modello, e "Ricostruisci". Aprendo una presa ricostruita senza anteprima, l'anteprima viene generata e inviata al server; "Genera anteprime mancanti" lo fa per tutte. "Torna all'identificazione" porta a correggere i contorni: alla nuova "conferma e dividi" si estraggono e ricostruiscono solo le regioni cambiate, mentre nome, stato e parametri delle altre restano.
+- **Esporta** (`#/sessione/<id>/esporta`): cartella di destinazione (sfogliando le cartelle o incollando il percorso), riepilogo delle prese valide, generazione delle anteprime mancanti, avanzamento, esito con le cartelle `Hold<n>` create e l'avviso di riavviare il backend dell'applicazione principale.
 - La barra in alto mostra il lavoro in corso con avanzamento e "Annulla lavoro", su ogni schermata.
 
 ### API (§9.2)
@@ -130,7 +135,16 @@ Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta 
 | `POST /api/sessions/{id}/panel` | angoli del rettangolo, misura di scala, ripristini, lato della scala; poi rianalisi (202) |
 | `POST /api/sessions/{id}/regions/ops` | `merge`, `split`, `delete`, `add`, `recompute` |
 | `POST /api/sessions/{id}/regions/undo` | annulla l'ultima modifica (409 se non c'è nulla) |
-| `GET /api/jobs/current` | lavoro corrente o ultimo terminato |
+| `POST /api/sessions/{id}/extract` | "conferma e dividi": `{ ids?, force? }`; estrae le regioni nuove o cambiate (o quelle indicate) e ricostruisce quelle appena estratte o senza ricostruzione (202) |
+| `GET /api/sessions/{id}/holds` | prese delle regioni attuali, con stato, metriche e indicatori; conteggi esportabili e da estrarre o ricostruire |
+| `GET /api/sessions/{id}/holds/{hid}` | dettaglio: riepilogo, mesh grezza, origine nel pannello, `metrics.json` |
+| `GET /api/sessions/{id}/holds/{hid}/model` | `view.glb`: mesh ricostruita con i colori di scansione, in metri nel riferimento della presa |
+| `PATCH /api/sessions/{id}/holds/{hid}` | `name`, `status` (`valid`, `toReview`, `discarded`, `auto`), `cutHeightMm`, `smoothingIterations`, `targetTriangles`, `corrections` (422 se fuori dai limiti) |
+| `POST /api/sessions/{id}/holds/{hid}/rebuild` | ricostruisce una presa con i parametri salvati (202; 409 se la regione è cambiata o la presa è scartata) |
+| `GET`/`PUT /api/sessions/{id}/holds/{hid}/preview` | anteprima PNG 1280×720 con alfa e fondo trasparente (422 se non lo è) |
+| `POST /api/sessions/{id}/export` | `{ targetDirectory }` (percorso assoluto); esporta le prese valide (202); l'esito del lavoro elenca le cartelle create |
+| `GET /api/sessions/{id}/export` | `export.json` |
+| `GET /api/jobs/current` | lavoro corrente o ultimo terminato (con `result` per estrazione, ricostruzione ed export) |
 | `POST /api/jobs/current/cancel` | chiede l'annullamento (409 se nessun lavoro è in corso) |
 
 Gli errori sono JSON `{ "error": "…" }` in italiano. Un solo lavoro lungo alla volta: un secondo avvio risponde 409. Le modifiche alle regioni sono rapide e restano sincrone, ma sono rifiutate (409) mentre la stessa sessione ha un lavoro in corso. All'avvio del server le sessioni rimaste "in corso" vengono segnate "interrotte" e si possono rilanciare.
@@ -191,6 +205,8 @@ sessions/<aaaaMMgg-HHmmss>-<nome>/
     params.json           parametri passati al worker
     recon.ply             mesh ricostruita (con proprietà per vertice "reconstructed")
     metrics.json          metriche e verifiche del worker
+    view.glb              modello del visualizzatore (rigenerato dalla ricostruzione, non versionato)
+    preview.png           anteprima della ricostruzione attuale, generata dal browser
   export.json             registro degli export
   logs/pipeline.log
 ```
@@ -314,6 +330,36 @@ L'API è sufficiente per l'export del §6.10: lo scrittore GLB scritto a mano no
 
 ## Scostamenti dal piano
 
+### Fase 3
+
+Nucleo e API:
+
+- **Riferimento del visualizzatore**: `view.glb` usa la stessa convenzione dei GLB esportati (riferimento della presa del §5.1 in metri, Z uscente dalla parete, nessuna trasformazione di nodo). Il punto cliccato torna ai millimetri della presa con un solo fattore 1000, senza specchiature né scambi di assi (`HoldViewFrame` nel nucleo, `web/src/holds/viewFrame.ts` nell'interfaccia, con gli stessi valori di riferimento nei test). Il visualizzatore tiene l'asse Y della presa verso l'alto dello schermo, come la vista dall'alto. `view.glb` ha il materiale bianco, i colori di scansione per vertice e l'attributo `_RECONSTRUCTED`; il colore finale lo applica il visualizzatore.
+- La ricostruzione scrive prima su `recon.new.ply` e `metrics.new.json`: se viene annullata, la ricostruzione precedente resta intatta. Un annullamento segna lo stadio `interrupted`.
+- `hold.json` ha in più `autoStatus` (stato calcolato dall'ultima ricostruzione, ripristinabile con `status: "auto"`), `reconstructedWith` (parametri dell'ultima ricostruzione, per segnalare i ritocchi non applicati) e `previewOfReconstruction` (l'anteprima vale solo per la ricostruzione con cui è stata fatta: una nuova ricostruzione o estrazione la rende obsoleta e cancella `preview.png` e `view.glb`).
+- Limiti dei ritocchi (422 oltre): taglio 0,5–10 mm, levigatura 0–50 iterazioni, triangoli 15.000–30.000, raggio 0,5–40 mm, al più 40 correzioni, centro entro 1 m dall'origine. Centri e raggi sono arrotondati al centesimo di mm.
+- L'export rifiuta una cartella `Hold<n>` già esistente anche nel caso (teorico) di una corsa con un altro processo; copia l'anteprima attuale come `PREV_hold<n>.png` e, se manca, lo segnala tra gli avvisi della presa. L'interfaccia genera le anteprime mancanti prima di avviare l'export. La destinazione dev'essere un percorso assoluto; si crea al più l'ultima cartella. `export.json` accumula tutti gli export della sessione.
+- Il server controlla le anteprime decodificando il PNG (`Imaging/PngReader.cs`): 1280×720, con canale alfa, almeno un pixel trasparente (fondo) e non tutto trasparente.
+- Le prese delle regioni eliminate o divise restano su disco ma non compaiono più nell'elenco e non vengono esportate (l'export considera solo le regioni attuali con impronta invariata).
+- `labels-preview.png` non è più riscritto a ogni modifica delle regioni: viene cancellato e rigenerato alla prima richiesta (residuo b della fase 2).
+- Gli avvisi della fase 1 (proporzione, scala, tempo massimo del worker, verifiche dell'export) usano ora la virgola decimale (residuo c).
+- **Angoli del pannello fuori dal raster (residuo a): non fatto.** Il server accetta angoli ovunque, ma la vista dall'alto mostra solo il raster, quindi non si può cliccare oltre. Servirebbe un'immagine dei dintorni del rettangolo prodotta dall'analisi; rimandato per non allargare la fase.
+
+Test:
+
+- Il finto worker dei test (`tests/HoldsSplitter.Core.Tests/FakeWorker.cs`) è collegato anche al progetto dei test dell'API e sostituisce `IReconstructionWorker` con `ConfigureTestServices`. Ha un ritardo facoltativo che rispetta l'annullamento.
+- Il test di collegamento ha due casi in più: la correzione "riempi" indicata sulla punta del braccio lungo della L agisce lì (vertici ricostruiti vicino al punto, non sull'altro braccio) e l'annullamento termina davvero il processo Python.
+
+Interfaccia:
+
+- Rotte `#/sessione/<id>/prese`, `#/sessione/<id>/prese/<presa>`, `#/sessione/<id>/esporta`.
+- In più rispetto al piano: modalità "parti ricostruite" del visualizzatore (vertici con `reconstructed`), utile per decidere dove riempire o lisciare.
+- L'anteprima è disegnata nel colore finale, con la camera dal lato uscente dalla parete, leggermente dal basso e di lato; renderer con canale alfa, colore di pulizia trasparente, nessun piano d'appoggio.
+- `vite.config.ts`: soglia dell'avviso sulla dimensione dei blocchi alzata a 900 kB, perché three.js da solo supera i 500 kB.
+- **Difetto della fase 2 corretto**: le schermate registravano i gestori di clic e di modifica sul contenitore comune `main`, e non li toglievano lasciando la schermata. Passando dall'Identificazione alle Prese (o da una presa all'altra) i gestori della schermata precedente reagivano ancora: un cambio di stato poteva finire sulla presa vista prima, i campi del ritocco venivano mandati anche come impostazioni della sessione, "Elimina" partiva due volte. Ora ogni schermata riceve un contenitore nuovo (`main.ts`), e l'Identificazione non aggiorna più la pagina se è già stata lasciata quando arriva una risposta.
+- Gli indicatori "bordi aperti" della griglia sono informativi: il worker conta già il contorno esterno della superficie estratta, quindi quasi ogni presa ne ha uno.
+- La barra del lavoro annuncia la fine anche di un lavoro brevissimo avviato dall'interfaccia (prima un lavoro già finito alla prima interrogazione, senza lavori precedenti, non veniva annunciato).
+
 ### Fase 2
 
 Nucleo:
@@ -323,7 +369,7 @@ Nucleo:
 - `Recompute` è annullabile come le altre modifiche. "Aggiungi" con un poligono che non contiene celle di sfondo è rifiutato invece di registrare un'operazione vuota.
 - Correzioni del pannello (`Panel/PanelCorrection.cs`): gli angoli e i punti della misura di scala sono salvati in `session.json` in coordinate del file GLB, non del pannello, perché il riferimento del pannello cambia a ogni correzione. Il rettangolo dagli angoli è adattato ai quattro punti proiettati sul piano (lati opposti mediati), mantenendo l'orientamento automatico. La misura di scala ha precedenza sulla scelta del lato (`scaleSource` = `misuraUtente`). `panel.json` ha il campo in più `rectangleSource` (`automatico` o `angoliUtente`).
 - Un'analisi annullata dall'utente finisce nello stato `interrupted` (rilanciabile), come una interrotta dalla chiusura del server.
-- Il riepilogo dell'analisi e l'avviso della misura di scala usano la virgola decimale (`ItalianNumbers`: il progetto gira in globalizzazione invariante, quindi non si può usare la cultura `it-IT`). Gli avvisi della fase 1 restano con il punto decimale.
+- Il riepilogo dell'analisi e l'avviso della misura di scala usano la virgola decimale (`ItalianNumbers`: il progetto gira in globalizzazione invariante, quindi non si può usare la cultura `it-IT`). Gli avvisi della fase 1 restavano con il punto decimale (corretto in fase 3).
 
 API:
 

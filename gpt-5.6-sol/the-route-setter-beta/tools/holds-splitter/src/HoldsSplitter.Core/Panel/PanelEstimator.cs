@@ -410,7 +410,7 @@ public static class PanelEstimator
         }
 
         return string.Format(
-            CultureInfo.InvariantCulture,
+            ItalianNumbers.Format,
             AspectWarningPrefix + " ({0:0.000}:1) differisce di oltre il {1:0}% da quella dichiarata ({2:0.000}:1). " +
             "Con la scala calcolata {3}, il lato lungo risulterebbe {4:0.0} mm (dichiarato {5:0.0}) e il lato corto risulterebbe {6:0.0} mm (dichiarato {7:0.0}). " +
             "{8}",
@@ -419,7 +419,7 @@ public static class PanelEstimator
             longUnits * mmPerUnit, declaredLongMm, shortUnits * mmPerUnit, declaredShortMm,
             scaleDescription is null
                 ? DescribeAlternative(usedShort, mmPerUnit, alternativeMmPerUnit)
-                : string.Format(CultureInfo.InvariantCulture, "Dal lato {0} dichiarato la scala sarebbe {1:0.####} mm per unità ({2:+0.0;-0.0;0.0}%).",
+                : string.Format(ItalianNumbers.Format, "Dal lato {0} dichiarato la scala sarebbe {1:0.####} mm per unità ({2:+0.0;-0.0;0.0}%).",
                     usedShort ? "corto" : "lungo", alternativeMmPerUnit, (alternativeMmPerUnit / mmPerUnit - 1) * 100));
     }
 
@@ -428,7 +428,7 @@ public static class PanelEstimator
     /// </summary>
     public static string DescribeAlternative(bool usedShort, double mmPerUnit, double alternativeMmPerUnit) =>
         string.Format(
-            CultureInfo.InvariantCulture,
+            ItalianNumbers.Format,
             "Dal lato {0} la scala sarebbe {1:0.####} mm per unità ({2:+0.0;-0.0;0.0}% rispetto a quella usata, {3:0.####}).",
             usedShort ? "lungo" : "corto",
             alternativeMmPerUnit,

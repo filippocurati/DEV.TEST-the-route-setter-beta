@@ -56,7 +56,7 @@ public sealed class AnalysisTests(AnalyzedSyntheticFixture fixture) : IClassFixt
         using var reader = new GlbStreamReader(fixture.GlbPath);
         var estimate = PanelEstimator.Estimate(reader, 600, 250);
         var warning = Assert.Single(estimate.Document.Warnings, text => text.Contains("proporzione", StringComparison.Ordinal));
-        Assert.Contains("2.400:1", warning);
+        Assert.Contains("2,400:1", warning); // virgola decimale nei testi per l'utente
         Assert.Contains("lato corto risulterebbe", warning);
         var reference = PanelEstimator.Estimate(reader, 600, 300);
         Assert.DoesNotContain(reference.Document.Warnings, text => text.Contains("proporzione", StringComparison.Ordinal));

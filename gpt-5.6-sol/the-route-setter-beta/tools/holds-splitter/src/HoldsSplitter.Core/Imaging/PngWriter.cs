@@ -5,7 +5,7 @@ using System.Text;
 namespace HoldsSplitter.Core.Imaging;
 
 /// <summary>
-/// Scrittore PNG minimale (RGB a 8 bit, filtro "Up"), basato su <see cref="ZLibStream"/>:
+/// Scrittore PNG minimale (RGB o RGBA a 8 bit, filtro "Up"), basato su <see cref="ZLibStream"/>:
 /// evita dipendenze esterne nel nucleo.
 /// </summary>
 public static class PngWriter
@@ -19,12 +19,37 @@ public static class PngWriter
     /// <param name="width">Larghezza in pixel.</param>
     /// <param name="height">Altezza in pixel.</param>
     /// <param name="rgb">Pixel per righe dall'alto, tre byte per pixel.</param>
-    public static void WriteRgb(string path, int width, int height, ReadOnlySpan<byte> rgb)
+    public static void WriteRgb(string path, int width, int height, ReadOnlySpan<byte> rgb) => Write(path, width, height, rgb, 3);
+
+    /// <summary>
+    /// Scrive un'immagine RGBA (con canale alfa, non premoltiplicato).
+    /// </summary>
+    /// <param name="path">File di destinazione.</param>
+    /// <param name="width">Larghezza in pixel.</param>
+    /// <param name="height">Altezza in pixel.</param>
+    /// <param name="rgba">Pixel per righe dall'alto, quattro byte per pixel.</param>
+    public static void WriteRgba(string path, int width, int height, ReadOnlySpan<byte> rgba) => Write(path, width, height, rgba, 4);
+
+    /// <summary>Codifica un'immagine RGBA in memoria.</summary>
+    public static byte[] EncodeRgba(int width, int height, ReadOnlySpan<byte> rgba)
     {
-        if (width <= 0 || height <= 0 || rgb.Length != width * height * 3)
+        Validate(width, height, rgba, 4);
+        using var stream = new MemoryStream();
+        Encode(stream, width, height, rgba, 4);
+        return stream.ToArray();
+    }
+
+    private static void Validate(int width, int height, ReadOnlySpan<byte> pixels, int channels)
+    {
+        if (width <= 0 || height <= 0 || pixels.Length != width * height * channels)
         {
             throw new ArgumentException("Dimensioni dell'immagine non coerenti con i dati.");
         }
+    }
+
+    private static void Write(string path, int width, int height, ReadOnlySpan<byte> pixels, int channels)
+    {
+        Validate(width, height, pixels, channels);
 
         // File temporaneo e sostituzione: chi sta leggendo l'immagine precedente (l'API) non blocca la scrittura.
         var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
@@ -32,7 +57,7 @@ public static class PngWriter
         {
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
             {
-                Encode(file, width, height, rgb);
+                Encode(file, width, height, pixels, channels);
             }
 
             SafeFile.Replace(temporary, path);
@@ -43,7 +68,7 @@ public static class PngWriter
         }
     }
 
-    private static void Encode(Stream file, int width, int height, ReadOnlySpan<byte> rgb)
+    private static void Encode(Stream file, int width, int height, ReadOnlySpan<byte> pixels, int channels)
     {
         file.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
 
@@ -51,7 +76,7 @@ public static class PngWriter
         BinaryPrimitives.WriteInt32BigEndian(header, width);
         BinaryPrimitives.WriteInt32BigEndian(header[4..], height);
         header[8] = 8; // profondità
-        header[9] = 2; // RGB
+        header[9] = (byte)(channels == 4 ? 6 : 2); // RGBA o RGB
         header[10] = 0;
         header[11] = 0;
         header[12] = 0;
@@ -60,11 +85,11 @@ public static class PngWriter
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
         {
-            var stride = width * 3;
+            var stride = width * channels;
             var row = new byte[stride + 1];
             for (var y = 0; y < height; y++)
             {
-                var current = rgb.Slice(y * stride, stride);
+                var current = pixels.Slice(y * stride, stride);
                 if (y == 0)
                 {
                     row[0] = 0;
@@ -73,7 +98,7 @@ public static class PngWriter
                 else
                 {
                     row[0] = 2; // filtro Up
-                    var previous = rgb.Slice((y - 1) * stride, stride);
+                    var previous = pixels.Slice((y - 1) * stride, stride);
                     for (var x = 0; x < stride; x++)
                     {
                         row[x + 1] = (byte)(current[x] - previous[x]);

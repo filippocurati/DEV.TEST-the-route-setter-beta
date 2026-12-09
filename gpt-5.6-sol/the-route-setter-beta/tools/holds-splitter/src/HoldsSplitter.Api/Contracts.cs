@@ -175,3 +175,47 @@ public sealed record ScaleMeasureDto(PointDto A, PointDto B, double DistanceMm);
 /// <summary>Risposta con il lavoro avviato o in corso.</summary>
 /// <param name="Job">Lavoro.</param>
 public sealed record JobResponse(JobInfo? Job);
+
+/// <summary>Richiesta di "conferma e dividi": estrazione e ricostruzione (§6.7, §6.8).</summary>
+public sealed record ExtractRequest
+{
+    /// <summary>Regioni da estrarre e ricostruire; nullo per tutte quelle nuove o cambiate.</summary>
+    public int[]? Ids { get; init; }
+
+    /// <summary>Estrae anche le regioni la cui estrazione è aggiornata.</summary>
+    public bool Force { get; init; }
+}
+
+/// <summary>Richiesta di export (§6.10).</summary>
+public sealed record ExportRequest
+{
+    /// <summary>Cartella di destinazione (assoluta, locale), ad esempio la cartella <c>holds</c> dell'applicazione.</summary>
+    public string? TargetDirectory { get; init; }
+
+    /// <summary>Include anche le prese da rivedere (la schermata Esporta non lo usa: esporta solo le valide).</summary>
+    public bool IncludeToReview { get; init; }
+}
+
+/// <summary>Esito del lavoro di export, in <see cref="Jobs.JobInfo.Result"/>.</summary>
+/// <param name="TargetDirectory">Cartella di destinazione normalizzata.</param>
+/// <param name="Exported">Cartelle create.</param>
+/// <param name="Skipped">Prese non esportate, con il motivo.</param>
+/// <param name="Message">Avviso finale: riavviare il backend dell'applicazione principale.</param>
+public sealed record ExportJobResult(string TargetDirectory, IReadOnlyList<HoldsSplitter.Core.Export.ExportEntry> Exported, IReadOnlyList<string> Skipped, string Message);
+
+/// <summary>Dettaglio di una presa.</summary>
+/// <param name="Hold">Riepilogo; nullo se la regione non esiste più.</param>
+/// <param name="RegionExists">Falso se la regione è stata eliminata o modificata (la presa non è più esportabile).</param>
+/// <param name="RawBoundsMm">Ingombro dei dati estratti, mm nel riferimento della presa.</param>
+/// <param name="RawVertices">Vertici estratti.</param>
+/// <param name="RawTriangles">Triangoli estratti.</param>
+/// <param name="OriginPanelMm">Origine della presa nel riferimento del pannello, mm.</param>
+/// <param name="Metrics">Contenuto completo di <c>metrics.json</c>, se presente.</param>
+public sealed record HoldDetailResponse(
+    HoldsSplitter.Core.Holds.HoldSummary? Hold, bool RegionExists, double[] RawBoundsMm, int RawVertices, int RawTriangles, double[] OriginPanelMm,
+    System.Text.Json.JsonElement? Metrics);
+
+/// <summary>Esito del caricamento di un'anteprima.</summary>
+/// <param name="Saved">Vero se salvata.</param>
+/// <param name="TransparentFraction">Quota di pixel trasparenti.</param>
+public sealed record PreviewResponse(bool Saved, double TransparentFraction);

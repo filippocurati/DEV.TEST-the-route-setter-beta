@@ -54,6 +54,16 @@ public sealed record AnalyzeRequest
 }
 
 /// <summary>
+/// Esito di "conferma e dividi".
+/// </summary>
+/// <param name="Extracted">Regioni estratte (nuove o cambiate).</param>
+/// <param name="Reconstructed">Prese ricostruite.</param>
+/// <param name="Statuses">Numero di prese per stato risultante.</param>
+/// <param name="Skipped">Prese non ricostruite, con il motivo.</param>
+public sealed record ExtractAndReconstructResult(
+    IReadOnlyList<int> Extracted, IReadOnlyList<int> Reconstructed, IReadOnlyDictionary<HoldStatus, int> Statuses, IReadOnlyList<string> Skipped);
+
+/// <summary>
 /// Stadi della pipeline su una sessione: è lo stesso codice usato dalla riga di comando e, in futuro, dall'API.
 /// </summary>
 public static class SessionPipeline
@@ -201,6 +211,12 @@ public static class SessionPipeline
             AppendLog(session, $"estrazione completata in {stopwatch.Elapsed.TotalSeconds:0.0} s: {message}");
             return results;
         }
+        catch (OperationCanceledException)
+        {
+            session.MarkInterrupted(Stages.Extraction, "Annullata dall'utente: può essere rilanciata.", stopwatch.Elapsed);
+            AppendLog(session, "estrazione annullata");
+            throw;
+        }
         catch (Exception exception)
         {
             session.MarkFailed(Stages.Extraction, exception.Message, stopwatch.Elapsed);
@@ -234,12 +250,64 @@ public static class SessionPipeline
             AppendLog(session, $"ricostruzione completata in {stopwatch.Elapsed.TotalSeconds:0.0} s: {message}");
             return (outcomes, skipped);
         }
+        catch (OperationCanceledException)
+        {
+            session.MarkInterrupted(Stages.Reconstruction, "Annullata dall'utente: le prese già ricostruite restano, si può rilanciare.", stopwatch.Elapsed);
+            AppendLog(session, "ricostruzione annullata");
+            throw;
+        }
         catch (Exception exception)
         {
             session.MarkFailed(Stages.Reconstruction, exception.Message, stopwatch.Elapsed);
             AppendLog(session, $"ricostruzione fallita: {exception.Message}");
             throw;
         }
+    }
+
+    /// <summary>
+    /// "Conferma e dividi" (§9.1): estrae le regioni nuove o cambiate (o quelle indicate) e ricostruisce le prese
+    /// appena estratte e quelle aggiornate ma ancora senza ricostruzione; con <paramref name="onlyIds"/> ricostruisce
+    /// comunque le prese indicate. Le prese già ricostruite e non cambiate restano come sono, con nome, stato e parametri.
+    /// </summary>
+    public static async Task<ExtractAndReconstructResult> ExtractAndReconstructAsync(
+        Session session,
+        IReadOnlyCollection<int>? onlyIds,
+        bool force,
+        IReconstructionWorker worker,
+        TimeSpan timeout,
+        int parallelism,
+        IProgress<PipelineProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var extraction = Extract(session, onlyIds, force, progress, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var toReconstruct = new List<int>();
+        foreach (var result in extraction)
+        {
+            var directory = Path.Combine(session.HoldsDirectory, result.RegionId.ToString(CultureInfo.InvariantCulture));
+            var hasRecon = File.Exists(Path.Combine(directory, HoldDocument.FileNames.Recon));
+            if (result.Extracted || !hasRecon || onlyIds is not null)
+            {
+                toReconstruct.Add(result.RegionId);
+            }
+        }
+
+        IReadOnlyList<ReconstructionOutcome> outcomes = [];
+        IReadOnlyList<string> skipped = [];
+        if (toReconstruct.Count > 0)
+        {
+            (outcomes, skipped) = await ReconstructAsync(session, toReconstruct, worker, timeout, parallelism, progress, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            progress.Report("ricostruzione", 1, "Nessuna presa da ricostruire");
+        }
+
+        return new ExtractAndReconstructResult(
+            extraction.Where(result => result.Extracted).Select(result => result.RegionId).ToList(),
+            outcomes.Select(outcome => outcome.RegionId).ToList(),
+            outcomes.GroupBy(outcome => outcome.Status).ToDictionary(group => group.Key, group => group.Count()),
+            skipped);
     }
 
     /// <summary>

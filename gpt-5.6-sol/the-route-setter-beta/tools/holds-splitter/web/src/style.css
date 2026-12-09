@@ -471,3 +471,203 @@ ul.plain {
   border: 1px solid #0003;
   border-radius: 2px;
 }
+
+/* Prese. */
+.holds {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.holds .toolbar {
+  border-radius: 8px;
+  align-items: center;
+}
+
+.holds-body {
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-start;
+}
+
+.hold-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+/* Scacchiera: le anteprime hanno il fondo trasparente. */
+.checker,
+.thumb,
+.hold-viewer {
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #e3e6ea 25%, transparent 25%),
+    linear-gradient(-45deg, #e3e6ea 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e3e6ea 75%),
+    linear-gradient(-45deg, transparent 75%, #e3e6ea 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.hold-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.hold-card:hover,
+.hold-card.selected {
+  border-color: var(--accent);
+}
+
+.hold-card.selected {
+  box-shadow: 0 0 0 2px #1f6feb44;
+}
+
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.thumb-swatch {
+  width: 40%;
+  height: 50%;
+  border-radius: 40%;
+  border: 1px solid #0002;
+}
+
+.hold-name {
+  font-weight: 600;
+}
+
+.hold-size {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.status-badge {
+  align-self: flex-start;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: #e8eaee;
+  font-size: 0.8rem;
+}
+
+.status-badge[data-status='valid'] {
+  background: #d8f3dc;
+  color: #1b5e20;
+}
+
+.status-badge[data-status='toReview'],
+.status-badge[data-status='pending'] {
+  background: #fff1d6;
+  color: var(--warning);
+}
+
+.status-badge[data-status='discarded'] {
+  background: #f8d7d3;
+  color: var(--danger);
+}
+
+.indicators {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.indicators li[data-level='warning'] {
+  color: var(--warning);
+}
+
+.hold-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: min(36rem, 48vw);
+  max-height: calc(100vh - 9rem);
+  overflow-y: auto;
+  position: sticky;
+  top: 0.5rem;
+}
+
+.detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.detail-head h2 {
+  margin: 0;
+}
+
+.viewer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.hold-viewer {
+  position: relative;
+  height: 22rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.hold-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.2rem 0.8rem;
+  margin: 0 0 0.5rem;
+}
+
+.metrics dt {
+  color: var(--muted);
+}
+
+.metrics dd {
+  margin: 0;
+}
+
+.corrections {
+  margin: 0.4rem 0;
+  padding-left: 1.2rem;
+}
+
+h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.95rem;
+}
+
+h4 {
+  margin: 0.6rem 0 0.3rem;
+  font-size: 0.9rem;
+}

@@ -39,6 +39,15 @@ public static class AnalysisEndpoints
             }
 
             var path = Path.Combine(sessions.ResolveDirectory(id), "analysis", file);
+            if (file == RegionWorkspace.PreviewFile)
+            {
+                // Dopo le modifiche manuali l'immagine delle regioni numerate si rigenera solo quando viene chiesta.
+                lock (sessions.Gate)
+                {
+                    path = sessions.Workspace(sessions.OpenForRead(id)).EnsurePreview();
+                }
+            }
+
             if (!File.Exists(path))
             {
                 throw new ApiException(StatusCodes.Status404NotFound, $"Il file {file} non c'è ancora: esegui l'analisi.");

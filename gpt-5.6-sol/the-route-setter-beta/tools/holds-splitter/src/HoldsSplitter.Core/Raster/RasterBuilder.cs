@@ -75,7 +75,7 @@ public static class RasterBuilder
             if (adjusted > cellMm)
             {
                 document.Warnings.Add(string.Format(
-                    CultureInfo.InvariantCulture,
+                    ItalianNumbers.Format,
                     "I vertici sono radi (distanza media stimata {0:0.00} mm): la cella del raster è stata aumentata da {1:0.00} a {2:0.00} mm.",
                     meanSpacing, cellMm, adjusted));
                 cellMm = adjusted;
@@ -199,7 +199,7 @@ public static class RasterBuilder
         if (filled < raster.CellCount * 0.5)
         {
             document.Warnings.Add(string.Format(
-                CultureInfo.InvariantCulture,
+                ItalianNumbers.Format,
                 "Solo il {0:0}% delle celle del raster contiene vertici: controlla il rettangolo del pannello e la densità del modello.",
                 100.0 * filled / raster.CellCount));
         }
@@ -264,7 +264,7 @@ public static class RasterBuilder
             if (entry.Warned)
             {
                 document.Warnings.Add(string.Format(
-                    CultureInfo.InvariantCulture,
+                    ItalianNumbers.Format,
                     "Ci sono dati di prese oltre il bordo {0} del rettangolo (fino a {1:0.0} mm, {2} vertici oltre {3:0.#} mm): " +
                     "il rettangolo potrebbe essere stretto o la presa sporge dal pannello.",
                     entry.Side, entry.MaxDistanceMm, entry.VerticesBeyondWarningDistance, parameters.OutsideWarningDistanceMm));

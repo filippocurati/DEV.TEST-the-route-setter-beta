@@ -168,7 +168,7 @@ public sealed class PythonWorkerLauncher(ToolPaths paths) : IReconstructionWorke
         var exitCode = timedOut ? -1 : process.ExitCode;
         if (timedOut)
         {
-            tail = string.Format(CultureInfo.InvariantCulture, "Tempo massimo di {0:0.#} minuti scaduto: processo terminato.{1}{2}",
+            tail = string.Format(ItalianNumbers.Format, "Tempo massimo di {0:0.#} minuti scaduto: processo terminato.{1}{2}",
                 request.Timeout.TotalMinutes, Environment.NewLine, tail);
         }
 

@@ -775,4 +775,64 @@ Limiti noti, da riferire all'utente al checkpoint 2:
 - "Ricalcola" e l'annullamento di un lavoro sono provati solo nei test dell'API, non dal browser;
 - gli avvisi nati in fase 1 usano il punto decimale, i testi nuovi la virgola.
 
-Prossimo passo: commit della fase 2, poi fase 3. Se segnala problemi di qualità, correggerli prima di avviare la fase 2.
+Commit della fase 2: `e7cbb09`, verificato che compila da un checkout pulito.
+
+### 2026-12-08 — Fase 3: sospesa a metà su richiesta dell'utente
+
+L'utente ha chiesto di sospendere il lavoro (PC senza connessione). L'agente della fase 3 si è fermato in modo ordinato; nessun processo in esecuzione, porta 5090 libera, nessun commit. Le modifiche della fase 3 sono sul disco, non versionate. Stato riferito dall'agente e non ancora verificato dal coordinatore:
+
+Completato e con test verdi (una esecuzione): nel nucleo "conferma e dividi" (`SessionPipeline.ExtractAndReconstructAsync`, solo regioni cambiate), ricostruzione su file temporanei, `view.glb` in metri nel riferimento della presa (`HoldViewFrame`), `HoldCatalog` (elenco, PATCH, anteprime), lettore PNG e controllo dell'anteprima (1280×720, alfa, fondo trasparente), export con `PREV_hold<n>.png`, `labels-preview.png` rigenerata solo quando serve, virgola decimale nei messaggi; nell'API `Endpoints/HoldEndpoints.cs` (extract, holds, dettaglio, model, PATCH, rebuild, preview, export). Test: Core 104, Api 20, build senza avvisi.
+
+Scritto ma mai compilato (web): `api/types.ts`, `api/client.ts`, `router.ts` con le rotte `prese`, `prese/<id>`, `esporta`; `holds/viewFrame.ts`, `holds/review.ts`, `holds/viewer.ts`, `holds/previews.ts`.
+
+Resta, in ordine: schermate `holdsScreen.ts` ed `exportScreen.ts`, collegamento delle rotte in `main.ts`, attivazione di "Conferma e dividi" in `identifyScreen.ts`, stili; test vitest; estensione del test di collegamento; eventuali angoli del pannello fuori dal raster; README; verifiche finali (build e test tre volte, pytest, npm, collegamento); prova nel browser sul sintetico con il vero worker; prova leggera sui tre modelli reali con misure di fluidità su Red; resoconto.
+
+### 2026-12-08 — Fase 3: implementata, in attesa dell'esito del checkpoint utente 2
+
+Ripresa su comando dell'utente con lo stesso agente, che ha completato la fase. Le modifiche sono sul disco, non ancora versionate: il commit si fa dopo l'esito dell'utente.
+
+Esito verificato dal coordinatore: `dotnet build` senza avvisi; `dotnet test` 124 superati (104 Core, 20 Api) in due esecuzioni; test di collegamento 3 superati, con il vero worker Python (ricostruzione, correzione "riempi" nel punto cliccato della forma a L, annullamento che termina il processo); `pytest` 20 superati; in `web/` build riuscita e 43 test vitest superati; porta 5090 libera. Viste le schermate della prova nel browser fatta dall'agente: schermata Prese sul modello Red reale, anteprima della presa 14, export completato sul sintetico.
+
+Prova nel browser sul sintetico con il vero worker (agente, Playwright): nuova sessione, "conferma e dividi" (5 prese in 19,6 s), ritocco parametrico, correzione locale con clic, scarto, modifica delle regioni con riestrazione delle sole regioni cambiate, export di `Hold1` e `Hold2` con `PREV_hold<n>.png` 1280×720 RGBA, 82–88% di pixel trasparenti e angoli con alfa 0 (misurati con un decodificatore).
+
+Prova leggera del §1.2 (agente, una regione per modello, pannello 1200×560):
+
+| | Red | Multicolor | Black |
+|---|---|---|---|
+| Sessione in `sessions/` | `20261208-135545-red-prova-leggera-f3` | `20261208-135635-multicolor-prova-leggera-f3` | `20261208-135721-black-prova-leggera-f3` |
+| Seme / regione | 97388922 / 14 | 418457700 / 30 | 112477050 / 1 |
+| Regioni | 31 | 35 | 39 |
+| Pannello, proporzione | 1200×565,4, 2,123 | 1200×564,7, 2,125 | 1200×561,7, 2,136 |
+| analyze | 8,3 s, 295 MB | 10,1 s, 322 MB | 13,9 s, 302 MB |
+| extract | 2,4 s, 181 MB | 6,7 s, 266 MB | 8,7 s, 297 MB |
+| reconstruct (worker) | 8,3 s, 428 MB | 13,5 s, 753 MB | 7,2 s, 379 MB |
+| Presa | valida, 76×155×30 mm, ricostruito 2,4% | valida, 205×159×56 mm, 12,3% | valida, 95×80×40 mm, 7,8% |
+
+Su Red nel browser, con il raster reale 2400×1131: caricamento dell'Identificazione 0,45 s, elimina 0,88 s, annulla 0,73 s, visualizzatore della presa 0,49 s. La regione 30 di Multicolor è il gruppo di tre prese fuse già noto.
+
+Come è stata implementata (da tenere presente nella fase 4):
+
+- `view.glb` ha la stessa convenzione dell'export (metri, riferimento della presa, nessuna trasformazione): il punto cliccato torna in millimetri moltiplicando per 1000 (`HoldViewFrame` in C#, `web/src/holds/viewFrame.ts`); porta l'attributo per vertice `_RECONSTRUCTED`;
+- il visualizzatore ha tre modalità (colori di scansione, colore finale, parti ricostruite): la modalità "zone" si aggiunge in fase 4;
+- `hold.json` ha in più `autoStatus`, `reconstructedWith`, `previewOfReconstruction`; la ricostruzione scrive su file temporanei e un annullamento lascia intatta la precedente;
+- le anteprime sono generate nel browser e accettate dal server solo se 1280×720 con alfa e fondo trasparente; l'export genera prima quelle mancanti;
+- ogni schermata riceve un contenitore nuovo (`main.ts`): corretto un difetto della fase 2 per cui i gestori di eventi delle schermate precedenti restavano attivi;
+- `export.json` accumula tutti gli export della sessione.
+
+Decisioni del coordinatore: accettati gli scostamenti del README ("Scostamenti dal piano – Fase 3"); il residuo sugli angoli del pannello fuori dal raster resta non fatto, perché richiede un'immagine dei dintorni del pannello.
+
+Problemi aperti, da riferire all'utente:
+
+- alette sottili spurie sul fianco di alcune prese ricostruite (visibili nell'anteprima della presa 14 di Red): difetto del worker della fase 1, rientra nelle messe a punto di qualità che l'utente ha rimandato a fine implementazione;
+- gli angoli del pannello non si possono indicare fuori dal raster;
+- l'indicatore "bordi aperti della scansione" conta anche il contorno dell'estrazione, quindi è solo informativo;
+- inquadratura dell'anteprima scelta dall'agente (dal lato uscente dalla parete, leggermente dal basso e di lato): da confermare con l'utente;
+- non provati dal browser: lo strumento "Dividi" disegnato a mano in questa fase (provato in fase 2), l'annullamento di un lavoro (coperto dai test).
+
+### 2026-12-09 — Checkpoint utente 2: superato
+
+Esito dell'utente: quanto implementato finora va bene. Decisioni dell'utente: gli angoli del pannello restano limitati all'immagine del modello, per ora non serve allargare il rettangolo oltre; l'inquadratura delle anteprime va bene così. Le alette spurie della ricostruzione restano tra le messe a punto di fine implementazione.
+
+Prossimo passo: commit della fase 3, poi fase 4.
+
+Nota precedente, superata. Per riprendere: su comando dell'utente, rimandare lo stesso agente (se ancora raggiungibile) o un agente nuovo, con questo elenco e l'incarico originale della fase 3; primo passo, controllare che `web/` compili (`npm run build`). Poi verifica del coordinatore, checkpoint utente 2, e commit della fase 3 dopo l'esito dell'utente. Se segnala problemi di qualità, correggerli prima di avviare la fase 2.

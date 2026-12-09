@@ -157,7 +157,7 @@ public static class PanelCorrector
             alternative = sideScale;
             scaleSource = PanelDocument.ScaleSources.UserMeasure;
             alternativeSource = usedShort ? PanelDocument.ScaleSources.ShortSide : PanelDocument.ScaleSources.LongSide;
-            scaleDescription = string.Format(CultureInfo.InvariantCulture, "dalla misura dell'utente ({0:0.#} mm tra due punti)", measure.DistanceMm);
+            scaleDescription = string.Format(ItalianNumbers.Format, "dalla misura dell'utente ({0:0.#} mm tra due punti)", measure.DistanceMm);
         }
         else
         {

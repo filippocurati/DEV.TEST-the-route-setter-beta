@@ -73,7 +73,7 @@ public sealed class RegionWorkspace
         var workspace = new RegionWorkspace(analysisDirectory, raster, labels, document);
         workspace.Refresh();
         workspace.ClearHistory();
-        workspace.Save();
+        workspace.Save(writePreview: true);
         return workspace;
     }
 
@@ -325,8 +325,12 @@ public sealed class RegionWorkspace
         return true;
     }
 
-    /// <summary>Salva etichette, regioni e anteprima.</summary>
-    public void Save()
+    /// <summary>
+    /// Salva etichette e regioni. L'immagine delle regioni numerate (<c>labels-preview.png</c>) viene scritta solo se
+    /// richiesto (dopo l'identificazione automatica); dopo una modifica manuale quella vecchia viene eliminata e
+    /// rigenerata da <see cref="EnsurePreview"/> quando serve: sui raster reali la sua scrittura costa più dell'operazione.
+    /// </summary>
+    public void Save(bool writePreview = false)
     {
         Directory.CreateDirectory(AnalysisDirectory);
         var labelsPath = Path.Combine(AnalysisDirectory, LabelsFile);
@@ -342,7 +346,30 @@ public sealed class RegionWorkspace
         }
 
         JsonFiles.WriteAtomic(Path.Combine(AnalysisDirectory, RegionsFile), Document);
-        RasterImages.WriteLabelsPreview(Path.Combine(AnalysisDirectory, PreviewFile), Raster, Labels, Document.Regions);
+        var preview = Path.Combine(AnalysisDirectory, PreviewFile);
+        if (writePreview)
+        {
+            RasterImages.WriteLabelsPreview(preview, Raster, Labels, Document.Regions);
+        }
+        else
+        {
+            SafeFile.TryDelete(preview);
+        }
+    }
+
+    /// <summary>
+    /// Percorso di <c>labels-preview.png</c>, scritto se manca o è più vecchio delle etichette.
+    /// </summary>
+    public string EnsurePreview()
+    {
+        var preview = Path.Combine(AnalysisDirectory, PreviewFile);
+        var labels = Path.Combine(AnalysisDirectory, LabelsFile);
+        if (!File.Exists(preview) || File.GetLastWriteTimeUtc(preview) < File.GetLastWriteTimeUtc(labels))
+        {
+            RasterImages.WriteLabelsPreview(preview, Raster, Labels, Document.Regions);
+        }
+
+        return preview;
     }
 
     private string HistoryPath => Path.Combine(AnalysisDirectory, HistoryDirectory);

@@ -22,7 +22,7 @@ public enum JobState
 /// Fotografia dello stato di un lavoro, restituita dall'API.
 /// </summary>
 /// <param name="Id">Identificativo del lavoro.</param>
-/// <param name="Kind">Tipo (ad esempio <c>analysis</c>; in fase 3 estrazione, ricostruzione, export).</param>
+/// <param name="Kind">Tipo: <c>analysis</c>, <c>extraction</c> (estrazione e ricostruzione), <c>reconstruction</c>, <c>export</c>.</param>
 /// <param name="SessionId">Sessione su cui lavora, se c'è.</param>
 /// <param name="Description">Descrizione per l'utente.</param>
 /// <param name="State">Stato.</param>
@@ -33,6 +33,7 @@ public enum JobState
 /// <param name="CancelRequested">Vero se è stato chiesto l'annullamento.</param>
 /// <param name="StartedAt">Inizio.</param>
 /// <param name="FinishedAt">Fine, se terminato.</param>
+/// <param name="Result">Esito del lavoro per l'interfaccia (ad esempio le cartelle create dall'export), se previsto.</param>
 public sealed record JobInfo(
     string Id,
     string Kind,
@@ -45,18 +46,25 @@ public sealed record JobInfo(
     string? Error,
     bool CancelRequested,
     DateTimeOffset StartedAt,
-    DateTimeOffset? FinishedAt);
+    DateTimeOffset? FinishedAt,
+    object? Result = null);
 
 /// <summary>
 /// Contesto passato al codice di un lavoro: avanzamento e annullamento.
 /// </summary>
 public sealed class JobContext
 {
-    internal JobContext(IProgress<PipelineProgress> progress, CancellationToken cancellationToken)
+    private readonly Action<object?> _setResult;
+
+    internal JobContext(IProgress<PipelineProgress> progress, CancellationToken cancellationToken, Action<object?> setResult)
     {
         Progress = progress;
         CancellationToken = cancellationToken;
+        _setResult = setResult;
     }
+
+    /// <summary>Registra l'esito del lavoro, restituito con lo stato (<see cref="JobInfo.Result"/>).</summary>
+    public void SetResult(object? result) => _setResult(result);
 
     /// <summary>Destinatario dell'avanzamento: gli stadi vengono pesati secondo i pesi indicati all'avvio.</summary>
     public IProgress<PipelineProgress> Progress { get; }
@@ -154,7 +162,7 @@ public sealed class JobManager
         {
             try
             {
-                await work(new JobContext(job, job.Cancellation.Token)).ConfigureAwait(false);
+                await work(new JobContext(job, job.Cancellation.Token, job.SetResult)).ConfigureAwait(false);
                 job.Finish(JobState.Completed, null);
             }
             catch (OperationCanceledException) when (job.Cancellation.IsCancellationRequested)
@@ -214,6 +222,7 @@ public sealed class JobManager
         private string? _error;
         private bool _cancelRequested;
         private DateTimeOffset? _finishedAt;
+        private object? _result;
 
         public Job(string id, string kind, string? sessionId, string description, IReadOnlyDictionary<string, (double Start, double End)> weights, object gate)
         {
@@ -258,6 +267,14 @@ public sealed class JobManager
             }
         }
 
+        public void SetResult(object? result)
+        {
+            lock (_gate)
+            {
+                _result = result;
+            }
+        }
+
         public void RequestCancel()
         {
             _cancelRequested = true;
@@ -289,6 +306,6 @@ public sealed class JobManager
         }
 
         public JobInfo Snapshot() => new(
-            Id, Kind, SessionId, Description, State, _fraction, _stage, _message, _error, _cancelRequested, _startedAt, _finishedAt);
+            Id, Kind, SessionId, Description, State, _fraction, _stage, _message, _error, _cancelRequested, _startedAt, _finishedAt, _result);
     }
 }

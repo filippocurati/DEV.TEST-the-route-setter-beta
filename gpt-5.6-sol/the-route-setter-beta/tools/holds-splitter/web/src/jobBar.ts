@@ -34,6 +34,8 @@ export function finishedBetween(previous: JobInfo | null, current: JobInfo | nul
 export class JobBar {
   private last: JobInfo | null = null;
   private dismissedId: string | null = null;
+  private announcedId: string | null = null;
+  private expecting = false;
   private timer: number | undefined;
   private readonly text: HTMLElement;
   private readonly bar: HTMLProgressElement;
@@ -70,8 +72,12 @@ export class JobBar {
     void this.poll();
   }
 
-  /** Aggiorna subito, ad esempio dopo aver avviato un lavoro. */
+  /**
+   * Aggiorna subito, ad esempio dopo aver avviato un lavoro: se il lavoro è già finito (lavori brevi, o primo lavoro
+   * dall'avvio del server) la fine viene comunque annunciata.
+   */
   async refresh(): Promise<void> {
+    this.expecting = true;
     window.clearTimeout(this.timer);
     await this.poll();
   }
@@ -86,7 +92,13 @@ export class JobBar {
       }
       this.render();
       window.dispatchEvent(new CustomEvent(JOB_UPDATED_EVENT, { detail: this.last }));
-      if (finishedBetween(previous, this.last)) {
+      const finished = finishedBetween(previous, this.last) || (this.expecting && previous === null && this.last !== null && this.last.state !== 'running');
+      if (this.last && this.last.state === 'running') {
+        this.expecting = false;
+      }
+      if (finished && this.last && this.last.id !== this.announcedId) {
+        this.expecting = false;
+        this.announcedId = this.last.id;
         window.dispatchEvent(new CustomEvent(JOB_FINISHED_EVENT, { detail: this.last }));
       }
     } catch {

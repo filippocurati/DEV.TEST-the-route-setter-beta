@@ -19,15 +19,30 @@ public sealed class FakeWorker : IReconstructionWorker
     /// <summary>Richieste ricevute.</summary>
     public ConcurrentBag<WorkerRequest> Requests { get; } = [];
 
+    /// <summary>Attesa prima di scrivere i risultati (rispetta l'annullamento); serve a provare l'interruzione.</summary>
+    public TimeSpan Delay { get; set; } = TimeSpan.Zero;
+
+    /// <summary>Completato alla prima richiesta ricevuta.</summary>
+    public TaskCompletionSource Started { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Ricomincia ad attendere la prossima richiesta.</summary>
+    public void ResetStarted() => Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <inheritdoc />
-    public Task<WorkerResult> RunAsync(WorkerRequest request, IProgress<PipelineProgress>? progress, CancellationToken cancellationToken)
+    public async Task<WorkerResult> RunAsync(WorkerRequest request, IProgress<PipelineProgress>? progress, CancellationToken cancellationToken)
     {
         Requests.Add(request);
+        Started.TrySetResult();
+        if (Delay > TimeSpan.Zero)
+        {
+            await Task.Delay(Delay, cancellationToken);
+        }
+
         var holdId = int.Parse(Path.GetFileName(Path.GetDirectoryName(request.InputPly)!), System.Globalization.CultureInfo.InvariantCulture);
         var behavior = Behaviors.GetValueOrDefault(holdId) ?? new FakeBehavior();
         if (behavior.TimedOut)
         {
-            return Task.FromResult(new WorkerResult(-1, true, TimeSpan.FromSeconds(1), 10, "tempo scaduto"));
+            return new WorkerResult(-1, true, TimeSpan.FromSeconds(1), 10, "tempo scaduto");
         }
 
         progress?.Report(new PipelineProgress("ricostruzione", 0.5, "prisma"));
@@ -57,6 +72,6 @@ public sealed class FakeWorker : IReconstructionWorker
             PeakMemoryMb = 42,
         };
         JsonFiles.WriteAtomic(request.MetricsJson, metrics);
-        return Task.FromResult(new WorkerResult(behavior.ExitCode, false, TimeSpan.FromMilliseconds(5), 12, behavior.ExitCode == 0 ? string.Empty : "errore finto"));
+        return new WorkerResult(behavior.ExitCode, false, TimeSpan.FromMilliseconds(5), 12, behavior.ExitCode == 0 ? string.Empty : "errore finto");
     }
 }

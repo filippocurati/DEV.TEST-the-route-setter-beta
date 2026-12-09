@@ -22,5 +22,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // three.js (visualizzatore delle prese, fase 3) da solo supera i 500 kB minimizzati: soglia dell'avviso alzata.
+    chunkSizeWarningLimit: 900,
   },
 });

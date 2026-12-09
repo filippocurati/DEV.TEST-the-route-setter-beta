@@ -110,8 +110,10 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
             <ol class="region-list" data-region-list></ol>
           </section>
           <section class="card">
-            <button type="button" class="primary wide" disabled title="Estrazione e ricostruzione arrivano con la fase 3">Conferma e dividi</button>
-            <p class="hint">Estrazione e ricostruzione delle prese: disponibili nella fase 3.</p>
+            <button type="button" class="primary wide" data-action="confirm" disabled>Conferma e dividi</button>
+            <p class="hint">Estrae e ricostruisce le prese delle regioni nuove o cambiate, poi apre la schermata Prese.
+              Le prese già ricostruite di regioni non cambiate restano come sono.</p>
+            <p><a href="${routeHash({ screen: 'holds', sessionId, holdId: null })}" data-holds-link hidden>Vai alle prese →</a></p>
           </section>
         </aside>
       </div>
@@ -135,6 +137,7 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
   let selected = new Set<number>();
   let busy = false;
   let imagesVersion = '';
+  let disposed = false;
   const layers: Layers = { photo: true, relief: false, regions: true };
 
   const view = new TopView(required(root, '[data-viewer]'), {
@@ -165,7 +168,10 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
 
   async function load(): Promise<void> {
     try {
-      detail = await api.getSession(sessionId);
+      const loadedDetail = await api.getSession(sessionId);
+      // La schermata può essere stata lasciata nel frattempo (ad esempio con "Conferma e dividi").
+      if (disposed) return;
+      detail = loadedDetail;
       title.textContent = detail.session.name;
       renderAnalysisCard();
       renderSettings();
@@ -186,6 +192,7 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
       if (labels.length !== newGrid.width * newGrid.height) {
         throw new Error('Le etichette non corrispondono al raster: riesegui l\'analisi.');
       }
+      if (disposed) return;
       state = { detail, panel, regions, labels, grid: newGrid };
       view.setGrid(newGrid);
       if (imagesVersion !== stageVersion) {
@@ -194,9 +201,10 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
           loadImage(api.analysisUrl(sessionId, 'orthophoto.png', stageVersion)),
           loadImage(api.analysisUrl(sessionId, 'hillshade.png', stageVersion)),
         ]);
+        if (disposed) return;
         view.setImages(photo, relief);
       }
-      selected = new Set([...selected].filter((id) => regions.regions.some((region) => region.id === id)));
+      selected =new Set([...selected].filter((id) => regions.regions.some((region) => region.id === id)));
       fillRecomputeForm();
       renderSettings();
       renderAll();
@@ -206,6 +214,7 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
   }
 
   function renderAll(): void {
+    if (disposed) return;
     renderNotices();
     renderSelection();
     renderRegionList();
@@ -312,6 +321,10 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
     action('undo').disabled = !ready || undoDepth === 0;
     action('undo').title = detail?.analysis?.undoOperation ? `Annulla: ${detail.analysis.undoOperation} (${undoDepth} disponibili)` : 'Niente da annullare';
     action('recompute').disabled = !ready;
+    const analysisState = detail?.session.stages.analysis?.state;
+    action('confirm').disabled = !ready || (state?.regions.regions.length ?? 0) === 0 || !(analysisState === 'completed' || analysisState === 'stale');
+    const extractionState = detail?.session.stages.extraction?.state;
+    required<HTMLElement>(root, '[data-holds-link]').hidden = !extractionState || extractionState === 'notRun';
     hint.textContent = toolHints[tool];
   }
 
@@ -567,6 +580,9 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
       case 'analyze':
         void startAnalysis();
         break;
+      case 'confirm':
+        void confirmAndSplit();
+        break;
       case 'reset-corners':
         void runPanelCorrection({ ok: true, body: { resetCorners: true } });
         break;
@@ -587,6 +603,20 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
       void saveSetting(target);
     }
   });
+
+  async function confirmAndSplit(): Promise<void> {
+    if (!state || state.regions.regions.length === 0) {
+      showMessage(message, 'Non ci sono regioni da dividere.', 'error');
+      return;
+    }
+    try {
+      await api.extract(sessionId);
+      onJobStarted();
+      window.location.hash = routeHash({ screen: 'holds', sessionId, holdId: null });
+    } catch (error) {
+      showMessage(message, errorText(error), 'error');
+    }
+  }
 
   async function startAnalysis(): Promise<void> {
     const hasEdits = (detail?.analysis?.undoDepth ?? 0) > 0;
@@ -634,6 +664,7 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
 
   void load();
   return () => {
+    disposed = true;
     window.removeEventListener('keydown', onKey);
     window.removeEventListener(JOB_FINISHED_EVENT, onJobFinished);
     view.dispose();

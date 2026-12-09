@@ -41,6 +41,9 @@ public sealed class ExportEntry
     /// <summary>Data e ora (UTC).</summary>
     public DateTimeOffset ExportedAt { get; set; }
 
+    /// <summary>Nome del file di anteprima copiato (<c>PREV_hold&lt;n&gt;.png</c>), oppure <c>null</c> se mancava.</summary>
+    public string? Preview { get; set; }
+
     /// <summary>Avvisi della verifica finale.</summary>
     public List<string> Warnings { get; set; } = [];
 }
@@ -155,9 +158,26 @@ public static partial class HoldExporter
 
             var number = NextHoldNumber(targetDirectory);
             var folder = Path.Combine(targetDirectory, $"Hold{number}");
+            if (Directory.Exists(folder) || File.Exists(folder))
+            {
+                throw new IOException($"La cartella {folder} esiste già: l'export non sovrascrive.");
+            }
+
             Directory.CreateDirectory(folder);
             File.Copy(staging, Path.Combine(folder, $"hold{number}.glb"), overwrite: false);
             File.Delete(staging);
+
+            // Anteprima generata dal browser (§6.10): solo se corrisponde alla ricostruzione esportata.
+            string? previewName = null;
+            if (hold.HasCurrentPreview(directory))
+            {
+                previewName = $"PREV_hold{number}.png";
+                File.Copy(Path.Combine(directory, HoldDocument.FileNames.Preview), Path.Combine(folder, previewName), overwrite: false);
+            }
+            else
+            {
+                warnings.Add("anteprima assente: l'applicazione mostrerà la presa senza immagine");
+            }
 
             var entry = new ExportEntry
             {
@@ -169,6 +189,7 @@ public static partial class HoldExporter
                 BaseColorLinear = [color.X, color.Y, color.Z],
                 SizeMeters = size,
                 ExportedAt = DateTimeOffset.UtcNow,
+                Preview = previewName,
                 Warnings = warnings,
             };
             exported.Add(entry);
@@ -207,21 +228,64 @@ public static partial class HoldExporter
     /// </summary>
     public static void WriteGlb(string path, PlyMesh mesh, Vector4 baseColorLinear, string name)
     {
+        var colors = new float[mesh.VertexCount * 4];
+        Array.Fill(colors, 1f);
+        BuildModel(mesh, colors, baseColorLinear, string.IsNullOrWhiteSpace(name) ? "hold" : name, "grip", null).SaveGLB(path);
+    }
+
+    /// <summary>
+    /// Scrive il modello del visualizzatore (<c>view.glb</c>): stessa geometria e stesso riferimento del GLB esportato
+    /// (metri, base su Z = 0, +Z fuori dalla parete, nessuna trasformazione sul nodo, vedi <see cref="HoldViewFrame"/>),
+    /// con i colori di scansione in <c>COLOR_0</c> (lineari), materiale bianco e, se presente in <c>recon.ply</c>,
+    /// l'attributo <c>_RECONSTRUCTED</c> (1 sui vertici inventati dal riempimento).
+    /// </summary>
+    public static void WriteViewGlb(string path, PlyMesh mesh)
+    {
+        var count = mesh.VertexCount;
+        var colors = new float[count * 4];
+        for (var v = 0; v < count; v++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                colors[v * 4 + c] = mesh.Colors is { } srgb ? ColorSpace.SrgbByteToLinear(srgb[v * 3 + c]) : 0.6f;
+            }
+
+            colors[v * 4 + 3] = 1f;
+        }
+
+        float[]? reconstructed = null;
+        if (mesh.ExtraByteProperties.TryGetValue("reconstructed", out var flags) && flags.Length == count)
+        {
+            reconstructed = flags.Select(flag => flag != 0 ? 1f : 0f).ToArray();
+        }
+
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            BuildModel(mesh, colors, Vector4.One, "view", "scansione", reconstructed).SaveGLB(temporary);
+            SafeFile.Replace(temporary, path);
+        }
+        finally
+        {
+            SafeFile.TryDelete(temporary);
+        }
+    }
+
+    private static ModelRoot BuildModel(PlyMesh mesh, float[] colors, Vector4 baseColorLinear, string name, string materialName, float[]? reconstructed)
+    {
         var count = mesh.VertexCount;
         var positions = new float[count * 3];
         for (var k = 0; k < positions.Length; k++)
         {
-            positions[k] = mesh.Positions[k] / 1000f;
+            positions[k] = (float)(mesh.Positions[k] * HoldViewFrame.MetersPerMillimeter);
         }
 
         var normals = MeshChecks.VertexNormals(positions, mesh.Triangles);
-        var colors = new float[count * 4];
-        Array.Fill(colors, 1f);
         var indices = mesh.Triangles.Select(index => (uint)index).ToArray();
 
         var model = ModelRoot.CreateModel();
         model.Asset.Generator = "HoldsSplitter";
-        var material = model.CreateMaterial("grip");
+        var material = model.CreateMaterial(materialName);
         material.InitializePBRMetallicRoughness();
         var baseColor = material.FindChannel("BaseColor")!.Value;
         baseColor.Color = baseColorLinear;
@@ -229,19 +293,24 @@ public static partial class HoldExporter
         metallicRoughness.SetFactor("MetallicFactor", 0f);
         metallicRoughness.SetFactor("RoughnessFactor", GripRoughness);
 
-        var gltfMesh = model.CreateMesh(string.IsNullOrWhiteSpace(name) ? "hold" : name);
+        var gltfMesh = model.CreateMesh(name);
         var primitive = gltfMesh.CreatePrimitive();
         primitive.DrawPrimitiveType = PrimitiveType.TRIANGLES;
         primitive.SetVertexAccessor("POSITION", CreateVertexAccessor(model, positions, count, DimensionType.VEC3));
         primitive.SetVertexAccessor("NORMAL", CreateVertexAccessor(model, normals, count, DimensionType.VEC3));
         primitive.SetVertexAccessor("COLOR_0", CreateVertexAccessor(model, colors, count, DimensionType.VEC4));
+        if (reconstructed is not null)
+        {
+            primitive.SetVertexAccessor("_RECONSTRUCTED", CreateVertexAccessor(model, reconstructed, count, DimensionType.SCALAR));
+        }
+
         var indexView = model.UseBufferView(MemoryMarshal.AsBytes(indices.AsSpan()).ToArray(), 0, null, 0, BufferMode.ELEMENT_ARRAY_BUFFER);
         var indexAccessor = model.CreateAccessor("indices");
         indexAccessor.SetIndexData(indexView, 0, indices.Length, IndexEncodingType.UNSIGNED_INT);
         primitive.SetIndexAccessor(indexAccessor);
         primitive.Material = material;
         model.UseScene("scene").CreateNode("hold").Mesh = gltfMesh;
-        model.SaveGLB(path);
+        return model;
     }
 
     /// <summary>
@@ -308,14 +377,14 @@ public static partial class HoldExporter
 
         if (Math.Abs(min[2]) > 1e-6)
         {
-            errors.Add(string.Format(CultureInfo.InvariantCulture, "quota minima {0:0.######} m invece di 0", min[2]));
+            errors.Add(string.Format(ItalianNumbers.Format, "quota minima {0:0.######} m invece di 0", min[2]));
         }
 
         var size = new double[] { max[0] - min[0], max[1] - min[1], max[2] - min[2] };
         var largest = size.Max();
         if (largest < 0.01 || largest > 3)
         {
-            errors.Add(string.Format(CultureInfo.InvariantCulture, "ingombro {0:0.###} m non plausibile (atteso tra 1 cm e 3 m)", largest));
+            errors.Add(string.Format(ItalianNumbers.Format, "ingombro {0:0.###} m non plausibile (atteso tra 1 cm e 3 m)", largest));
         }
 
         if (triangleCount > maxTriangles)

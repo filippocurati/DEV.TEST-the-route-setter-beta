@@ -277,7 +277,10 @@ public static class HoldExtractor
                 }
 
                 document.LastReconstruction = null;
-                foreach (var stale in new[] { HoldDocument.FileNames.Recon, HoldDocument.FileNames.Metrics })
+                document.ReconstructedWith = null;
+                document.AutoStatus = null;
+                document.PreviewOfReconstruction = null;
+                foreach (var stale in new[] { HoldDocument.FileNames.Recon, HoldDocument.FileNames.Metrics, HoldDocument.FileNames.View, HoldDocument.FileNames.Preview })
                 {
                     var path = Path.Combine(holdDirectory, stale);
                     if (File.Exists(path))

@@ -132,7 +132,9 @@ public static class SessionEndpoints
             var panel = JsonFiles.Read<PanelDocument>(panelPath);
             var regions = JsonFiles.Read<RegionsDocument>(regionsPath);
             var (depth, operation) = RegionWorkspace.ReadUndoInfo(session.AnalysisDirectory);
-            var files = AnalysisEndpoints.AllowedFiles.Keys.Where(name => File.Exists(Path.Combine(session.AnalysisDirectory, name))).ToList();
+            // labels-preview.png si genera alla richiesta: è disponibile quando ci sono le etichette.
+            var files = AnalysisEndpoints.AllowedFiles.Keys.Where(name => File.Exists(Path.Combine(session.AnalysisDirectory,
+                name == RegionWorkspace.PreviewFile ? RegionWorkspace.LabelsFile : name))).ToList();
             analysis = new AnalysisInfo(panel.RasterWidth, panel.RasterHeight, panel.CellMm, regions.Revision, depth, operation, files);
         }
 

@@ -4,6 +4,7 @@ using HoldsSplitter.Api.Endpoints;
 using HoldsSplitter.Api.Jobs;
 using HoldsSplitter.Api.Sessions;
 using HoldsSplitter.Core;
+using HoldsSplitter.Core.Reconstruction;
 using HoldsSplitter.Core.Sessions;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.FileProviders;
@@ -14,6 +15,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.Configure<HoldsSplitterOptions>(builder.Configuration.GetSection(HoldsSplitterOptions.SectionName));
 builder.Services.AddSingleton(services => ToolPaths.Resolve(services.GetRequiredService<IOptions<HoldsSplitterOptions>>().Value));
 builder.Services.AddSingleton<JobManager>();
+
+// Ricostruzione con il worker Python (§6.8); i test dell'API lo sostituiscono con un finto.
+builder.Services.AddSingleton<IReconstructionWorker>(services => new PythonWorkerLauncher(services.GetRequiredService<ToolPaths>()));
 builder.Services.AddSingleton<SessionService>();
 builder.Services.Configure<JsonOptions>(options =>
 {
@@ -81,6 +85,7 @@ FileSystemEndpoints.Map(app);
 SessionEndpoints.Map(app);
 AnalysisEndpoints.Map(app);
 JobEndpoints.Map(app);
+HoldEndpoints.Map(app);
 
 // Percorsi /api sconosciuti: 404 in JSON, non la pagina dell'interfaccia.
 app.Map("/api/{**rest}", () => Results.Json(new ApiError("Risorsa non trovata."), statusCode: StatusCodes.Status404NotFound));

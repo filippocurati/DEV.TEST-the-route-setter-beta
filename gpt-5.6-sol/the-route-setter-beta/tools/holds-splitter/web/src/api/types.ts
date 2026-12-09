@@ -159,6 +159,8 @@ export interface JobInfo {
   cancelRequested: boolean;
   startedAt: string;
   finishedAt?: string | null;
+  /** Esito del lavoro, se previsto (estrazione: prese estratte e ricostruite; export: cartelle create). */
+  result?: unknown;
 }
 
 export interface FileSystemEntry {
@@ -190,4 +192,98 @@ export interface GlbModelInfo {
 export interface PointMm {
   x: number;
   y: number;
+}
+
+/** Stato di una presa (§6.8). */
+export type HoldStatus = 'valid' | 'toReview' | 'discarded';
+
+/** Correzione locale nel riferimento della presa (mm, §5.1). */
+export interface LocalCorrection {
+  mode: 'fill' | 'smooth';
+  center: number[];
+  radiusMm: number;
+}
+
+/** Parametri di ricostruzione di una presa. */
+export interface ReconstructionSettings {
+  cutHeightMm: number;
+  maxTriangles?: number;
+  smoothingIterations: number;
+  targetTriangles: number;
+  corrections: LocalCorrection[];
+}
+
+/** Riepilogo di una presa per la griglia e il dettaglio. */
+export interface HoldSummary {
+  id: number;
+  name: string;
+  extracted: boolean;
+  upToDate: boolean;
+  status?: HoldStatus | null;
+  statusSetByUser: boolean;
+  autoStatus?: HoldStatus | null;
+  statusReasons: string[];
+  hasReconstruction: boolean;
+  sizeMm?: number[] | null;
+  triangles?: number | null;
+  volumeMm3?: number | null;
+  reconstructedAreaRatio?: number | null;
+  failedChecks: string[];
+  openBoundaries?: { count: number; maxPerimeterMm: number } | null;
+  warnings: string[];
+  noDataFraction: number;
+  touchesBorder: boolean;
+  scanColorSrgb?: number[] | null;
+  finalColorSrgb?: number[] | null;
+  finalColorLinear?: number[] | null;
+  settings?: ReconstructionSettings | null;
+  pendingChanges: boolean;
+  hasPreview: boolean;
+  version: string;
+  lastReconstruction?: { finishedAt?: string; durationSeconds?: number; peakMemoryMb?: number; exitCode?: number; timedOut?: boolean; message?: string | null } | null;
+  exportable: boolean;
+}
+
+export interface HoldList {
+  holds: HoldSummary[];
+  exportable: number;
+  toExtract: number;
+  toReconstruct: number;
+}
+
+export interface HoldDetail {
+  hold?: HoldSummary | null;
+  regionExists: boolean;
+  rawBoundsMm?: unknown;
+  rawVertices: number;
+  rawTriangles: number;
+  originPanelMm: number[];
+  metrics?: Record<string, unknown> | null;
+}
+
+/** Campi modificabili di una presa. <code>status: 'auto'</code> torna allo stato automatico. */
+export interface HoldPatch {
+  name?: string;
+  status?: HoldStatus | 'auto';
+  cutHeightMm?: number;
+  smoothingIterations?: number;
+  targetTriangles?: number;
+  corrections?: LocalCorrection[];
+}
+
+export interface ExportEntry {
+  holdId: number;
+  name: string;
+  number: number;
+  folder: string;
+  preview?: string | null;
+  triangles: number;
+  warnings: string[];
+}
+
+export interface ExportJobResult {
+  targetDirectory: string;
+  exported: ExportEntry[];
+  skipped: string[];
+  message: string;
 }

@@ -61,6 +61,33 @@ public sealed class ReconstructionSettings
 
     /// <summary>Correzioni locali.</summary>
     public List<LocalCorrection> Corrections { get; set; } = [];
+
+    /// <summary>Copia indipendente dei parametri.</summary>
+    public ReconstructionSettings Clone() => new()
+    {
+        CutHeightMm = CutHeightMm,
+        VoxelMm = VoxelMm,
+        PoissonDepth = PoissonDepth,
+        TargetTriangles = TargetTriangles,
+        MaxTriangles = MaxTriangles,
+        SmoothingIterations = SmoothingIterations,
+        Corrections = Corrections.Select(correction => new LocalCorrection
+        {
+            Center = (double[])correction.Center.Clone(),
+            RadiusMm = correction.RadiusMm,
+            Mode = correction.Mode,
+        }).ToList(),
+    };
+
+    /// <summary>Vero se i parametri coincidono con quelli indicati (stesse correzioni, nello stesso ordine).</summary>
+    public bool SameAs(ReconstructionSettings? other) =>
+        other is not null &&
+        CutHeightMm == other.CutHeightMm && VoxelMm == other.VoxelMm && PoissonDepth == other.PoissonDepth &&
+        TargetTriangles == other.TargetTriangles && MaxTriangles == other.MaxTriangles &&
+        SmoothingIterations == other.SmoothingIterations && Corrections.Count == other.Corrections.Count &&
+        Corrections.Zip(other.Corrections).All(pair =>
+            pair.First.Mode == pair.Second.Mode && pair.First.RadiusMm == pair.Second.RadiusMm &&
+            pair.First.Center.SequenceEqual(pair.Second.Center));
 }
 
 /// <summary>
@@ -107,8 +134,11 @@ public sealed class HoldDocument
     /// <summary>Vero se lo stato è stato scelto dall'utente (la ricostruzione non lo cambia).</summary>
     public bool StatusSetByUser { get; set; }
 
-    /// <summary>Motivi dello stato automatico, in italiano.</summary>
+    /// <summary>Motivi dello stato automatico, in italiano (aggiornati a ogni ricostruzione, anche se lo stato è scelto dall'utente).</summary>
     public List<string> StatusReasons { get; set; } = [];
+
+    /// <summary>Stato deciso dall'ultima ricostruzione, indipendente dalla scelta dell'utente; <c>null</c> se non ricostruita.</summary>
+    public HoldStatus? AutoStatus { get; set; }
 
     /// <summary>Impronta della maschera usata per l'estrazione.</summary>
     public string MaskFingerprint { get; set; } = string.Empty;
@@ -155,6 +185,20 @@ public sealed class HoldDocument
     /// <summary>Esito dell'ultima ricostruzione, se eseguita.</summary>
     public ReconstructionRun? LastReconstruction { get; set; }
 
+    /// <summary>Parametri usati dall'ultima ricostruzione: se differiscono da <see cref="Reconstruction"/> c'è un ritocco da applicare.</summary>
+    public ReconstructionSettings? ReconstructedWith { get; set; }
+
+    /// <summary>
+    /// Ricostruzione a cui si riferisce <c>preview.png</c> (<see cref="ReconstructionRun.FinishedAt"/>); l'anteprima è
+    /// aggiornata solo se coincide con quella dell'ultima ricostruzione.
+    /// </summary>
+    public DateTimeOffset? PreviewOfReconstruction { get; set; }
+
+    /// <summary>Vero se c'è un'anteprima della ricostruzione attuale.</summary>
+    public bool HasCurrentPreview(string holdDirectory) =>
+        LastReconstruction is not null && PreviewOfReconstruction == LastReconstruction.FinishedAt &&
+        File.Exists(Path.Combine(holdDirectory, FileNames.Preview));
+
     /// <summary>Nomi dei file nella cartella della presa.</summary>
     public static class FileNames
     {
@@ -172,5 +216,11 @@ public sealed class HoldDocument
 
         /// <summary>Metriche della ricostruzione.</summary>
         public const string Metrics = "metrics.json";
+
+        /// <summary>Modello per il visualizzatore, con i colori di scansione (generato da <c>recon.ply</c>).</summary>
+        public const string View = "view.glb";
+
+        /// <summary>Anteprima PNG 1280×720 con fondo trasparente, generata dal browser.</summary>
+        public const string Preview = "preview.png";
     }
 }
