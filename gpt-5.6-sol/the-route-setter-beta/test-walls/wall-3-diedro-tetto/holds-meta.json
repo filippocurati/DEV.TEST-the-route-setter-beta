@@ -1,0 +1,485 @@
+{
+  "seed": 303,
+  "holds": [
+    {
+      "id": "Hold1",
+      "type": "jug",
+      "hard": false,
+      "note": "maniglia con bordo rientrante (non convessa), 12-18 cm",
+      "file": "holds/Hold1/jug-1.glb",
+      "size": [
+        0.1774,
+        0.081,
+        0.0667
+      ],
+      "min": [
+        -0.0887,
+        -0.0405,
+        0
+      ],
+      "max": [
+        0.0887,
+        0.0405,
+        0.0667
+      ],
+      "triangles": 76,
+      "color": "#e2452f"
+    },
+    {
+      "id": "Hold2",
+      "type": "crimp",
+      "hard": false,
+      "note": "tacca con bordo netto profondo 2-6 cm",
+      "file": "holds/Hold2/crimp-2.glb",
+      "size": [
+        0.1185,
+        0.0403,
+        0.0216
+      ],
+      "min": [
+        -0.0593,
+        -0.0201,
+        0
+      ],
+      "max": [
+        0.0593,
+        0.0201,
+        0.0216
+      ],
+      "triangles": 36,
+      "color": "#e2452f"
+    },
+    {
+      "id": "Hold3",
+      "type": "sloper",
+      "hard": false,
+      "note": "svaso a cupola 14-22 cm",
+      "file": "holds/Hold3/sloper-3.glb",
+      "size": [
+        0.2198,
+        0.1943,
+        0.0529
+      ],
+      "min": [
+        -0.1099,
+        -0.0971,
+        0
+      ],
+      "max": [
+        0.1099,
+        0.0971,
+        0.0529
+      ],
+      "triangles": 448,
+      "color": "#f2d024"
+    },
+    {
+      "id": "Hold4",
+      "type": "pinch",
+      "hard": false,
+      "note": "pinza allungata 20-28 cm",
+      "file": "holds/Hold4/pinch-4.glb",
+      "size": [
+        0.0613,
+        0.2665,
+        0.0546
+      ],
+      "min": [
+        -0.0306,
+        -0.1333,
+        0
+      ],
+      "max": [
+        0.0306,
+        0.1333,
+        0.0546
+      ],
+      "triangles": 448,
+      "color": "#30343a"
+    },
+    {
+      "id": "Hold5",
+      "type": "pocket",
+      "hard": false,
+      "note": "cupola con buco (non convessa)",
+      "file": "holds/Hold5/pocket-5.glb",
+      "size": [
+        0.145,
+        0.145,
+        0.048
+      ],
+      "min": [
+        -0.0725,
+        -0.0725,
+        0
+      ],
+      "max": [
+        0.0725,
+        0.0725,
+        0.048
+      ],
+      "triangles": 1008,
+      "color": "#30343a"
+    },
+    {
+      "id": "Hold6",
+      "type": "foot",
+      "hard": false,
+      "note": "piede piccolo 2-4 cm",
+      "file": "holds/Hold6/foot-6.glb",
+      "size": [
+        0.0285,
+        0.0278,
+        0.0132
+      ],
+      "min": [
+        -0.0142,
+        -0.0139,
+        0
+      ],
+      "max": [
+        0.0142,
+        0.0139,
+        0.0132
+      ],
+      "triangles": 112,
+      "color": "#3fae49"
+    },
+    {
+      "id": "Hold7",
+      "type": "macro",
+      "hard": false,
+      "note": "macro/volume-presa sfaccettato 30-60 cm",
+      "file": "holds/Hold7/macro-7.glb",
+      "size": [
+        0.5237,
+        0.3984,
+        0.1018
+      ],
+      "min": [
+        -0.2367,
+        -0.1992,
+        0
+      ],
+      "max": [
+        0.287,
+        0.1992,
+        0.1018
+      ],
+      "triangles": 28,
+      "color": "#f2d024"
+    },
+    {
+      "id": "Hold8",
+      "type": "blob",
+      "hard": false,
+      "note": "forma irregolare con rumore",
+      "file": "holds/Hold8/blob-8.glb",
+      "size": [
+        0.1385,
+        0.1301,
+        0.0666
+      ],
+      "min": [
+        -0.0684,
+        -0.0722,
+        0
+      ],
+      "max": [
+        0.0701,
+        0.0578,
+        0.0666
+      ],
+      "triangles": 800,
+      "color": "#3fae49"
+    },
+    {
+      "id": "Hold9",
+      "type": "rail",
+      "hard": false,
+      "note": "listello lungo 35-50 cm",
+      "file": "holds/Hold9/rail-9.glb",
+      "size": [
+        0.3557,
+        0.0427,
+        0.0322
+      ],
+      "min": [
+        -0.1778,
+        -0.0213,
+        0
+      ],
+      "max": [
+        0.1778,
+        0.0213,
+        0.0322
+      ],
+      "triangles": 36,
+      "color": "#2a8fd6"
+    },
+    {
+      "id": "Hold10",
+      "type": "flat",
+      "hard": true,
+      "note": "molto piatta: 4-6 mm di spessore",
+      "file": "holds/Hold10/flat-10.glb",
+      "size": [
+        0.1283,
+        0.1026,
+        0.0051
+      ],
+      "min": [
+        -0.0641,
+        -0.0513,
+        0
+      ],
+      "max": [
+        0.0641,
+        0.0513,
+        0.0051
+      ],
+      "triangles": 240,
+      "color": "#f0a020"
+    },
+    {
+      "id": "Hold11",
+      "type": "horn",
+      "hard": true,
+      "note": "molto sporgente e inclinata: 16-20 cm su base di 7 cm",
+      "file": "holds/Hold11/horn-11.glb",
+      "size": [
+        0.0628,
+        0.1014,
+        0.1792
+      ],
+      "min": [
+        -0.0314,
+        -0.0314,
+        0
+      ],
+      "max": [
+        0.0314,
+        0.0701,
+        0.1792
+      ],
+      "triangles": 400,
+      "color": "#f4f1e8"
+    },
+    {
+      "id": "Hold12",
+      "type": "dual",
+      "hard": true,
+      "note": "due lobi staccati: piu nodi con scala 0.001 (mm), traslazione e rotazione; mesh istanziato",
+      "file": "holds/Hold12/dual-12.glb",
+      "size": [
+        0.1985,
+        0.0902,
+        0.0418
+      ],
+      "min": [
+        -0.1029,
+        -0.0446,
+        0
+      ],
+      "max": [
+        0.0956,
+        0.0457,
+        0.0418
+      ],
+      "triangles": 576,
+      "color": "#f4f1e8"
+    },
+    {
+      "id": "Hold13",
+      "type": "duotex",
+      "hard": true,
+      "note": "un mesh con due primitive e due materiali",
+      "file": "holds/Hold13/duotex-13.glb",
+      "size": [
+        0.1334,
+        0.1035,
+        0.0512
+      ],
+      "min": [
+        -0.0667,
+        -0.0517,
+        0
+      ],
+      "max": [
+        0.0667,
+        0.0517,
+        0.0512
+      ],
+      "triangles": 448,
+      "color": "#f0a020"
+    },
+    {
+      "id": "Hold14",
+      "type": "foot",
+      "hard": false,
+      "note": "piede piccolo 2-4 cm",
+      "file": "holds/Hold14/foot-14.glb",
+      "size": [
+        0.0324,
+        0.0316,
+        0.011
+      ],
+      "min": [
+        -0.0162,
+        -0.0158,
+        0
+      ],
+      "max": [
+        0.0162,
+        0.0158,
+        0.011
+      ],
+      "triangles": 112,
+      "color": "#f0a020"
+    },
+    {
+      "id": "Hold15",
+      "type": "foot",
+      "hard": false,
+      "note": "piede piccolo 2-4 cm",
+      "file": "holds/Hold15/foot-15.glb",
+      "size": [
+        0.0339,
+        0.0331,
+        0.0105
+      ],
+      "min": [
+        -0.017,
+        -0.0165,
+        0
+      ],
+      "max": [
+        0.017,
+        0.0165,
+        0.0105
+      ],
+      "triangles": 112,
+      "color": "#e2452f"
+    },
+    {
+      "id": "Hold16",
+      "type": "jug",
+      "hard": false,
+      "note": "maniglia con bordo rientrante (non convessa), 12-18 cm",
+      "file": "holds/Hold16/jug-16.glb",
+      "size": [
+        0.129,
+        0.0943,
+        0.0536
+      ],
+      "min": [
+        -0.0645,
+        -0.0472,
+        0
+      ],
+      "max": [
+        0.0645,
+        0.0472,
+        0.0536
+      ],
+      "triangles": 76,
+      "color": "#19b5a5"
+    },
+    {
+      "id": "Hold17",
+      "type": "crimp",
+      "hard": false,
+      "note": "tacca con bordo netto profondo 2-6 cm",
+      "file": "holds/Hold17/crimp-17.glb",
+      "size": [
+        0.109,
+        0.0461,
+        0.0269
+      ],
+      "min": [
+        -0.0545,
+        -0.0231,
+        0
+      ],
+      "max": [
+        0.0545,
+        0.0231,
+        0.0269
+      ],
+      "triangles": 36,
+      "color": "#e0569a"
+    },
+    {
+      "id": "Hold18",
+      "type": "sloper",
+      "hard": false,
+      "note": "svaso a cupola 14-22 cm",
+      "file": "holds/Hold18/sloper-18.glb",
+      "size": [
+        0.1848,
+        0.1473,
+        0.0633
+      ],
+      "min": [
+        -0.0924,
+        -0.0737,
+        0
+      ],
+      "max": [
+        0.0924,
+        0.0737,
+        0.0633
+      ],
+      "triangles": 448,
+      "color": "#19b5a5"
+    },
+    {
+      "id": "Hold19",
+      "type": "foot",
+      "hard": false,
+      "note": "piede piccolo 2-4 cm",
+      "file": "holds/Hold19/foot-19.glb",
+      "size": [
+        0.03,
+        0.0293,
+        0.0089
+      ],
+      "min": [
+        -0.015,
+        -0.0146,
+        0
+      ],
+      "max": [
+        0.015,
+        0.0146,
+        0.0089
+      ],
+      "triangles": 112,
+      "color": "#2a8fd6"
+    },
+    {
+      "id": "Hold20",
+      "type": "jug",
+      "hard": false,
+      "note": "maniglia con bordo rientrante (non convessa), 12-18 cm",
+      "file": "holds/Hold20/jug-20.glb",
+      "size": [
+        0.1338,
+        0.0911,
+        0.0582
+      ],
+      "min": [
+        -0.0669,
+        -0.0455,
+        0
+      ],
+      "max": [
+        0.0669,
+        0.0455,
+        0.0582
+      ],
+      "triangles": 76,
+      "color": "#19b5a5"
+    }
+  ]
+}

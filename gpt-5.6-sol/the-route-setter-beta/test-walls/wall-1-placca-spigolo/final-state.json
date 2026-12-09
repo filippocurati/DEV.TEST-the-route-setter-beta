@@ -1,0 +1,529 @@
+{
+  "holdStates": {
+    "Hold6": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.5537072645505692,
+      "localNormal": [
+        0,
+        0.17364818253298778,
+        0.9848077521541907
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -1.193687320920179,
+        1.0909834253381732,
+        -0.19236983255358364
+      ],
+      "attachmentNormal": [
+        0,
+        0.17364818253298778,
+        0.9848077521541908
+      ],
+      "twistRadians": 0
+    },
+    "Hold14": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 2.002667257090435,
+      "localNormal": [
+        0,
+        0.17364818253298778,
+        0.9848077521541907
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -0.4917814307074392,
+        0.12828495484001162,
+        -0.022620099358706697
+      ],
+      "attachmentNormal": [
+        0,
+        0.17364818253298778,
+        0.9848077521541908
+      ],
+      "twistRadians": -0.08726646259971647
+    },
+    "Hold1": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.6652927826340493,
+      "localNormal": [
+        0,
+        0.17364818253298778,
+        0.9848077521541907
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -1.3356910219704685,
+        1.090976593068145,
+        -0.19236868378515304
+      ],
+      "attachmentNormal": [
+        0,
+        0.17364818253298778,
+        0.9848077521541907
+      ],
+      "twistRadians": 0
+    },
+    "Hold10": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.3932875291951172,
+      "localNormal": [
+        -0.5357992574993503,
+        0.0030981443859665306,
+        0.8443397166807378
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -1.0761395923994128,
+        1.266145252037963,
+        -0.1318671789844219
+      ],
+      "attachmentNormal": [
+        -0.5357992574993503,
+        0.0030981443859665306,
+        0.8443397166807378
+      ],
+      "twistRadians": 0
+    },
+    "Hold3": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 0.9999510249040603,
+      "localNormal": [
+        -0.1435670140604986,
+        0.6721432363521223,
+        0.7263690400201868
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -0.7982874822232244,
+        1.6147424904217944,
+        -0.1933341826245638
+      ],
+      "attachmentNormal": [
+        -0.1435670140604986,
+        0.6721432363521223,
+        0.7263690400201868
+      ],
+      "twistRadians": 0
+    },
+    "Hold15": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.3322929928178155,
+      "localNormal": [
+        0,
+        1,
+        0
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        1.2947410630288152,
+        1.699999949340882,
+        -0.8837076795971796
+      ],
+      "attachmentNormal": [
+        0,
+        1,
+        0
+      ],
+      "twistRadians": 0
+    },
+    "Hold2": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 0.7319132710417199,
+      "localNormal": [
+        0.5357992277395537,
+        0.2858698487779276,
+        0.7944794629903171
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -0.46766444644105165,
+        1.6272088164976002,
+        -0.23228087940518277
+      ],
+      "attachmentNormal": [
+        0.5357992277395537,
+        0.2858698487779276,
+        0.7944794629903171
+      ],
+      "twistRadians": -0.05151553081788289
+    },
+    "Hold5": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.4306179330089581,
+      "localNormal": [
+        0,
+        0.06975645392016588,
+        0.9975640516460504
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -1.1901849458660068,
+        2.7000000214042736,
+        -0.43352281308996954
+      ],
+      "attachmentNormal": [
+        0,
+        0.06975645392016588,
+        0.9975640516460504
+      ],
+      "twistRadians": 0
+    },
+    "Hold7": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.7784267253747412,
+      "localNormal": [
+        0,
+        0.06975647616314432,
+        0.9975640500906701
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -1.1463145686656548,
+        3.2919962856841303,
+        -0.4749191998505036
+      ],
+      "attachmentNormal": [
+        0,
+        0.06975647456004677,
+        0.9975640502027696
+      ],
+      "twistRadians": -0.6457718232379019
+    },
+    "Hold9": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 2.042551381970369,
+      "localNormal": [
+        0,
+        0.06975646874881818,
+        0.9975640506091302
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -0.5893003125700729,
+        3.8977320438695298,
+        -0.5172763460726493
+      ],
+      "attachmentNormal": [
+        0,
+        0.06975646874881816,
+        0.99756405060913
+      ],
+      "twistRadians": 0.5235987755982988
+    },
+    "Hold18": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.1576446551581079,
+      "localNormal": [
+        -0.6652990157759563,
+        -0.3385179131453191,
+        0.6654192979522625
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -0.2801639035370769,
+        3.024399881415655,
+        -0.36598731669985096
+      ],
+      "attachmentNormal": [
+        -0.6652990157759563,
+        -0.3385179131453191,
+        0.6654192979522625
+      ],
+      "twistRadians": 0
+    },
+    "Hold4": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 2.5869064243704303,
+      "localNormal": [
+        0.7660444576809406,
+        0,
+        0.6427875923322678
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        1.5889006350117292,
+        0.025393892239383042,
+        -1.3742889174218096
+      ],
+      "attachmentNormal": [
+        0.7660444576809406,
+        0,
+        0.6427875923322678
+      ],
+      "twistRadians": -1.6523443787132837
+    },
+    "Hold19": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 0.9880842664014687,
+      "localNormal": [
+        0.7660443790769663,
+        -2.5126761321046935e-8,
+        0.6427876860088286
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        0.731455268001993,
+        1.3800000030190438,
+        -0.35242513305116985
+      ],
+      "attachmentNormal": [
+        0.7660443790769663,
+        -2.5126761321046935e-8,
+        0.6427876860088286
+      ],
+      "twistRadians": 0
+    },
+    "Hold11": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 2.1006791919938923,
+      "localNormal": [
+        0.7660444283313822,
+        -5.638515806105095e-9,
+        0.6427876273097093
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        1.486598825358754,
+        0.5749998417967244,
+        -1.2523702739235714
+      ],
+      "attachmentNormal": [
+        0.7660444283313822,
+        -5.638515806105095e-9,
+        0.6427876273097093
+      ],
+      "twistRadians": -5.270222965243429e-9
+    },
+    "Hold12": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.4577239172243308,
+      "localNormal": [
+        0.28083311373740727,
+        0,
+        0.9597566161421095
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        1.2185740582014248,
+        1.150000011764225,
+        -0.6995919295056874
+      ],
+      "attachmentNormal": [
+        0.28083311373740727,
+        0,
+        0.9597566161421095
+      ],
+      "twistRadians": 0
+    },
+    "Hold8": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.5928433209528616,
+      "localNormal": [
+        0.7660444566598906,
+        0,
+        0.6427875935491076
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        1.4898769524588678,
+        1.9779999856451616,
+        -1.2562765985396869
+      ],
+      "attachmentNormal": [
+        0.7660444566598906,
+        0,
+        0.6427875935491076
+      ],
+      "twistRadians": 0
+    },
+    "Hold13": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.3372900758287045,
+      "localNormal": [
+        0,
+        0.81100712958079,
+        0.5850362687638501
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        -0.06365759014607844,
+        3.248851630204115,
+        -0.3816825706376984
+      ],
+      "attachmentNormal": [
+        0,
+        0.81100712958079,
+        0.5850362687638501
+      ],
+      "twistRadians": 0
+    },
+    "Hold17": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.6549350811813812,
+      "localNormal": [
+        0.7631294478173425,
+        -0.08715580119252224,
+        0.6403415590077592
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        1.249804162323799,
+        3.0200015469239068,
+        -0.8721709939959312
+      ],
+      "attachmentNormal": [
+        0.7631294292080603,
+        -0.08715576105660923,
+        0.6403415866482695
+      ],
+      "twistRadians": 0
+    },
+    "Hold20": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 2.1807970000672228,
+      "localNormal": [
+        0.7631294099300148,
+        -0.08715569117381855,
+        0.6403416191345691
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        1.2435533578983842,
+        3.7400000028568994,
+        -0.7667236134459908
+      ],
+      "attachmentNormal": [
+        0.7631294099300148,
+        -0.08715569117381855,
+        0.6403416191345691
+      ],
+      "twistRadians": 0
+    },
+    "Hold16": {
+      "physicalState": "attached",
+      "distanceFromWallCenter": 1.8447221688584576,
+      "localNormal": [
+        0,
+        -1,
+        0
+      ],
+      "intersectsAtSpawn": false,
+      "spawnOffset": [
+        0,
+        0
+      ],
+      "spawnCandidateIndex": 0,
+      "contactPoint": [
+        1.249745912254266,
+        0.5999999770077635,
+        -0.8300845040823199
+      ],
+      "attachmentNormal": [
+        0,
+        -1,
+        0
+      ],
+      "twistRadians": 0
+    }
+  },
+  "camera": [
+    5.751848688883807,
+    2.640897821741278,
+    2.1065629517167026
+  ]
+}
