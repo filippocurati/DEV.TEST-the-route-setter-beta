@@ -14,7 +14,7 @@ La documentazione distingue esplicitamente la baseline storica delle fasi 0-9 da
 - `docs/applicazione.md`
 - `docs/test-automatici.md`
 - `docs/checklist-fase-12.md`
-- `sdd_istructions.md`
+- `sdd_instructions.md`
 - `phases_execution_command.md`
 - `sdd-specs/04-tracciabilita.md`
 - `phases-outcome/Phase_12_implementation_done.md`
@@ -73,7 +73,7 @@ La documentazione consente a un nuovo sviluppatore di:
 - interpretare report JUnit, HTML, TRX e JSON;
 - diagnosticare problemi di porte, asset e WebGL.
 
-Sono stati corretti anche i riferimenti obsoleti a `Istruzioni.md`, `Istructions.md` e `sdd-spec`, sostituendoli con i percorsi reali `sdd_istructions.md` e `sdd-specs`.
+Sono stati corretti anche i riferimenti obsoleti a `Istruzioni.md`, `Istructions.md` e `sdd-spec`, sostituendoli con i percorsi reali `sdd_instructions.md` e `sdd-specs`.
 
 ## 6. Verifica automatica documentale
 

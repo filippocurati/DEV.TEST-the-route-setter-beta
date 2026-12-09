@@ -8,15 +8,12 @@ describe('suite fisica headless', () => {
     await RAPIER.init();
   });
 
-  it('inizializza mondo, parete statica e controller senza gravita', async () => {
+  it('inizializza mondo e parete statica senza gravita', async () => {
     const physics = await PhysicsWorld.create(createPlaneTriMesh());
 
     expect(physics.world.gravity).toEqual({ x: 0, y: 0, z: 0 });
     expect(physics.wallBody.isFixed()).toBe(true);
     expect(physics.wallCollider.isValid()).toBe(true);
-    expect(physics.characterController.slideEnabled()).toBe(true);
-    expect(physics.characterController.autostepEnabled()).toBe(false);
-    expect(physics.characterController.snapToGroundEnabled()).toBe(false);
 
     physics.dispose();
   });

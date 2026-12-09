@@ -831,6 +831,27 @@ describe('correzioni di interazione emerse dalle pareti di prova', () => {
     expect(controller.hasHold(hold.id)).toBe(true);
   });
 
+  it('fallisce senza risorse orfane quando nessuna posizione iniziale e libera', async () => {
+    const { controller } = await wallScene();
+    // Ogni candidato, nel campo visivo e nella griglia frontale di ripiego, risulta occupato.
+    const intersections = vi.spyOn(PhysicsWorld.prototype, 'hasIntersections').mockReturnValue(true);
+    const bind = vi.spyOn(PhysicsWorld.prototype, 'bindRenderingObject');
+    await expect(controller.addHold(hold)).rejects.toThrow('Nessuna posizione iniziale libera disponibile.');
+    frame();
+    expect(intersections.mock.calls.length).toBeGreaterThan(1);
+    expect(bind).not.toHaveBeenCalled();
+    expect(controller.hasHold(hold.id)).toBe(false);
+    expect(controller.selectedHoldId()).toBeNull();
+    expect(window.__ROUTE_SETTER_SCENE__!.holdInstanceIds).toEqual([]);
+    expect(window.__ROUTE_SETTER_SCENE__!.rigidBodyCount).toBe(1);
+    expect(window.__ROUTE_SETTER_SCENE__!.colliderCount).toBe(1);
+    expect(models[0].dispose).toHaveBeenCalledOnce();
+    // Liberato lo spazio, la stessa presa si inserisce normalmente.
+    intersections.mockRestore();
+    await controller.addHold(hold);
+    expect(controller.hasHold(hold.id)).toBe(true);
+  });
+
   it('evidenzia la selezione anche su materiali unlit privi di emissive', async () => {
     const original = new MeshBasicMaterial({ color: 0x224466 });
     vi.mocked(loadHoldModel).mockImplementationOnce(async () => {

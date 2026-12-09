@@ -9,7 +9,6 @@ import {
 } from './transformSync';
 
 const ZERO_GRAVITY = Object.freeze({ x: 0, y: 0, z: 0 });
-const CHARACTER_OFFSET_METERS = 0.001;
 // Margine di arrotondamento WASM float32, distinto dalla tolleranza geometrica.
 export const CONTACT_NUMERICAL_EPSILON = 0.000002;
 // Sonda per i contatti degeneri fra hull: spostamenti di 20 micrometri fuori da ogni piano comune.
@@ -60,7 +59,6 @@ export class PhysicsWorld {
   readonly world: RAPIER.World;
   readonly wallBody: RAPIER.RigidBody;
   readonly wallCollider: RAPIER.Collider;
-  readonly characterController: RAPIER.KinematicCharacterController;
   readonly wallPenetrationToleranceMeters: number;
 
   private readonly rapier: RapierApi;
@@ -70,7 +68,7 @@ export class PhysicsWorld {
   private readonly colliderRadii = new Map<number, number>();
   lastPoseDiagnostic: PoseDiagnostic | null = null;
 
-  /** Crea mondo, parete TriMesh statica e controller move-and-slide. */
+  /** Crea il mondo senza gravità e la parete TriMesh statica usata dalle query di validazione delle pose. */
   private constructor(rapier: RapierApi, triMesh: WallTriMeshData, config: PhysicsConfig) {
     this.rapier = rapier;
     this.wallPenetrationToleranceMeters = config.wallPenetrationToleranceMm / 1000;
@@ -83,11 +81,6 @@ export class PhysicsWorld {
         .setActiveCollisionTypes(rapier.ActiveCollisionTypes.ALL),
       this.wallBody,
     );
-    this.characterController = this.world.createCharacterController(CHARACTER_OFFSET_METERS);
-    this.characterController.setSlideEnabled(true);
-    this.characterController.setApplyImpulsesToDynamicBodies(false);
-    this.characterController.disableAutostep();
-    this.characterController.disableSnapToGround();
   }
 
   /** Inizializza Rapier WASM e crea la fondazione fisica per il TriMesh indicato. */
@@ -401,7 +394,7 @@ export class PhysicsWorld {
       { distance: 0, tolerance, handle: sweepHandle, uncertain: pending.length > 0 });
   }
 
-  /** Applica subito una trasformazione pre-snap, senza avviare query collisioni sul TriMesh. */
+  /** Imposta subito traslazione e rotazione del corpo cinematico (posa candidata o confermata), senza avviare query di collisione; la validazione resta a carico del chiamante. */
   setKinematicTransform(
     object: KinematicPhysicsObject,
     translation: RAPIER.Vector,
@@ -448,7 +441,7 @@ export class PhysicsWorld {
     synchronizePhysicsToRendering(this.bindings);
   }
 
-  /** Rilascia controller e mondo WASM appartenenti alla sessione. */
+  /** Rilascia il mondo WASM appartenente alla sessione. */
   dispose(): void {
     if (this.disposed) {
       return;
@@ -457,7 +450,6 @@ export class PhysicsWorld {
     this.bindings.clear();
     this.normalizedShapes.clear();
     this.colliderRadii.clear();
-    this.world.removeCharacterController(this.characterController);
     this.world.free();
     this.disposed = true;
   }

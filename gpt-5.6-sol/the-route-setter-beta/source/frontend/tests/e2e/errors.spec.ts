@@ -45,6 +45,24 @@ test('errore HTTP del modello: UI sicura, correlazione preservata e recupero loc
   expect(logs.get(page)).toHaveLength(1);
 });
 
+test('catalogo non disponibile: la parete viene caricata comunque', async ({ page }) => {
+  await page.route('**/api/holds', route => route.fulfill({
+    status: 500, contentType: 'application/json', body: JSON.stringify({
+      errorId, requestId, message: 'RAW_BACKEND secret-value',
+    }),
+  }));
+  await page.goto('/');
+  await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
+  await expect(page.locator('[data-catalog-list]')).toHaveText('Catalogo non disponibile: ricarica la pagina per riprovare.');
+  await expect(page.locator('[data-catalog-feedback]')).toContainText('Impossibile caricare');
+  await expect(page.locator('[data-catalog-count]')).toHaveText('0');
+  await expect(page.locator('.hold-card')).toHaveCount(0);
+  expect((await page.evaluate(() => window.__ROUTE_SETTER_SCENE__))?.wallLoaded).toBe(true);
+  await expect.poll(() => logs.get(page)?.length).toBe(1);
+  expect(logs.get(page)![0]).toMatchObject({ component: 'Catalog' });
+  await expectSceneAlive(page);
+});
+
 for (const fault of ['rete', 'GLB malformato', 'risorsa secondaria']) {
   test(`contiene ${fault}, deduplica i log e conserva la scena`, async ({ page }) => {
     await ready(page);

@@ -30,7 +30,7 @@ dotnet build .\TheRouteSetter.sln --configuration Release --no-restore
 dotnet test .\TheRouteSetter.sln --configuration Release --no-build --no-restore --logger "trx;LogFileName=backend-tests.trx" --results-directory .\TestResults
 ```
 
-Risultato definitivo: `110/110` xUnit Release, zero fail/skip/retry; build Release con `0` warning e `0` errori. La verifica finale ha prodotto `backend-release.trx` nella root artifact indicata nel JSON, con hash SHA-256 registrato. Il comando di esempio sopra produce invece `source/TestResults/backend-tests.trx`. Il precedente `33/33` resta storico.
+Risultato definitivo: `110/110` xUnit Release, zero fail/skip/retry; build Release con `0` warning e `0` errori. La verifica finale ha prodotto `backend-release.trx` nella root artifact indicata nel JSON, con hash SHA-256 registrato. Il comando di esempio sopra produce invece `source/TestResults/backend-tests.trx`. Il precedente `33/33` resta storico. Questo e l'esito storico della chiusura v0.0.1, non lo stato corrente: per le modifiche successive (`DEC-030`/`DEC-031`) e le relative verifiche vedi la sezione "Aggiornamenti Successivi Alla v0.0.1" dello [stato della versione](../sdd-specs/06-stato-versione-v0.0.1.md).
 
 La suite copre:
 
@@ -53,7 +53,7 @@ npm ci
 npm test
 ```
 
-Esito definitivo: **447/447 Vitest in 18 file**, zero fail/skip/retry, registrato nel JSON con hash dell'evidenza. Le regressioni correnti includono readiness/backoff/dispose, reporter/HTTP/privacy e lifecycle CON04, fail-closed dopo errori di rendering, capture/RAF/resize, viewer obsoleto ed export. I **14/14** test dei tool Node sono conteggiati separatamente. La build frontend di produzione passa; Vite segnala soltanto l'avviso sul chunk JavaScript oltre 500 kB.
+Esito definitivo: **447/447 Vitest in 18 file**, zero fail/skip/retry, registrato nel JSON con hash dell'evidenza. Le regressioni correnti includono readiness/backoff/dispose, reporter/HTTP/privacy e lifecycle CON04, fail-closed dopo errori di rendering, capture/RAF/resize, viewer obsoleto ed export. I **14/14** test dei tool Node sono conteggiati separatamente. La build frontend di produzione passa; Vite segnala soltanto l'avviso sul chunk JavaScript oltre 500 kB. Questo e l'esito storico della chiusura v0.0.1, non lo stato corrente: per le modifiche successive (`DEC-030`/`DEC-031`) e le relative verifiche vedi la sezione "Aggiornamenti Successivi Alla v0.0.1" dello [stato della versione](../sdd-specs/06-stato-versione-v0.0.1.md).
 
 Risultati storici dell'agente: DEC-026 `331/331` in `12` file; DEC-025 `215/215` in `11` file e build frontend superata. Non sono esecuzioni dell'utente o del consolidamento corrente.
 
@@ -132,7 +132,7 @@ npm run test:e2e
 
 I nomi sono validati, i duplicati eliminati e un browser richiesto ma assente fallisce senza skip silenzioso. `chrome`/`msedge` usano i canali installati; `firefox` usa il runtime Playwright, non automaticamente Firefox Stable. `E2E_BACKEND_COMMAND` permette un host gia compilato; `E2E_REUSE_SERVER=true` e esplicito, non il default. Porte configurabili tramite `E2E_FRONTEND_PORT`/`E2E_BACKEND_PORT`.
 
-Suite definitive complete: **57/57** per ciascuno di Chromium `125.0.6422.26`, Chrome `152.0.7977.76` e Firefox Playwright `125.0.1` (build pinned 1449), zero fail/skip/flaky/retry. Eseguite sequenzialmente in headless, un worker, nessuna esclusione grep, trace abilitati, server API Release ricompilato e root asset indipendenti. Gli E2E usano Vite dev server; la build di produzione e verificata separatamente. La regressione stream JPEG Firefox e passata nella nuova suite: il precedente `56 pass / 1 fail` non e piu l'esito corrente.
+Suite definitive complete: **57/57** per ciascuno di Chromium `125.0.6422.26`, Chrome `152.0.7977.76` e Firefox Playwright `125.0.1` (build pinned 1449), zero fail/skip/flaky/retry. Eseguite sequenzialmente in headless, un worker, nessuna esclusione grep, trace abilitati, server API Release ricompilato e root asset indipendenti. Gli E2E usano Vite dev server; la build di produzione e verificata separatamente. La regressione stream JPEG Firefox e passata nella nuova suite: il precedente `56 pass / 1 fail` non e piu l'esito corrente. Questo e l'esito storico della chiusura v0.0.1, non lo stato corrente: per le modifiche successive (`DEC-030`/`DEC-031`) e le relative verifiche vedi la sezione "Aggiornamenti Successivi Alla v0.0.1" dello [stato della versione](../sdd-specs/06-stato-versione-v0.0.1.md).
 
 Edge `152.0.4191.66` non e stato rieseguito: rimangono **54 pass / 3 fail** precedenti, accettati come non bloccanti e non convertiti in pass. Dettagli e provenienza nello [stato della versione](../sdd-specs/06-stato-versione-v0.0.1.md). Non sommare risultati precedenti o subset ai pass finali.
 
@@ -250,6 +250,8 @@ git diff --exit-code -- gpt-5.6-sol/the-route-setter-beta/source/frontend/packag
 Il comando deve terminare senza differenze dopo `npm ci` e `dotnet restore --locked-mode`.
 
 ## Risultati Correnti
+
+La tabella riporta gli esiti storici della chiusura v0.0.1, non lo stato corrente: per le modifiche successive (`DEC-030`/`DEC-031`) e le relative verifiche vedi la sezione "Aggiornamenti Successivi Alla v0.0.1" dello [stato della versione](../sdd-specs/06-stato-versione-v0.0.1.md).
 
 | Gate | Esito e provenienza |
 |---|---|

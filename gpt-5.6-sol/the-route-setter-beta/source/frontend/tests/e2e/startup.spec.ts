@@ -18,9 +18,6 @@ test('carica automaticamente parete e TriMesh', async ({ page }) => {
   expect(scene?.gravity).toEqual([0, 0, 0]);
   expect(scene?.wallBodyFixed).toBe(true);
   expect(scene?.wallColliderReady).toBe(true);
-  expect(scene?.characterControllerReady).toBe(true);
-  expect(scene?.characterAutostepEnabled).toBe(false);
-  expect(scene?.characterSnapToGroundEnabled).toBe(false);
 });
 
 test('orbit zoom e pan mantengono un target valido sulla parete', async ({ page }) => {

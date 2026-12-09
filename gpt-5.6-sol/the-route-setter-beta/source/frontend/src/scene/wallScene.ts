@@ -83,9 +83,6 @@ export interface WallSceneDebug {
   readonly gravity: readonly number[];
   readonly wallBodyFixed: boolean;
   readonly wallColliderReady: boolean;
-  readonly characterControllerReady: boolean;
-  readonly characterAutostepEnabled: boolean;
-  readonly characterSnapToGroundEnabled: boolean;
   readonly holdInstanceIds: readonly string[];
   readonly selectedHoldId: string | null;
   readonly selectedHoldPosition: readonly number[] | null;
@@ -481,9 +478,6 @@ export async function createWallScene(
       gravity: [physics.world.gravity.x, physics.world.gravity.y, physics.world.gravity.z],
       wallBodyFixed: physics.wallBody.isFixed(),
       wallColliderReady: physics.wallCollider.isValid(),
-      characterControllerReady: true,
-      characterAutostepEnabled: physics.characterController.autostepEnabled(),
-      characterSnapToGroundEnabled: physics.characterController.snapToGroundEnabled(),
       holdInstanceIds: [...holdInstances.keys()],
       selectedHoldId,
       selectedHoldPosition: selectedHoldId
