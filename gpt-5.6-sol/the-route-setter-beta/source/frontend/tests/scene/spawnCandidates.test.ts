@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeSpawnBackoff, createSpawnCandidateOffsets, createViewSpawnOffsets, findFirstAvailableSpawn,
+  computeSpawnBackoff, createSpawnCandidateOffsets, createViewSpawnOffsets,
 } from '../../src/scene/spawnCandidates';
 
 describe('candidati spawn deterministici', () => {
@@ -31,16 +31,6 @@ describe('candidati spawn deterministici', () => {
     expect(() => createSpawnCandidateOffsets({ halfWidth: 1, halfHeight: 1, step: 0 })).toThrow(
       'Configurazione griglia spawn non valida.',
     );
-  });
-
-  it('seleziona il primo libero e restituisce null solo dopo esaurimento', () => {
-    const candidates = ['center', 'up', 'right'];
-
-    expect(findFirstAvailableSpawn(candidates, (candidate) => candidate === 'right')).toEqual({
-      candidate: 'right',
-      index: 2,
-    });
-    expect(findFirstAvailableSpawn(candidates, () => false)).toBeNull();
   });
 
   it.each([

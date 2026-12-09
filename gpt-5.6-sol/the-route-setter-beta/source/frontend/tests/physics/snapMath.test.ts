@@ -2,33 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import {
   addTwistAroundNormal,
-  isWithinSnapDistance,
   orientationFromNormal,
   projectAxisOnTangent,
   resolveContactNormal,
-  selectDeterministicContact,
   transportOrientationToNormal,
   twistFromOrientation,
 } from '../../src/physics/snapMath';
 
 describe('snap deterministico', () => {
-  it('applica la soglia inclusiva di 5 cm', () => {
-    expect(isWithinSnapDistance(0)).toBe(true);
-    expect(isWithinSnapDistance(0.05)).toBe(true);
-    expect(isWithinSnapDistance(0.050001)).toBe(false);
-    expect(isWithinSnapDistance(-0.01)).toBe(false);
-  });
-
-  it('seleziona il contatto più vicino e usa featureId come tie-break', () => {
-    const selected = selectDeterministicContact([
-      { distance: 0.03, featureId: 8, label: 'later' },
-      { distance: 0.02, featureId: 4, label: 'higher-id' },
-      { distance: 0.02, featureId: 2, label: 'winner' },
-    ]);
-
-    expect(selected?.label).toBe('winner');
-  });
-
   it('usa fallback normale triangolo, ultima valida e asse mondo', () => {
     expect(resolveContactNormal(new Vector3(0, 1, 0), new Vector3(1, 0, 0)).toArray()).toEqual([0, 1, 0]);
     expect(resolveContactNormal(new Vector3(), new Vector3(1, 0, 0)).toArray()).toEqual([1, 0, 0]);

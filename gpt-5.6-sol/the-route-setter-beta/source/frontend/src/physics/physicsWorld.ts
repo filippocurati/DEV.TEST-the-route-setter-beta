@@ -10,7 +10,6 @@ import {
 
 const ZERO_GRAVITY = Object.freeze({ x: 0, y: 0, z: 0 });
 const CHARACTER_OFFSET_METERS = 0.001;
-const COLLISION_MARGIN_METERS = 0.001;
 // Margine di arrotondamento WASM float32, distinto dalla tolleranza geometrica.
 export const CONTACT_NUMERICAL_EPSILON = 0.000002;
 // Sonda per i contatti degeneri fra hull: spostamenti di 20 micrometri fuori da ogni piano comune.
@@ -128,44 +127,6 @@ export class PhysicsWorld {
     const binding = { body, object };
     this.bindings.add(binding);
     return () => this.bindings.delete(binding);
-  }
-
-  /** Calcola move-and-slide e programma la posizione cinematica consentita. */
-  moveKinematicObject(object: KinematicPhysicsObject, desiredDelta: RAPIER.Vector): RAPIER.Vector {
-    this.ensureActive();
-    this.characterController.computeColliderMovement(object.collider, desiredDelta);
-    const movement = this.characterController.computedMovement();
-    const current = object.body.translation();
-    object.body.setNextKinematicTranslation({
-      x: current.x + movement.x,
-      y: current.y + movement.y,
-      z: current.z + movement.z,
-    });
-    return { x: movement.x, y: movement.y, z: movement.z };
-  }
-
-  /** Esegue move-and-slide immediato contro le altre hold, escludendo il TriMesh parete. */
-  moveTangentialWithCollisions(
-    object: KinematicPhysicsObject,
-    desiredDelta: RAPIER.Vector,
-  ): RAPIER.Vector {
-    this.ensureActive();
-    this.world.updateSceneQueries();
-    this.characterController.computeColliderMovement(
-      object.collider,
-      desiredDelta,
-      undefined,
-      undefined,
-      (candidate) => candidate.handle !== this.wallCollider.handle,
-    );
-    const movement = this.characterController.computedMovement();
-    const current = object.body.translation();
-    this.setKinematicTransform(object, {
-      x: current.x + movement.x,
-      y: current.y + movement.y,
-      z: current.z + movement.z,
-    }, object.body.rotation());
-    return { x: movement.x, y: movement.y, z: movement.z };
   }
 
   /** Cerca il contatto più vicino con il solo collider parete lungo il raggio indicato. */
@@ -440,44 +401,6 @@ export class PhysicsWorld {
       { distance: 0, tolerance, handle: sweepHandle, uncertain: pending.length > 0 });
   }
 
-  /** Verifica una trasformazione candidata contro le altre hold, escludendo la parete. */
-  canPlaceWithoutHoldOverlap(
-    object: KinematicPhysicsObject,
-    translation: RAPIER.Vector,
-    rotation: RAPIER.Rotation,
-  ): boolean {
-    this.ensureActive();
-    let valid = true;
-    this.world.forEachCollider((candidate) => {
-      if (!valid || candidate.handle === object.collider.handle || candidate.handle === this.wallCollider.handle) return;
-      if (object.collider.shape.intersectsShape(
-        translation,
-        rotation,
-        candidate.shape,
-        candidate.translation(),
-        candidate.rotation(),
-      )) valid = false;
-    });
-    return valid;
-  }
-
-  /** Programma la rotazione cinematica che verrà applicata al prossimo step. */
-  rotateKinematicObject(object: KinematicPhysicsObject, rotation: RAPIER.Rotation): void {
-    this.ensureActive();
-    object.body.setNextKinematicRotation(rotation);
-  }
-
-  /** Trasla direttamente un corpo cinematico non ancora agganciato alla parete. */
-  translateKinematicObject(object: KinematicPhysicsObject, delta: RAPIER.Vector): void {
-    this.ensureActive();
-    const current = object.body.translation();
-    object.body.setNextKinematicTranslation({
-      x: current.x + delta.x,
-      y: current.y + delta.y,
-      z: current.z + delta.z,
-    });
-  }
-
   /** Applica subito una trasformazione pre-snap, senza avviare query collisioni sul TriMesh. */
   setKinematicTransform(
     object: KinematicPhysicsObject,
@@ -493,51 +416,6 @@ export class PhysicsWorld {
   synchronizeRendering(): void {
     this.ensureActive();
     synchronizePhysicsToRendering(this.bindings);
-  }
-
-  /**
-   * Trasla una hold pre-snap con shape cast, fermandola prima di parete o altre hold.
-   * Il vettore `desiredDelta` rappresenta l'intero passo richiesto e `toi` ne restituisce la frazione valida.
-   */
-  movePreSnapWithCollisions(
-    object: KinematicPhysicsObject,
-    desiredDelta: RAPIER.Vector,
-  ): RAPIER.Vector {
-    this.ensureActive();
-    const current = object.body.translation();
-    const rotation = object.body.rotation();
-    const requestedLength = Math.hypot(desiredDelta.x, desiredDelta.y, desiredDelta.z);
-    if (requestedLength === 0) return { x: 0, y: 0, z: 0 };
-
-    let firstToi: number | null = null;
-    this.world.forEachCollider((candidate) => {
-      if (candidate.handle === object.collider.handle || candidate.handle === this.wallCollider.handle) return;
-      const hit = object.collider.shape.castShape(
-        current,
-        rotation,
-        desiredDelta,
-        candidate.shape,
-        candidate.translation(),
-        candidate.rotation(),
-        { x: 0, y: 0, z: 0 },
-        1,
-        true,
-      );
-      if (hit && (firstToi === null || hit.toi < firstToi)) firstToi = hit.toi;
-    });
-    const marginFraction = COLLISION_MARGIN_METERS / requestedLength;
-    const allowedFraction = firstToi === null ? 1 : Math.max(0, Math.min(1, firstToi - marginFraction));
-    const movement = {
-      x: desiredDelta.x * allowedFraction,
-      y: desiredDelta.y * allowedFraction,
-      z: desiredDelta.z * allowedFraction,
-    };
-    this.setKinematicTransform(object, {
-      x: current.x + movement.x,
-      y: current.y + movement.y,
-      z: current.z + movement.z,
-    }, rotation);
-    return movement;
   }
 
   /** Verifica se il collider indicato interseca un altro collider del mondo. */

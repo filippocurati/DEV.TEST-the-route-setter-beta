@@ -75,15 +75,3 @@ export interface InteractionSnapshot {
   readonly lastActionResult: SceneActionResult | null;
   readonly dragPreview: DragPreview | null;
 }
-
-/** Restituisce la modalità richiesta se compatibile con lo stato fisico. */
-export function nextInteractionMode(
-  state: HoldPhysicalState | null,
-  action: 'attach' | 'move' | 'rotate' | 'cancel',
-): InteractionMode {
-  if (action === 'cancel') return 'idle';
-  if (action === 'attach' && state === 'detached') return 'attach-targeting';
-  if (action === 'move' && state === 'attached') return 'moving';
-  if (action === 'rotate' && state === 'attached') return 'rotating';
-  return 'idle';
-}

@@ -1,28 +1,8 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 
-export const SNAP_DISTANCE_METERS = 0.05;
-export const DETACH_DISTANCE_METERS = 0.25;
 const NORMAL_EPSILON = 1e-8;
 // Oltre questa componente verticale la normale e trattata come tetto o pavimento.
 const VERTICAL_NORMAL_LIMIT = 0.999;
-
-/** Contatto minimo usato per il tie-break stabile. */
-export interface ContactCandidate {
-  readonly distance: number;
-  readonly featureId: number;
-}
-
-/** Lo snap è consentito soltanto entro la soglia inclusiva di 5 cm. */
-export function isWithinSnapDistance(distance: number): boolean {
-  return Number.isFinite(distance) && distance >= 0 && distance <= SNAP_DISTANCE_METERS;
-}
-
-/** Ordina contatti per distanza e poi per feature id, rendendo stabile ogni parità. */
-export function selectDeterministicContact<T extends ContactCandidate>(candidates: readonly T[]): T | null {
-  return [...candidates]
-    .filter((candidate) => Number.isFinite(candidate.distance) && candidate.distance >= 0)
-    .sort((left, right) => left.distance - right.distance || left.featureId - right.featureId)[0] ?? null;
-}
 
 /** Risolve la normale con fallback triangolo -> ultima valida -> asse mondo. */
 export function resolveContactNormal(

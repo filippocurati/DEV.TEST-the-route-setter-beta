@@ -156,21 +156,6 @@ export function clampTargetDiameter(diameter: number): number {
   return Math.min(TARGET_MAX_DIAMETER_PX, Math.max(TARGET_MIN_DIAMETER_PX, diameter));
 }
 
-/** Accumula il delta pointer e restituisce i passi interi di un grado. */
-export function quantizeRotationDelta(
-  previousAngle: number,
-  currentAngle: number,
-  residual: number,
-): { readonly steps: number; readonly residual: number } {
-  let delta = currentAngle - previousAngle;
-  while (delta > Math.PI) delta -= Math.PI * 2;
-  while (delta < -Math.PI) delta += Math.PI * 2;
-  const total = residual + delta;
-  const oneDegree = Math.PI / 180;
-  const steps = Math.trunc(total / oneDegree);
-  return { steps, residual: total - steps * oneDegree };
-}
-
 /** Verifica che una normale candidata non contenga componenti non finite. */
 function isFiniteVector(vector: Vector3): boolean {
   return Number.isFinite(vector.x) && Number.isFinite(vector.y) && Number.isFinite(vector.z);

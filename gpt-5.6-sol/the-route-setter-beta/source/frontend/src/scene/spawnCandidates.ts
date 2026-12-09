@@ -41,17 +41,6 @@ export function createSpawnCandidateOffsets(options: SpawnGridOptions): readonly
   });
 }
 
-/** Restituisce il primo candidato valido oppure null dopo l'esaurimento dell'intero dominio. */
-export function findFirstAvailableSpawn<T>(
-  candidates: readonly T[],
-  isAvailable: (candidate: T, index: number) => boolean,
-): { readonly candidate: T; readonly index: number } | null {
-  for (let index = 0; index < candidates.length; index += 1) {
-    if (isAvailable(candidates[index], index)) return { candidate: candidates[index], index };
-  }
-  return null;
-}
-
 /** Converte un vettore in angolo crescente in senso orario a partire dall'asse +Y. */
 function clockwiseAngleFromUp(vector: Vector2): number {
   if (vector.lengthSq() === 0) return -1;

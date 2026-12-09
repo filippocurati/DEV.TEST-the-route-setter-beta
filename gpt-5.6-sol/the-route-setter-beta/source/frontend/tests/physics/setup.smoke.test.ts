@@ -2,7 +2,6 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { PhysicsWorld } from '../../src/physics/physicsWorld';
-import { limitMovementToFrontSurface } from '../../src/physics/normalMovement';
 
 describe('suite fisica headless', () => {
   beforeAll(async () => {
@@ -63,51 +62,6 @@ describe('suite fisica headless', () => {
     physics.dispose();
   });
 
-  it('trasla deterministicamente una presa non ancora agganciata', async () => {
-    const physics = await PhysicsWorld.create(createPlaneTriMesh());
-    const object = physics.createKinematicObject(
-      RAPIER.ColliderDesc.ball(0.1),
-      new Vector3(0, 0, 1),
-      new Quaternion(),
-    );
-
-    physics.translateKinematicObject(object, { x: 0.01, y: 0, z: 0 });
-    physics.step();
-
-    expect(object.body.translation().x).toBeCloseTo(0.01);
-    physics.dispose();
-  });
-
-  it('consente movimento libero e limita la compenetrazione con il fronte parete', () => {
-    const front = new Vector3(0, 0, 0);
-    const normal = new Vector3(0, 0, 1);
-
-    expect(limitMovementToFrontSurface(new Vector3(0, 0, 2), front, normal, -0.01)).toBe(-0.01);
-    expect(limitMovementToFrontSurface(new Vector3(0, 0, 0.005), front, normal, -0.01)).toBeCloseTo(-0.004);
-    expect(limitMovementToFrontSurface(new Vector3(0, 0, 0.001), front, normal, -0.01)).toBe(0);
-    expect(limitMovementToFrontSurface(new Vector3(0, 0, 0.001), front, normal, 0.01)).toBe(0.01);
-  });
-
-  it('blocca avanti contro un altro collider hold', async () => {
-    const physics = await PhysicsWorld.create(createPlaneTriMesh());
-    const moving = physics.createKinematicObject(
-      RAPIER.ColliderDesc.ball(0.1),
-      new Vector3(0, 0, 1),
-      new Quaternion(),
-    );
-    physics.createKinematicObject(
-      RAPIER.ColliderDesc.ball(0.1),
-      new Vector3(0, 0, 0.805),
-      new Quaternion(),
-    );
-    physics.world.updateSceneQueries();
-
-    const movement = physics.movePreSnapWithCollisions(moving, { x: 0, y: 0, z: -0.01 });
-
-    expect(movement.z).toBeGreaterThanOrEqual(-0.005);
-    physics.dispose();
-  });
-
   it('restituisce punto e normale del contatto parete', async () => {
     const physics = await PhysicsWorld.create(createPlaneTriMesh());
 
@@ -130,45 +84,6 @@ describe('suite fisica headless', () => {
     physics.dispose();
   });
 
-  it('move-and-slide tangenziale non attraversa un’altra hold', async () => {
-    const physics = await PhysicsWorld.create(createPlaneTriMesh());
-    const moving = physics.createKinematicObject(
-      RAPIER.ColliderDesc.ball(0.1),
-      new Vector3(0, 0, 0.1),
-      new Quaternion(),
-    );
-    physics.createKinematicObject(
-      RAPIER.ColliderDesc.ball(0.1),
-      new Vector3(0.21, 0, 0.1),
-      new Quaternion(),
-    );
-    physics.world.updateSceneQueries();
-
-    const movement = physics.moveTangentialWithCollisions(moving, { x: 0.1, y: 0.1, z: 0 });
-
-    expect(movement.x).toBeLessThan(0.1);
-    expect(movement.y).toBeGreaterThan(0.05);
-    physics.dispose();
-  });
-
-  it('rifiuta una trasformazione candidata sovrapposta a un’altra hold', async () => {
-    const physics = await PhysicsWorld.create(createPlaneTriMesh());
-    const moving = physics.createKinematicObject(
-      RAPIER.ColliderDesc.ball(0.1),
-      new Vector3(0, 0, 0.2),
-      new Quaternion(),
-    );
-    physics.createKinematicObject(
-      RAPIER.ColliderDesc.ball(0.1),
-      new Vector3(0.15, 0, 0.2),
-      new Quaternion(),
-    );
-
-    expect(physics.canPlaceWithoutHoldOverlap(moving, { x: 0.15, y: 0, z: 0.2 }, new Quaternion())).toBe(false);
-    expect(physics.canPlaceWithoutHoldOverlap(moving, { x: -0.5, y: 0, z: 0.2 }, new Quaternion())).toBe(true);
-    physics.dispose();
-  });
-
   it('rende nuovamente disponibile una posa quando la hold che la occupa viene rimossa', async () => {
     const physics = await PhysicsWorld.create(createPlaneTriMesh());
     const moving = physics.createKinematicObject(
@@ -183,9 +98,9 @@ describe('suite fisica headless', () => {
     );
     const target = { x: 0.5, y: 0, z: 0.2 };
 
-    expect(physics.canPlaceWithoutHoldOverlap(moving, target, new Quaternion())).toBe(false);
+    expect(physics.validatePose(moving, target, new Quaternion())).toEqual({ valid: false, blocker: 'hold' });
     physics.removeKinematicObject(blocker);
-    expect(physics.canPlaceWithoutHoldOverlap(moving, target, new Quaternion())).toBe(true);
+    expect(physics.validatePose(moving, target, new Quaternion())).toEqual({ valid: true, blocker: null });
     physics.dispose();
   });
 
@@ -243,24 +158,6 @@ describe('suite fisica headless', () => {
     physics.dispose();
   });
 
-  it('usa move-and-slide bloccando la parete e mantenendo la componente libera', async () => {
-    const physics = await PhysicsWorld.create(createPlaneTriMesh());
-    const object = physics.createKinematicObject(
-      RAPIER.ColliderDesc.ball(0.1),
-      new Vector3(0, 0, 1),
-      new Quaternion(),
-    );
-    physics.step();
-
-    const movement = physics.moveKinematicObject(object, { x: 0.5, y: 0, z: -2 });
-
-    expect(movement.z).toBeGreaterThan(-1);
-    expect(movement.x).toBeGreaterThan(0.45);
-    physics.step();
-    expect(object.body.translation().z).toBeGreaterThanOrEqual(0.1);
-    physics.dispose();
-  });
-
   it('non effettua chiamate di rete durante movimento e step', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const physics = await PhysicsWorld.create(createPlaneTriMesh());
@@ -271,7 +168,10 @@ describe('suite fisica headless', () => {
     );
 
     for (let index = 0; index < 20; index += 1) {
-      physics.moveKinematicObject(object, { x: 0.01, y: 0, z: 0 });
+      const current = object.body.translation();
+      const next = { x: current.x + 0.01, y: current.y, z: current.z };
+      expect(physics.maximumValidPoseFraction(object, current, object.body.rotation(), next, object.body.rotation()).fraction).toBe(1);
+      physics.setKinematicTransform(object, next, object.body.rotation());
       physics.step();
     }
 

@@ -4,7 +4,6 @@ import {
   clampTargetDiameter,
   createTargetAdjacency,
   createTargetSamples,
-  quantizeRotationDelta,
   selectDominantSurface,
   type SurfaceSampleHit,
 } from '../../src/interaction/targetSampling';
@@ -81,13 +80,9 @@ describe('targeting 9UX', () => {
     expect(dominant!.normal.angleTo(hits[0].normal) * 180 / Math.PI).toBeLessThanOrEqual(5);
   });
 
-  it('limita il diametro e quantizza il drag a un grado', () => {
+  it('limita il diametro del footprint', () => {
     expect(clampTargetDiameter(10)).toBe(48);
     expect(clampTargetDiameter(200)).toBe(160);
-    const first = quantizeRotationDelta(0, Math.PI / 120, 0);
-    expect(first.steps).toBe(1);
-    const second = quantizeRotationDelta(Math.PI / 120, Math.PI / 90, first.residual);
-    expect(second.steps).toBe(1);
   });
 });
 
