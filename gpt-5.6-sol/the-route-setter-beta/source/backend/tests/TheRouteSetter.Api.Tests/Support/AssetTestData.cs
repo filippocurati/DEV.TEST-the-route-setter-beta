@@ -5,6 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Text.Json;
 using TheRouteSetter.Api.Services.ConvexHull;
 
 namespace TheRouteSetter.Api.Tests.Support;
@@ -123,6 +126,12 @@ public sealed class TestColliderJobStore : IColliderJobStore
     }
 
     /// <inheritdoc />
+    public string? GetFailureReason(string holdId) => inner.GetFailureReason(holdId);
+
+    /// <inheritdoc />
+    public void SetFailed(string holdId, string reason) => inner.SetFailed(holdId, reason);
+
+    /// <inheritdoc />
     public void SetPending(string holdId, string modelPath)
     {
         inner.SetStatus(holdId, ColliderProcessingStatus.Pending);
@@ -148,6 +157,97 @@ public sealed class NoOpColliderProcessor : IColliderProcessor
     public Task<ColliderProcessingResult> ProcessAsync(string holdId, string modelPath, CancellationToken cancellationToken)
     {
         return Task.FromResult(ColliderProcessingResult.Reused);
+    }
+}
+
+/// <summary>
+/// Nodo mesh di un GLB sintetico: Scene 0 e la scena di default, null lascia il nodo orfano.
+/// </summary>
+public sealed record SyntheticGlbNode(Vector3[] Positions, Vector3 Translation = default, int? Scene = 0);
+
+/// <summary>
+/// Scrive GLB minimi a mano, cosi i test controllano anche strutture che gli exporter validi non producono.
+/// </summary>
+public static class SyntheticGlb
+{
+    /// <summary>Tetraedro unitario con un vertice nell'origine.</summary>
+    public static Vector3[] Tetrahedron => [Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ];
+
+    /// <summary>
+    /// Compone un GLB con due scene (0 di default), un nodo mesh per elemento ed eventuali estensioni dichiarate.
+    /// </summary>
+    public static byte[] Create(
+        IReadOnlyList<SyntheticGlbNode> nodes,
+        bool inconsistentBounds = false,
+        string[]? extensions = null)
+    {
+        var binary = nodes.SelectMany(node => node.Positions)
+            .SelectMany(position => new[] { position.X, position.Y, position.Z })
+            .SelectMany(BitConverter.GetBytes).ToArray();
+        var offsets = nodes.Select((_, index) => nodes.Take(index).Sum(node => node.Positions.Length) * 12).ToArray();
+        var root = new Dictionary<string, object>
+        {
+            ["asset"] = new { version = "2.0" },
+            ["scene"] = 0,
+            // glTF vieta gli array vuoti: una scena senza nodi omette la proprieta.
+            ["scenes"] = new[] { 0, 1 }
+                .Select(scene => nodes.Select((node, index) => (node, index)).Where(item => item.node.Scene == scene).Select(item => item.index).ToArray())
+                .Select(sceneNodes => sceneNodes.Length == 0 ? new Dictionary<string, int[]>() : new Dictionary<string, int[]> { ["nodes"] = sceneNodes }),
+            ["nodes"] = nodes.Select((node, index) => new
+            {
+                mesh = index,
+                translation = new[] { node.Translation.X, node.Translation.Y, node.Translation.Z }
+            }),
+            ["meshes"] = nodes.Select((_, index) => new { primitives = new[] { new { attributes = new { POSITION = index } } } }),
+            ["accessors"] = nodes.Select((node, index) => new
+            {
+                bufferView = index,
+                componentType = 5126,
+                count = node.Positions.Length,
+                type = "VEC3",
+                // Limiti volutamente falsi quando richiesto: i browser li ignorano, la validazione Strict no.
+                min = inconsistentBounds ? [5f, 5f, 5f] : Bound(node.Positions, MathF.Min),
+                max = inconsistentBounds ? [6f, 6f, 6f] : Bound(node.Positions, MathF.Max)
+            }),
+            ["bufferViews"] = nodes.Select((node, index) => new { buffer = 0, byteOffset = offsets[index], byteLength = node.Positions.Length * 12 }),
+            ["buffers"] = new[] { new { byteLength = binary.Length } }
+        };
+        if (extensions is not null)
+        {
+            root["extensionsUsed"] = extensions;
+            root["extensionsRequired"] = extensions;
+        }
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(root);
+        var jsonChunk = Pad(json, (byte)' ');
+        var binaryChunk = Pad(binary, 0);
+        using var stream = new MemoryStream();
+        WriteUInt32(stream, 0x46546C67, 2, (uint)(12 + 8 + jsonChunk.Length + 8 + binaryChunk.Length));
+        WriteUInt32(stream, (uint)jsonChunk.Length, 0x4E4F534A);
+        stream.Write(jsonChunk);
+        WriteUInt32(stream, (uint)binaryChunk.Length, 0x004E4942);
+        stream.Write(binaryChunk);
+        return stream.ToArray();
+    }
+
+    private static float[] Bound(Vector3[] positions, Func<float, float, float> pick) =>
+    [
+        positions.Select(position => position.X).Aggregate(pick),
+        positions.Select(position => position.Y).Aggregate(pick),
+        positions.Select(position => position.Z).Aggregate(pick)
+    ];
+
+    private static byte[] Pad(byte[] content, byte filler) =>
+        [.. content, .. Enumerable.Repeat(filler, (4 - content.Length % 4) % 4)];
+
+    private static void WriteUInt32(Stream stream, params uint[] values)
+    {
+        Span<byte> buffer = stackalloc byte[4];
+        foreach (var value in values)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(buffer, value);
+            stream.Write(buffer);
+        }
     }
 }
 

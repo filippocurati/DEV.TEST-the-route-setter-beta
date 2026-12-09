@@ -4,12 +4,18 @@ using System.Text.Json;
 namespace TheRouteSetter.Api.Services.ConvexHull;
 
 /// <summary>
-/// Mantiene il collider JSON coerente con l'hash del modello GLB sorgente.
+/// Mantiene il collider JSON coerente con l'hash del modello GLB sorgente e con la versione del generatore.
 /// </summary>
 public sealed class FileSystemColliderProcessor : IColliderProcessor
 {
+    /// <summary>
+    /// Versione dell'algoritmo di generazione: va incrementata quando cambia la geometria prodotta,
+    /// cosi i collider scritti da versioni precedenti vengono rigenerati anche a parita di hash.
+    /// </summary>
+    public const int GeneratorVersion = 2;
+
     private const string ColliderFileName = "collider.json";
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOptions = new();
     private readonly IGltfVertexReader vertexReader;
     private readonly IConvexHullBuilder hullBuilder;
 
@@ -43,8 +49,16 @@ public sealed class FileSystemColliderProcessor : IColliderProcessor
         var geometry = hullBuilder.Build(vertices);
         ValidateGeometry(geometry);
 
-        var document = new ColliderDocument(sourceHash, geometry.Vertices, geometry.Indices);
-        await WriteAtomicallyAsync(colliderPath, document, cancellationToken);
+        var document = new ColliderDocument(sourceHash, GeneratorVersion, geometry.Vertices, geometry.Indices);
+        try
+        {
+            await WriteAtomicallyAsync(colliderPath, document, cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ColliderGenerationException(ColliderFailureReasons.WriteDenied, exception);
+        }
+
         return ColliderProcessingResult.Generated;
     }
 
@@ -65,7 +79,7 @@ public sealed class FileSystemColliderProcessor : IColliderProcessor
     }
 
     /// <summary>
-    /// Verifica hash e schema minimo del collider esistente senza usare timestamp.
+    /// Verifica hash, versione del generatore e schema minimo del collider esistente senza usare timestamp.
     /// </summary>
     private static async Task<bool> HasMatchingColliderAsync(
         string colliderPath,
@@ -83,6 +97,7 @@ public sealed class FileSystemColliderProcessor : IColliderProcessor
             var document = await JsonSerializer.DeserializeAsync<ColliderDocument>(stream, JsonOptions, cancellationToken);
             return document is not null
                 && document.SourceHash == sourceHash
+                && document.GeneratorVersion == GeneratorVersion
                 && IsValidGeometry(document.Vertices, document.Indices);
         }
         catch (JsonException)
@@ -102,7 +117,7 @@ public sealed class FileSystemColliderProcessor : IColliderProcessor
     {
         if (!IsValidGeometry(geometry.Vertices, geometry.Indices))
         {
-            throw new InvalidDataException("La geometria Convex Hull generata non e valida.");
+            throw new ColliderGenerationException(ColliderFailureReasons.DegenerateGeometry);
         }
     }
 

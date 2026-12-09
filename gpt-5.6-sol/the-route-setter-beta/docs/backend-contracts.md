@@ -8,16 +8,45 @@ Stato al `2026-09-09`, verificato sui sorgenti CON01, CON03 e CON05. Questa guid
 
 ```json
 [
-  { "id": "Hold1", "colliderStatus": "Pending", "colliderUrl": null },
-  { "id": "Hold2", "colliderStatus": "Ready", "colliderUrl": "/api/holds/Hold2/collider" }
+  { "id": "Hold1", "colliderStatus": "Pending", "colliderUrl": null, "colliderFailureReason": null },
+  { "id": "Hold2", "colliderStatus": "Ready", "colliderUrl": "/api/holds/Hold2/collider", "colliderFailureReason": null },
+  { "id": "Hold3", "colliderStatus": "Failed", "colliderUrl": null, "colliderFailureReason": "Geometria insufficiente o degenere." }
 ]
 ```
 
 - Stati: `Missing`, `Pending`, `Ready`, `Failed`; URL valorizzato solo per `Ready`.
+- `colliderFailureReason` (stringa o `null`) e presente anche in ogni elemento di `GET /api/holds`; e valorizzato solo per `Failed`, con uno dei testi dell'insieme chiuso sotto. Non contiene messaggi di eccezione ne percorsi: il dettaglio tecnico resta nei log, correlato da ErrorId.
 - La discovery legge nomi dei file e stato del job store, non il contenuto GLB. Metadati, preview, hash e geometria non sono inclusi nella risposta di stato.
 - Dopo il completamento della discovery iniziale, un ID mai accodato e `Failed`, anche se la directory torna leggibile o contiene un collider non verificato. Prima restano i fallback `Missing`/`Ready`; gli stati espliciti noti non vengono sovrascritti.
 - Suffissi numerici fuori range vengono scartati tramite `int.TryParse`; errori I/O/accesso di una directory sono isolati e correlati con ErrorId. Un job fallito non blocca il successivo.
 - Non e un hot reload del catalogo. Il frontend aggiorna solo le prese in attesa con polling seriale limitato, non per frame.
+
+## Collider E Modelli GLB
+
+Il worker genera `collider.json` accanto al GLB: `{ "sourceHash", "generatorVersion", "vertices", "indices" }`, JSON compatto. Un collider esistente e riusato solo se `sourceHash` coincide con il GLB, `generatorVersion` coincide con la costante del backend (oggi `2`) e la geometria e valida; altrimenti viene rigenerato. La costante va incrementata quando cambia la geometria prodotta.
+
+- **Vertici letti**: solo le mesh raggiungibili dalla scena di default (`scene`, altrimenti la prima), con le trasformazioni dei nodi applicate, come `gltf.scene` in three.js. Nodi orfani o di altre scene sono ignorati. Skin, morph target e istanze GPU non sono applicati.
+- **Validazione**: il GLB e caricato senza la validazione Strict di SharpGLTF (accessor con `min`/`max` incoerenti sono accettati); restano i controlli su valori finiti, almeno 4 vertici e geometria valida. SharpGLTF rifiuta comunque JSON fuori schema (ad esempio array vuoti) ed estensioni obbligatorie che non conosce.
+- **Non supportati**: `KHR_draco_mesh_compression` e `EXT_meshopt_compression` (nemmeno il frontend ha i decoder): esportare il GLB senza compressione. `KHR_mesh_quantization` e accettata.
+- **Limite hull**: oltre `2048` vertici l'hull e ridotto ai punti di supporto lungo 2048 direzioni fisse (sei assi piu sfera di Fibonacci) e ricalcolato: approssimazione interna e deterministica, che conserva il bounding box. Sotto la soglia l'hull resta esatto.
+- **Geometria degenere**: rifiutata se il bounding box dei vertici o lo spessore dell'hull (misurato lungo le normali delle facce) e inferiore a `0,1 mm`, o se il calcolo dell'hull fallisce (punti coplanari).
+
+Motivi di fallimento esposti in `colliderFailureReason`:
+
+| Testo | Causa |
+|---|---|
+| `Modello GLB non leggibile o non valido.` | File corrotto, troncato, bloccato o fuori schema. |
+| `Compressione Draco o meshopt non supportata: esportare il GLB senza compressione.` | Estensione di compressione dichiarata dal modello. |
+| `Geometria insufficiente o degenere.` | Meno di 4 vertici validi nella scena di default, mesh piatta o hull non calcolabile. |
+| `Scrittura del collider negata o non riuscita.` | Permessi o I/O sulla cartella della presa. |
+| `Presa non rilevata all'avvio: riavviare il backend.` | Cartella aggiunta o diventata leggibile dopo la discovery iniziale. |
+| `Errore interno durante la generazione del collider.` | Ogni altro guasto. |
+
+## Discovery E Cache Degli Asset
+
+- All'avvio il backend registra a `Information` il percorso assoluto della radice asset e a `Warning` l'assenza di `main-wall` o `holds`. Alla prima discovery registra una sola volta, a `Warning`: cartelle con nome diverso da `Hold<numero>` (`hold3`, `Hold_3`, `Presa3`), cartelle `Hold<numero>` senza `.glb` e cartelle (o `main-wall`) con piu `.glb`, indicando il file usato (il primo in ordine alfabetico, senza distinzione tra maiuscole e minuscole).
+- Manifest e download di modello e preview usano lo stesso file risolto dalla discovery. I temporanei `collider.json.*.tmp` non sono asset opzionali.
+- Parete, modello, preview, collider e asset opzionali sono serviti con `Cache-Control: no-cache`, `Last-Modified` ed `ETag` derivato da data di modifica e dimensione: il browser rivalida a ogni uso (HTTP 304 se invariato) e un GLB sostituito non resta abbinato a un collider nuovo. Range, 206 e 416 sono invariati.
 
 ## Log Frontend
 
@@ -63,7 +92,7 @@ Eccezioni propagate, binding/validazione MVC, risultati di errore, risorse/route
 
 Lo status HTTP resta appropriato al caso; lo stesso ErrorId e registrato nei log. Nessun dettaglio di validazione framework, stack o percorso interno viene esposto. HTTP 206 conserva il contenuto parziale; HTTP 416 restituisce ErrorResponse e conserva `Content-Range: bytes */<lunghezza>`. La normalizzazione del 416 avviene dopo il file result, prima dell'inizio della risposta.
 
-Una risposta gia iniziata non e riscrivibile: l'errore viene registrato e la connessione interrotta. La cancellazione del client non diventa un errore interno. Rifiuti di proxy/trasporto precedenti alla pipeline non sono coperti dal contratto JSON. OpenAPI descrive readiness, ricevute log, errori e collider con `sourceHash`, `vertices` e `indices` obbligatori (DEC-028); indici mancanti, nulli, vuoti o fuori range non sono accettati, neppure con hash corrispondente. Nessuna generazione hull nel browser.
+Una risposta gia iniziata non e riscrivibile: l'errore viene registrato e la connessione interrotta. La cancellazione del client non diventa un errore interno. Rifiuti di proxy/trasporto precedenti alla pipeline non sono coperti dal contratto JSON. OpenAPI descrive readiness con `colliderFailureReason`, ricevute log, errori e collider con `generatorVersion` e con `sourceHash`, `vertices` e `indices` obbligatori (DEC-028); indici mancanti, nulli, vuoti o fuori range non sono accettati, neppure con hash corrispondente. Nessuna generazione hull nel browser.
 
 ## Livelli E Privacy
 

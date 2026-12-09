@@ -19,6 +19,7 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
     private readonly ILogger<FileSystemAssetCatalogService> logger;
     private readonly AssetDirectoryReader directories;
     private readonly FileExtensionContentTypeProvider contentTypes = new();
+    private int skippedFoldersReported;
 
     /// <summary>
     /// Inizializza il servizio risolvendo la radice rispetto al content root del backend.
@@ -36,12 +37,13 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
         this.colliderJobs = colliderJobs;
         this.logger = logger;
         this.directories = directories;
+        LogStartupDiagnostics(rootPath);
     }
 
     /// <inheritdoc />
     public AssetFile? GetWall()
     {
-        var path = FindSingleFile(wallDirectory, "*.glb");
+        var path = FindWallModels().FirstOrDefault();
         return path is null ? null : CreateAsset(path, "model/gltf-binary");
     }
 
@@ -59,7 +61,8 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
     /// <inheritdoc />
     public IReadOnlyList<HoldStatus> GetHoldStatuses() => Discover()
         .Select(descriptor => new HoldStatus(descriptor.Manifest.Id,
-            descriptor.Manifest.ColliderStatus, descriptor.Manifest.ColliderUrl)).ToArray();
+            descriptor.Manifest.ColliderStatus, descriptor.Manifest.ColliderUrl,
+            descriptor.Manifest.ColliderFailureReason)).ToArray();
 
     /// <inheritdoc />
     public IReadOnlyList<HoldModelAsset> GetHoldModels()
@@ -86,7 +89,9 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
             return [];
         }
 
-        return paths.Select(CreateDescriptor).OfType<HoldDescriptor>()
+        // Le cartelle scartate vengono segnalate solo alla prima discovery (avvio), non a ogni richiesta HTTP.
+        var reportSkipped = Interlocked.Exchange(ref skippedFoldersReported, 1) == 0;
+        return paths.Select(path => CreateDescriptor(path, reportSkipped)).OfType<HoldDescriptor>()
             .OrderBy(descriptor => descriptor.Number)
             .ThenBy(descriptor => descriptor.Manifest.Id, StringComparer.Ordinal).ToArray();
     }
@@ -95,19 +100,51 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
     private void LogDiscoveryFailure(Exception exception) => logger.LogError(exception,
         "Discovery asset non riuscita, errore {ErrorId}", Guid.NewGuid().ToString("N"));
 
+    /// <summary>
+    /// Registra una sola volta la radice risolta e le anomalie di configurazione che altrimenti resterebbero silenziose.
+    /// </summary>
+    private void LogStartupDiagnostics(string rootPath)
+    {
+        logger.LogInformation("Radice asset risolta: {AssetRoot}", rootPath);
+        foreach (var directory in new[] { wallDirectory, holdsDirectory }.Where(path => !Directory.Exists(path)))
+        {
+            logger.LogWarning("Cartella asset non trovata: {AssetDirectory}", directory);
+        }
+
+        try
+        {
+            var walls = FindWallModels();
+            if (walls.Length > 1)
+            {
+                logger.LogWarning("La cartella parete contiene {Count} file .glb: viene usato {FileName}",
+                    walls.Length, Path.GetFileName(walls[0]));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            LogDiscoveryFailure(exception);
+        }
+    }
+
+    /// <summary>
+    /// Elenca i GLB della parete in ordine deterministico, senza distinguere maiuscole e minuscole nell'estensione.
+    /// </summary>
+    private string[] FindWallModels() => Directory.Exists(wallDirectory)
+        ? directories.GetFiles(wallDirectory).Where(IsGlb).Order(StringComparer.OrdinalIgnoreCase).ToArray()
+        : [];
+
     /// <inheritdoc />
     public AssetFile? GetHoldModel(string id)
     {
-        var directory = ResolveHoldDirectory(id);
-        var path = directory is null ? null : FindSingleFile(directory, "*.glb");
+        // Stesso percorso risolto dal manifest: evita differenze tra discovery e download.
+        var path = ResolveDescriptor(id)?.ModelPath;
         return path is null ? null : CreateAsset(path, "model/gltf-binary");
     }
 
     /// <inheritdoc />
     public AssetFile? GetHoldPreview(string id)
     {
-        var directory = ResolveHoldDirectory(id);
-        var path = directory is null ? null : FindSingleFile(directory, "PREV_*.*");
+        var path = ResolveDescriptor(id)?.PreviewPath;
         return path is null ? null : CreateAsset(path);
     }
 
@@ -143,11 +180,11 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
     /// <summary>
     /// Costruisce il descrittore di una cartella valida senza leggere il contenuto dei file.
     /// </summary>
-    private HoldDescriptor? CreateDescriptor(string directory)
+    private HoldDescriptor? CreateDescriptor(string directory, bool reportSkipped = false)
     {
         try
         {
-            return ReadDescriptor(directory);
+            return ReadDescriptor(directory, reportSkipped);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -157,20 +194,37 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
     }
 
     /// <summary>Compone manifest e risorse opzionali dai nomi dei file e dallo stato del job collider.</summary>
-    private HoldDescriptor? ReadDescriptor(string directory)
+    private HoldDescriptor? ReadDescriptor(string directory, bool reportSkipped)
     {
         var id = Path.GetFileName(directory);
         var match = HoldDirectoryName().Match(id);
         if (!match.Success || !int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
         {
+            if (reportSkipped)
+            {
+                logger.LogWarning("Cartella {Folder} ignorata: il nome deve essere Hold seguito da un numero, ad esempio Hold3", id);
+            }
+
             return null;
         }
 
         var files = directories.GetFiles(directory).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        var modelPath = files.FirstOrDefault(path => Path.GetExtension(path).Equals(".glb", StringComparison.OrdinalIgnoreCase));
-        if (modelPath is null)
+        var models = files.Where(IsGlb).ToArray();
+        if (models.Length == 0)
         {
+            if (reportSkipped)
+            {
+                logger.LogWarning("Presa {HoldId} ignorata: la cartella non contiene un file .glb", id);
+            }
+
             return null;
+        }
+
+        var modelPath = models[0];
+        if (reportSkipped && models.Length > 1)
+        {
+            logger.LogWarning("Presa {HoldId}: trovati {Count} file .glb, viene usato {FileName}",
+                id, models.Length, Path.GetFileName(modelPath));
         }
 
         var previewPath = files.FirstOrDefault(path => Path.GetFileName(path).StartsWith("PREV_", StringComparison.OrdinalIgnoreCase));
@@ -187,7 +241,7 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
 
         var optionalFiles = files
             .Select(path => Path.GetFileName(path)!)
-            .Where(fileName => !excludedFiles.Contains(fileName))
+            .Where(fileName => !excludedFiles.Contains(fileName) && !IsColliderTemporary(fileName))
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var encodedId = Uri.EscapeDataString(id);
@@ -206,12 +260,14 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
             $"/api/holds/{encodedId}/model",
             availability == ColliderAvailability.Ready ? $"/api/holds/{encodedId}/collider" : null,
             availability,
-            optionalFiles.Select(fileName => $"/api/holds/{encodedId}/assets/{Uri.EscapeDataString(fileName)}").ToArray());
+            optionalFiles.Select(fileName => $"/api/holds/{encodedId}/assets/{Uri.EscapeDataString(fileName)}").ToArray(),
+            availability == ColliderAvailability.Failed ? colliderJobs.GetFailureReason(id) : null);
 
         return new HoldDescriptor(
             number,
             directory,
             modelPath,
+            previewPath,
             optionalFiles,
             manifest);
     }
@@ -242,14 +298,17 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
     }
 
     /// <summary>
-    /// Seleziona in modo deterministico il primo file corrispondente al pattern.
+    /// Riconosce un modello GLB dall'estensione, senza distinguere maiuscole e minuscole.
     /// </summary>
-    private static string? FindSingleFile(string directory, string pattern)
-    {
-        return Directory.Exists(directory)
-            ? Directory.EnumerateFiles(directory, pattern).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
-            : null;
-    }
+    private static bool IsGlb(string path) =>
+        Path.GetExtension(path).Equals(".glb", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Riconosce i file temporanei della scrittura atomica del collider, che non sono asset della presa.
+    /// </summary>
+    private static bool IsColliderTemporary(string fileName) =>
+        fileName.StartsWith($"{ColliderFileName}.", StringComparison.OrdinalIgnoreCase)
+        && fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Crea un riferimento scaricabile determinando il tipo MIME del file.
@@ -275,6 +334,7 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
         int Number,
         string Directory,
         string ModelPath,
+        string? PreviewPath,
         IReadOnlyList<string> OptionalFiles,
         HoldManifest Manifest);
 }

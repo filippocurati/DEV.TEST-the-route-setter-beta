@@ -8,7 +8,7 @@ namespace TheRouteSetter.Api.Services.ConvexHull;
 public interface IGltfVertexReader
 {
     /// <summary>
-    /// Legge tutte le posizioni definite dalle primitive mesh del modello.
+    /// Legge le posizioni delle mesh raggiungibili dalla scena di default, in coordinate mondo.
     /// </summary>
     IReadOnlyList<Vector3> ReadVertices(string modelPath);
 }
@@ -30,7 +30,7 @@ public interface IConvexHullBuilder
 public interface IColliderProcessor
 {
     /// <summary>
-    /// Elabora il modello soltanto quando il suo hash e cambiato.
+    /// Elabora il modello soltanto quando hash o versione del generatore sono cambiati.
     /// </summary>
     Task<ColliderProcessingResult> ProcessAsync(
         string holdId,
@@ -48,6 +48,11 @@ public interface IColliderJobStore
     /// </summary>
     ColliderProcessingStatus GetStatus(string holdId, bool colliderFileExists);
 
+    /// <summary>
+    /// Restituisce il motivo sicuro del fallimento, oppure null quando la presa non e fallita.
+    /// </summary>
+    string? GetFailureReason(string holdId);
+
     /// <summary>Chiude la discovery iniziale: gli ID non accodati non verranno elaborati nella sessione.</summary>
     void CompleteInitialDiscovery();
 
@@ -55,6 +60,11 @@ public interface IColliderJobStore
     /// Aggiorna lo stato di una presa.
     /// </summary>
     void SetStatus(string holdId, ColliderProcessingStatus status);
+
+    /// <summary>
+    /// Marca la presa come fallita con un motivo di <see cref="ColliderFailureReasons"/>.
+    /// </summary>
+    void SetFailed(string holdId, string reason);
 
     /// <summary>
     /// Accoda una presa e la marca come in elaborazione.

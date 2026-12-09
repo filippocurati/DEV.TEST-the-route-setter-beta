@@ -13,19 +13,26 @@ namespace TheRouteSetter.Api.Models;
 /// <param name="ColliderUrl">URL del collider, disponibile quando lo stato e Ready.</param>
 /// <param name="ColliderStatus">Stato corrente del collider pre-calcolato.</param>
 /// <param name="OptionalAssetUrls">URL degli eventuali asset aggiuntivi trovati nella cartella.</param>
+/// <param name="ColliderFailureReason">Motivo breve e sicuro del fallimento; null quando lo stato non e Failed.</param>
 public sealed record HoldManifest(
     string Id,
     string? PreviewUrl,
     string ModelUrl,
     string? ColliderUrl,
     ColliderAvailability ColliderStatus,
-    IReadOnlyList<string> OptionalAssetUrls);
+    IReadOnlyList<string> OptionalAssetUrls,
+    string? ColliderFailureReason = null);
 
 /// <summary>Stato aggiornabile, separato dai metadati immutabili del catalogo.</summary>
 /// <param name="Id">Identificativo della presa nel catalogo corrente.</param>
 /// <param name="ColliderStatus">Stato volatile della verifica o generazione.</param>
 /// <param name="ColliderUrl">Risorsa scaricabile solo quando il collider e pronto.</param>
-public sealed record HoldStatus(string Id, ColliderAvailability ColliderStatus, string? ColliderUrl);
+/// <param name="ColliderFailureReason">Motivo breve e sicuro del fallimento; null quando lo stato non e Failed.</param>
+public sealed record HoldStatus(
+    string Id,
+    ColliderAvailability ColliderStatus,
+    string? ColliderUrl,
+    string? ColliderFailureReason = null);
 
 /// <summary>
 /// Indica se il collider pre-calcolato di una presa puo essere scaricato.

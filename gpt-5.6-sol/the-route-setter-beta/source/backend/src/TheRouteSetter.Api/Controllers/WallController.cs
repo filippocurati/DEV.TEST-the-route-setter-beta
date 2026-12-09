@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Net.Http.Headers;
 using TheRouteSetter.Api.Models;
 using TheRouteSetter.Api.Services.Assets;
 
@@ -33,21 +32,5 @@ public sealed class WallController : ControllerBase
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status416RangeNotSatisfiable)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public IActionResult Get()
-    {
-        var asset = assets.GetWall();
-        if (asset is null)
-        {
-            return NotFound();
-        }
-
-        var fileName = Path.GetFileName(asset.Path);
-        var disposition = new ContentDispositionHeaderValue("inline")
-        {
-            FileName = fileName,
-            FileNameStar = fileName
-        };
-        Response.Headers.ContentDisposition = disposition.ToString();
-        return PhysicalFile(asset.Path, asset.ContentType, enableRangeProcessing: true);
-    }
+    public IActionResult Get() => this.ToFileResult(assets.GetWall());
 }

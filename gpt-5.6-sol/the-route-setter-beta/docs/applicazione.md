@@ -93,8 +93,8 @@ flowchart LR
 |---|---|---|
 | `GET` | `/api/system/health` | Disponibilità del backend. |
 | `GET` | `/api/wall` | Modello GLB della parete con supporto range. |
-| `GET` | `/api/holds` | Manifest leggero delle prese, senza contenuto GLB. |
-| `GET` | `/api/holds/status` | Readiness `no-store`: solo `id`, `colliderStatus`, `colliderUrl`. |
+| `GET` | `/api/holds` | Manifest leggero delle prese, senza contenuto GLB; include `colliderFailureReason`. |
+| `GET` | `/api/holds/status` | Readiness `no-store`: solo `id`, `colliderStatus`, `colliderUrl`, `colliderFailureReason`. |
 | `GET` | `/api/holds/{id}/model` | Modello GLB caricato on demand. |
 | `GET` | `/api/holds/{id}/preview` | Immagine catalogo opzionale. |
 | `GET` | `/api/holds/{id}/collider` | Documento JSON del Convex Hull pronto. |
@@ -263,7 +263,7 @@ sequenceDiagram
   participant C as Client Rapier
   W->>A: enumera Hold-number
   A->>F: legge GLB e collider.json
-  alt collider assente o hash diverso
+  alt collider assente, hash diverso o generatorVersion diversa
     W->>F: legge vertici GLB
     W->>W: calcola Convex Hull
     W->>F: scrive collider.json atomico
@@ -271,9 +271,11 @@ sequenceDiagram
     W->>W: riusa il documento
   end
   C->>A: GET collider
-  A-->>C: vertici, indici obbligatori, sourceHash
+  A-->>C: vertici, indici obbligatori, sourceHash, generatorVersion
   C->>C: crea collider cinematico
 ```
+
+Formati GLB: sono lette solo le mesh della scena di default, con le trasformazioni dei nodi; la validazione Strict non e applicata, quindi sono accettati anche GLB con metadati imprecisi che il browser carica. Non sono supportati GLB con compressione Draco (`KHR_draco_mesh_compression`) o meshopt (`EXT_meshopt_compression`), ne mesh piatte o con meno di 4 vertici: la presa resta `Failed` e `colliderFailureReason` ne indica il motivo. Un hull oltre `2048` vertici (tipico della fotogrammetria) e ridotto a un'approssimazione interna deterministica. `generatorVersion` (oggi `2`) fa rigenerare all'avvio i collider prodotti da versioni precedenti dell'algoritmo. Gli asset sono serviti con `Cache-Control: no-cache`. Dettagli nei [contratti backend](backend-contracts.md).
 
 ## Flusso Drag Transazionale
 
@@ -491,7 +493,8 @@ L'avvio fallisce in modo chiuso se configurazione, parete o inizializzazione non
 
 - `Parete non disponibile`: verificare `AssetStorage.RootPath`, la cartella `main-wall` e `GET /api/wall`.
 - Configurazione fisica non valida/non disponibile: controllare la risposta di `physics-config.json`, numero `1..10` senza virgolette, punto decimale, nessun commento o altra chiave. Correggere il file effettivamente servito, controllare cache/proxy e ricaricare; nessun fallback automatico. Questo caso non richiede una correzione generale del backend.
-- Presa senza pulsante `Utilizza`: verificare `colliderStatus` nel manifest e la presenza di `collider.json`.
+- Presa senza pulsante `Utilizza`: verificare `colliderStatus` e `colliderFailureReason` nel manifest e la presenza di `collider.json`.
+- Presa assente dal catalogo: cercare nel log di avvio i `Warning` della discovery (nome cartella diverso da `Hold<numero>`, nessun `.glb`) e il percorso della radice asset registrato a `Information`.
 - Errori proxy frontend: verificare che il backend ascolti sulla porta `5080` o impostare `E2E_BACKEND_PORT` coerentemente.
 - WebGL non disponibile: aggiornare driver/browser e verificare l'accelerazione hardware.
 - Benchmark a pochi FPS in headless: eseguire headed; SwiftShader e il throttling RAF non certificano il profilo hardware.

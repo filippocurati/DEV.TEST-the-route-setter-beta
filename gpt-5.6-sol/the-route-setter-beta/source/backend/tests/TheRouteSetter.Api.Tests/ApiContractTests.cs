@@ -41,7 +41,9 @@ public sealed class ApiContractTests : IDisposable
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             Assert.Equal(2, document.RootElement.GetArrayLength());
             var hold = document.RootElement[0];
-            Assert.Equal(new[] { "colliderStatus", "colliderUrl", "id" }, hold.EnumerateObject().Select(p => p.Name).Order().ToArray());
+            Assert.Equal(new[] { "colliderFailureReason", "colliderStatus", "colliderUrl", "id" }, hold.EnumerateObject().Select(p => p.Name).Order().ToArray());
+            Assert.Equal(status == ColliderProcessingStatus.Failed ? ColliderFailureReasons.Internal : null,
+                hold.GetProperty("colliderFailureReason").GetString());
             Assert.Equal("Hold1", hold.GetProperty("id").GetString());
             Assert.Equal(status.ToString(), hold.GetProperty("colliderStatus").GetString());
             Assert.Equal(status == ColliderProcessingStatus.Ready ? "/api/holds/Hold1/collider" : null,
@@ -101,6 +103,42 @@ public sealed class ApiContractTests : IDisposable
             Assert.Equal(error!.RequestId, logged.RootElement.GetProperty("requestId").GetString());
         }
         finally { foreach (var item in events) item.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData("/api/wall")]
+    [InlineData("/api/holds/Hold1/model")]
+    [InlineData("/api/holds/Hold1/preview")]
+    [InlineData("/api/holds/Hold1/collider")]
+    [InlineData("/api/holds/Hold1/assets/material.bin")]
+    public async Task AssetResponses_RequireRevalidationAndHonorEntityTag(string path)
+    {
+        using var first = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.True(first.Headers.CacheControl?.NoCache);
+        Assert.NotNull(first.Headers.ETag);
+
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, path);
+        conditional.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+        using var unchanged = await client.SendAsync(conditional);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+        Assert.True(unchanged.Headers.CacheControl?.NoCache);
+    }
+
+    [Fact]
+    public async Task ReplacedModelWithOlderTimestamp_IsNotServedFromBrowserCache()
+    {
+        var modelPath = Path.Combine(data.RootPath, "holds", "Hold1", "hold1.glb");
+        using var first = await client.GetAsync("/api/holds/Hold1/model");
+        File.WriteAllText(modelPath, "MODEL-REPLACED");
+        File.SetLastWriteTimeUtc(modelPath, DateTime.UtcNow.AddDays(-30)); // Una copia conserva la data originale.
+
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, "/api/holds/Hold1/model");
+        conditional.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+        conditional.Headers.IfModifiedSince = first.Content.Headers.LastModified;
+        using var replaced = await client.SendAsync(conditional);
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        Assert.Equal("MODEL-REPLACED", await replaced.Content.ReadAsStringAsync());
     }
 
     [Theory]

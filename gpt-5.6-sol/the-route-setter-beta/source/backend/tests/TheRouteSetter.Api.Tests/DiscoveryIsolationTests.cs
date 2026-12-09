@@ -59,7 +59,9 @@ public sealed class DiscoveryIsolationTests
         await worker.StartAsync(CancellationToken.None);
         await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(ColliderProcessingStatus.Failed, jobs.GetStatus("Hold1", true));
+        Assert.Equal(ColliderFailureReasons.Internal, jobs.GetFailureReason("Hold1"));
         Assert.Equal(ColliderProcessingStatus.Ready, jobs.GetStatus("Hold2", false));
+        Assert.Null(jobs.GetFailureReason("Hold2"));
         Assert.True(Guid.TryParse(logger.ErrorId, out _));
         await worker.StopAsync(CancellationToken.None);
     }
@@ -83,6 +85,7 @@ public sealed class DiscoveryIsolationTests
             var statuses = await client.GetFromJsonAsync<HoldStatus[]>("/api/holds/status");
             var recovered = Assert.Single(statuses!, item => item.Id == "Hold1");
             Assert.Equal(ColliderAvailability.Failed, recovered.ColliderStatus);
+            Assert.Equal(ColliderFailureReasons.NotDiscoveredAtStartup, recovered.ColliderFailureReason);
             Assert.Null(recovered.ColliderUrl);
             var manifest = await client.GetFromJsonAsync<HoldManifest[]>("/api/holds");
             Assert.Equal(ColliderAvailability.Failed, manifest![0].ColliderStatus);
@@ -109,7 +112,10 @@ public sealed class DiscoveryIsolationTests
         jobs.CompleteInitialDiscovery();
         Assert.Equal(ColliderProcessingStatus.Failed, jobs.GetStatus("unknown", false));
         Assert.Equal(ColliderProcessingStatus.Failed, jobs.GetStatus("unknown", true));
+        Assert.Equal(ColliderFailureReasons.NotDiscoveredAtStartup, jobs.GetFailureReason("unknown"));
         Assert.Equal(knownStatus, jobs.GetStatus("known", false));
+        Assert.Equal(knownStatus == ColliderProcessingStatus.Failed ? ColliderFailureReasons.Internal : null, jobs.GetFailureReason("known"));
+        Assert.Null(jobs.GetFailureReason("queued"));
         Assert.Equal(ColliderProcessingStatus.Pending, jobs.GetStatus("queued", false));
         Assert.True(jobs.TryDequeue(out var job));
         Assert.Equal("queued", job!.HoldId);
@@ -162,7 +168,7 @@ public sealed class DiscoveryIsolationTests
         public bool IsEnabled(LogLevel level) => true;
         public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            Assert.Equal(LogLevel.Error, level);
+            if (level < LogLevel.Error) return; // Diagnostica di avvio e cartelle scartate: coperte da AssetCatalogServiceTests.
             Assert.NotNull(exception);
             var values = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(state);
             ErrorIds.Add((string)values.Single(item => item.Key == "ErrorId").Value!);

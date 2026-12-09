@@ -8,17 +8,31 @@ namespace TheRouteSetter.Api.Services.ConvexHull;
 public sealed class ColliderJobStore : IColliderJobStore
 {
     private readonly ConcurrentQueue<ColliderJob> jobs = new();
-    private readonly ConcurrentDictionary<string, ColliderProcessingStatus> statuses = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, JobState> states = new(StringComparer.Ordinal);
     private bool initialDiscoveryCompleted;
 
     /// <inheritdoc />
     public ColliderProcessingStatus GetStatus(string holdId, bool colliderFileExists)
     {
         var discoveryCompleted = Volatile.Read(ref initialDiscoveryCompleted);
-        return statuses.TryGetValue(holdId, out var status)
-            ? status
+        return states.TryGetValue(holdId, out var state)
+            ? state.Status
             : discoveryCompleted ? ColliderProcessingStatus.Failed
             : colliderFileExists ? ColliderProcessingStatus.Ready : ColliderProcessingStatus.Missing;
+    }
+
+    /// <inheritdoc />
+    public string? GetFailureReason(string holdId)
+    {
+        var discoveryCompleted = Volatile.Read(ref initialDiscoveryCompleted);
+        if (states.TryGetValue(holdId, out var state))
+        {
+            return state.Status == ColliderProcessingStatus.Failed
+                ? state.FailureReason ?? ColliderFailureReasons.Internal
+                : null;
+        }
+
+        return discoveryCompleted ? ColliderFailureReasons.NotDiscoveredAtStartup : null;
     }
 
     /// <inheritdoc />
@@ -27,16 +41,25 @@ public sealed class ColliderJobStore : IColliderJobStore
     /// <inheritdoc />
     public void SetStatus(string holdId, ColliderProcessingStatus status)
     {
-        statuses[holdId] = status;
+        states[holdId] = new JobState(status, null);
+    }
+
+    /// <inheritdoc />
+    public void SetFailed(string holdId, string reason)
+    {
+        states[holdId] = new JobState(ColliderProcessingStatus.Failed, reason);
     }
 
     /// <inheritdoc />
     public void SetPending(string holdId, string modelPath)
     {
-        statuses[holdId] = ColliderProcessingStatus.Pending;
+        states[holdId] = new JobState(ColliderProcessingStatus.Pending, null);
         jobs.Enqueue(new ColliderJob(holdId, modelPath));
     }
 
     /// <inheritdoc />
     public bool TryDequeue(out ColliderJob? job) => jobs.TryDequeue(out job);
+
+    /// <summary>Stato e motivo sostituiti insieme, cosi la lettura resta coerente.</summary>
+    private sealed record JobState(ColliderProcessingStatus Status, string? FailureReason);
 }
