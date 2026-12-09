@@ -1,8 +1,8 @@
 # Report scenario: wall-3-diedro-tetto
 
 - Root: `C:\Sviluppo\DEV.TEST-the-route-setter-beta-improvement-main-app\gpt-5.6-sol\the-route-setter-beta\test-walls\wall-3-diedro-tetto`
-- Eseguito: 2026-12-09T14:09:20.886Z → 2026-12-09T14:20:16.552Z
-- Azioni: 121/129 riuscite; errori console/rete: 0
+- Eseguito: 2026-12-09T21:54:50.035Z → 2026-12-09T22:06:21.012Z
+- Azioni: 120/129 riuscite; errori console/rete: 0
 - Parete: 16 facce, 53 triangoli, dimensioni 3.31 × 3.32 × 1.57 m
 
 ## Tassi di successo
@@ -17,7 +17,7 @@
 | attach | 23/26 (88%) | hold-collision×2, wall-collision×1 |
 | escape | 7/7 (100%) | - |
 | focus | 13/13 (100%) | - |
-| move-click | 5/8 (63%) | path-unresolved×3 |
+| move-click | 5/8 (63%) | wall-collision×3 |
 | move-drag-arrow | 3/3 (100%) | - |
 | move-drag-free | 5/6 (83%) | hold-collision×1 |
 | rotate-click | 4/4 (100%) | - |
@@ -28,7 +28,7 @@
 | remove | 1/1 (100%) | - |
 | menu | 1/1 (100%) | - |
 | escape-mid-drag | 1/1 (100%) | - |
-| details | 3/3 (100%) | - |
+| details | 2/3 (67%) | select-failed×1 |
 | zoom | 2/2 (100%) | - |
 | generate-image | 2/2 (100%) | - |
 
@@ -37,18 +37,18 @@
 | Tipo | Successi | Motivi di rifiuto |
 |---|---|---|
 | foot | 14/15 (93%) | hold-collision×1 |
-| jug | 13/15 (87%) | path-unresolved×1, not-in-catalog×1 |
+| jug | 13/15 (87%) | wall-collision×1, not-in-catalog×1 |
 | pinch | 8/8 (100%) | - |
 | sloper | 4/6 (67%) | hold-collision×2 |
-| crimp | 9/10 (90%) | path-unresolved×1 |
+| crimp | 9/10 (90%) | wall-collision×1 |
 | pocket | 2/2 (100%) | - |
 | rail | 3/3 (100%) | - |
 | blob | 3/3 (100%) | - |
 | duotex | 2/2 (100%) | - |
-| dual | 3/3 (100%) | - |
+| dual | 2/3 (67%) | select-failed×1 |
 | horn | 3/3 (100%) | - |
 | flat | 2/2 (100%) | - |
-| macro | 4/6 (67%) | wall-collision×1, path-unresolved×1 |
+| macro | 4/6 (67%) | wall-collision×2 |
 
 ### Aggancio per tipo di presa
 
@@ -72,10 +72,10 @@
 
 | Superficie | Successi | Motivi di rifiuto |
 |---|---|---|
-| panel SX | 6/8 (75%) | wall-collision×1, path-unresolved×1 |
-| panel DX | 10/14 (71%) | hold-collision×3, path-unresolved×1 |
+| panel SX | 6/8 (75%) | wall-collision×2 |
+| panel DX | 10/14 (71%) | hold-collision×3, wall-collision×1 |
 | volume-face VSPIG | 2/2 (100%) | - |
-| panel TETTO | 9/10 (90%) | path-unresolved×1 |
+| panel TETTO | 9/10 (90%) | wall-collision×1 |
 | volume-face VSOTTO | 3/3 (100%) | - |
 | volume-face VTETTO | 2/2 (100%) | - |
 | panel LABBRO | 2/2 (100%) | - |
@@ -85,62 +85,64 @@
 | Motivo | Successi | Motivi di rifiuto |
 |---|---|---|
 | hold-collision | 0/3 (0%) | hold-collision×3 |
-| wall-collision | 0/1 (0%) | wall-collision×1 |
-| path-unresolved | 0/3 (0%) | path-unresolved×3 |
+| wall-collision | 0/4 (0%) | wall-collision×4 |
 | not-in-catalog | 0/1 (0%) | not-in-catalog×1 |
+| select-failed | 0/1 (0%) | select-failed×1 |
 
 ## Note
 
 - Parete: 16 facce; SX tilt 3.4 gradi (2.40 m), DX tilt 2.89 gradi (1.90 m), TETTO tilt 85 gradi, LABBRO tilt 0; angolo interno 100.1 gradi; avvisi kit: nessuno
-- Avvio stack (backend + Vite + collider): 3763 ms. Collider Ready 20/20.
+- Avvio stack (backend + Vite + collider): 4237 ms. Collider Ready 20/20.
 - Punto frontale app: 0,1.66,0.379; centro parete 0,1.66,0.783; tolleranze mm {"wall":5,"holds":1}; triangoli TriMesh 53.
 - Sovrapposizione Hold18 sopra Hold1: hold-collision {"last":{"status":"invalid-target","message":"Collisione con un'altra presa.","reason":"hold-collision"},"pose":{"blocker":"hold","penetrationMm":63.26,"toleranceMm":1,"uncertain":false}}
 - Hold18 a 8 cm da Hold1: hold-collision {"blocker":"hold","penetrationMm":63.26,"toleranceMm":1,"uncertain":false}
-- Macro Hold7 a 17 cm dallo spigolo interno (SX 0.93,0.83): wall-collision {"last":{"status":"invalid-target","message":"Collisione con la parete.","reason":"wall-collision"},"pose":{"blocker":"wall","penetrationMm":38.03,"toleranceMm":5,"uncertain":false}}
-- Macro a click verso lo spigolo: applicati 30/40 passi, motivo path-unresolved, distanza finale contatto-spigolo 0.271 m; {"last":{"status":"blocked","message":"Movimento arrestato: impossibile verificare un tratto del percorso.","reason":"path-unresolved"},"pose":{"blocker":null,"penetrationMm":5,"toleranceMm":5,"uncertain":false}}
-- Tacca Hold2 a click verso lo spigolo: applicati 23/35, motivo path-unresolved; {"last":{"status":"blocked","message":"Movimento arrestato: impossibile verificare un tratto del percorso.","reason":"path-unresolved"},"pose":{"blocker":null,"penetrationMm":5,"toleranceMm":5,"uncertain":false}}
-- Drag freccia Hold2 oltre lo spigolo: ok; normale prima -0.706,-0.05,0.706 dopo 0.495,0.504,0.707 => faccia di arrivo VSPIG/2 (ha cambiato superficie); spostamento 511 mm; {"status":"committed","message":"Spostamento applicato.","pixels":170,"previewActive":true,"shadowVisible":true,"movedMm":510.79}
-- Drag Hold2 DX→SX: ok {"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"movedMm":955.1,"positionErrorMm":0,"normalErrorDeg":0}
-- Drag Hold9 DX→TETTO: ok {"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"movedMm":399.02,"positionErrorMm":0,"normalErrorDeg":0}
-- Drag Hold8 DX→VSOTTO/2: ok {"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"movedMm":768.23,"positionErrorMm":0,"normalErrorDeg":0}
+- Macro Hold7 a 17 cm dallo spigolo interno (SX 0.93,0.83): wall-collision {"last":{"status":"invalid-target","message":"Collisione con la parete.","reason":"wall-collision"},"pose":{"blocker":"wall","penetrationMm":38.05,"toleranceMm":5,"uncertain":false}}
+- Macro a click verso lo spigolo: applicati 30/40 passi, motivo wall-collision, distanza finale contatto-spigolo 0.271 m; {"last":{"status":"blocked","message":"Movimento arrestato al contatto con la parete.","reason":"wall-collision"},"pose":{"blocker":"wall","penetrationMm":5,"toleranceMm":5,"uncertain":false}}
+- Overlay [macro Hold7, modalita Sposta, 2 m]: pulsanti 6, maniglie up/left/right/down; sovrapposizioni nessuna; fuori dal canvas nessuno.
+- Tacca Hold2 a click verso lo spigolo: applicati 22/35, motivo wall-collision; {"last":{"status":"blocked","message":"Movimento arrestato al contatto con la parete.","reason":"wall-collision"},"pose":{"blocker":"wall","penetrationMm":5,"toleranceMm":5,"uncertain":false}}
+- Drag freccia Hold2 oltre lo spigolo: ok; normale prima -0.706,-0.05,0.706 dopo 0.495,0.504,0.707 => faccia di arrivo VSPIG/2 (ha cambiato superficie); spostamento 511 mm; {"status":"committed","message":"Spostamento applicato.","pixels":170,"previewActive":true,"shadowVisible":true,"movedMm":510.63}
+- Drag Hold2 DX→SX: ok {"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"grabOffsetPx":2.7,"movedMm":955.08,"positionErrorMm":0.3,"normalErrorDeg":0}
+- Drag Hold9 DX→TETTO: ok {"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"grabOffsetPx":4.5,"movedMm":398.74,"positionErrorMm":0.4,"normalErrorDeg":0}
+- Drag Hold8 DX→VSOTTO/2: ok {"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"grabOffsetPx":3.1,"movedMm":767.5,"positionErrorMm":0.7,"normalErrorDeg":0}
 - Drag Hold14 sopra Hold1: hold-collision; rollback 0.00 mm dal punto iniziale; {"last":{"status":"invalid-endpoint","message":"Collisione con un'altra presa. Movimento annullato.","reason":"hold-collision"},"pose":{"blocker":"hold","penetrationMm":11.02,"toleranceMm":1,"uncertain":false}}
-- Hold16 sul tetto a click verso la piramide: applicati 0/4, motivo path-unresolved, messaggio "Movimento arrestato: impossibile verificare un tratto del percorso."; {"last":{"status":"blocked","message":"Movimento arrestato: impossibile verificare un tratto del percorso.","reason":"path-unresolved"},"pose":{"blocker":null,"penetrationMm":5,"toleranceMm":5,"uncertain":false}}
-- Sgancio Hold16: ok; la presa libera finisce a 0.188,2.045,0.719, cioe 0.50 m dal punto di contatto lungo la normale 0.001,-0.996,0.087 (quota 2.05 m); visibile senza muovere la camera: true.
-- Sgancio Hold2: ok; la presa libera finisce a 0.44,0.573,0.562, cioe 0.50 m dal punto di contatto lungo la normale 0.573,-0.059,0.818 (quota 0.57 m); visibile senza muovere la camera: true.
+- Hold16 sul tetto a click verso la piramide: applicati 0/4, motivo wall-collision, messaggio "Movimento arrestato al contatto con la parete."; {"last":{"status":"blocked","message":"Movimento arrestato al contatto con la parete.","reason":"wall-collision"},"pose":{"blocker":"wall","penetrationMm":5,"toleranceMm":5,"uncertain":false}}
+- Overlay [piede Hold6, modalita Sposta, 3 m]: pulsanti 6, maniglie up/left/right/down; sovrapposizioni nessuna; fuori dal canvas nessuno.
+- Sgancio Hold16: ok; la presa libera finisce a 0.188,2.045,0.72, cioe 0.50 m dal punto di contatto lungo la normale 0.001,-0.996,0.087 (quota 2.05 m); visibile senza muovere la camera: true.
+- Sgancio Hold2: ok; la presa libera finisce a 0.44,0.572,0.562, cioe 0.50 m dal punto di contatto lungo la normale 0.573,-0.059,0.818 (quota 0.57 m); visibile senza muovere la camera: true.
 - Catalogo dopo le azioni: 1 prese disponibili; card Hold1 presente: false.
 - Dopo Escape in aggancio: Hold19 in scena true, stato detached, modalita idle.
-- Zoom massimo verso l'interno del diedro: distanza camera-target 2.207 m (minimo app = 5% della dimensione massima = 0.166 m); camera -1.495,1.25,1.357.
+- Zoom massimo verso l'interno del diedro: distanza camera-target 2.207 m (minimo app dopo DEC-030 = 0.05 m; prima era il 5% della dimensione massima = 0.166 m); camera -1.495,1.25,1.357.
 - Stato finale: 20 prese in scena, 20 agganciate, libere: nessuna.
 - Orientamento delle prese (up = +Y locale in coordinate mondo; angolo = scostamento dal riferimento; retro = angolo fra +Z locale e normale):
--   Hold6 foot su SX [aggancio]: normale [0.573,-0.059,0.818], up [0.019,0.998,0.059], 1.1 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold14 foot su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold1 jug su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold4 pinch su SX [aggancio]: normale [0.573,-0.059,0.818], up [0.019,0.998,0.059], 1.1 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold3 sloper su VSPIG/1 [aggancio]: normale [0.95,-0.047,0.31], up [0.034,0.998,0.047], 2 gradi da "alto lungo la superficie", retro 0.01 gradi, twist 0 gradi
--   Hold2 crimp su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold15 foot su VSPIG/0 [aggancio]: normale [0.458,-0.603,0.653], up [0.167,0.78,0.603], 12.1 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold5 pocket su SX [aggancio]: normale [0.573,-0.059,0.818], up [0.019,0.998,0.059], 1.1 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold9 rail su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold16 jug su TETTO [aggancio]: normale [0.001,-0.996,0.087], up [0.001,0.087,0.996], 5.1 gradi da "verso il labbro", retro 0 gradi, twist 0 gradi
--   Hold19 foot su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold8 blob su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold17 crimp su VSOTTO/1 [aggancio]: normale [-0.492,-0.718,0.492], up [-0.237,0.654,0.718], 19.9 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold18 sloper su VSOTTO/0 [aggancio]: normale [-0.541,0.645,0.541], up [0.226,0.73,-0.645], 17.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold20 jug su TETTO [aggancio]: normale [0.001,-0.996,0.087], up [0.001,0.087,0.996], 5.1 gradi da "verso il labbro", retro 0 gradi, twist 0 gradi
--   Hold13 duotex su VTETTO/1 [aggancio]: normale [0.248,-0.756,0.605], up [0.117,0.644,0.756], 10.3 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold12 dual su VTETTO/3 [aggancio]: normale [-0.246,-0.85,-0.465], up [-0.392,-0.351,0.85], 131.9 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold11 horn su TETTO [aggancio]: normale [0.001,-0.996,0.087], up [0.001,0.087,0.996], 5.1 gradi da "verso il labbro", retro 0 gradi, twist 0 gradi
+-   Hold6 foot su SX [aggancio]: normale [0.573,-0.059,0.818], up [0.034,0.998,0.049], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold14 foot su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0.01 gradi, twist 0 gradi
+-   Hold1 jug su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold4 pinch su SX [aggancio]: normale [0.573,-0.059,0.818], up [0.034,0.998,0.049], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold3 sloper su VSPIG/1 [aggancio]: normale [0.95,-0.047,0.31], up [0.045,0.999,0.015], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold2 crimp su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold15 foot su VSPIG/0 [aggancio]: normale [0.458,-0.603,0.653], up [0.346,0.798,0.494], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold5 pocket su SX [aggancio]: normale [0.573,-0.059,0.818], up [0.034,0.998,0.049], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold9 rail su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold16 jug su TETTO [aggancio]: normale [0.001,-0.996,0.087], up [0.01,0.087,0.996], 5.6 gradi da "verso il labbro", retro 0 gradi, twist 0 gradi
+-   Hold19 foot su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold8 blob su DX [aggancio]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold17 crimp su VSOTTO/1 [aggancio]: normale [-0.492,-0.718,0.492], up [-0.508,0.696,0.508], 0 gradi da "alto lungo la superficie", retro 0.01 gradi, twist 0 gradi
+-   Hold18 sloper su VSOTTO/0 [aggancio]: normale [-0.541,0.645,0.541], up [0.456,0.764,-0.456], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold20 jug su TETTO [aggancio]: normale [0.001,-0.996,0.087], up [0.01,0.087,0.996], 5.6 gradi da "verso il labbro", retro 0 gradi, twist 0 gradi
+-   Hold13 duotex su VTETTO/1 [aggancio]: normale [0.248,-0.756,0.605], up [0.287,0.654,0.7], 0 gradi da "alto lungo la superficie", retro 0.01 gradi, twist 0 gradi
+-   Hold12 dual su VTETTO/3 [aggancio]: normale [-0.246,-0.85,-0.465], up [-0.398,0.526,-0.751], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold11 horn su TETTO [aggancio]: normale [0.001,-0.996,0.087], up [0.01,0.087,0.996], 5.6 gradi da "verso il labbro", retro 0 gradi, twist 0 gradi
 -   Hold10 flat su LABBRO [aggancio]: normale [0.01,0,1], up [0,1,0], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold7 macro su SX [aggancio]: normale [0.573,-0.059,0.818], up [0.019,0.998,0.059], 1.1 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold2 crimp su VSPIG/2 [drag freccia oltre lo spigolo]: normale [0.495,0.504,0.707], up [0.078,0.785,-0.615], 24.6 gradi da "alto lungo la superficie", retro 0 gradi, twist -14.9 gradi
--   Hold2 crimp su DX [drag di ritorno SX→DX]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold2 crimp su SX [drag DX→SX]: normale [0.573,-0.059,0.818], up [-0.024,0.996,0.089], 4.1 gradi da "alto lungo la superficie", retro 0 gradi, twist 3 gradi
--   Hold9 rail su TETTO [drag DX→TETTO]: normale [0.001,-0.996,0.087], up [-0.65,0.066,0.757], 35.5 gradi da "verso il labbro", retro 0.01 gradi, twist 40.6 gradi
--   Hold8 blob su VSOTTO/2 [drag DX→VSOTTO/2]: normale [0.707,0,0.707], up [-0.021,1,0.021], 1.7 gradi da "alto lungo la superficie", retro 0 gradi, twist 1.7 gradi
--   Hold20 jug su TETTO [dopo rotate-drag -90 e drag freccia]: normale [0.001,-0.996,0.087], up [-1,-0.001,0.001], 84.9 gradi da "verso il labbro", retro 0.01 gradi, twist 90 gradi
+-   Hold7 macro su SX [aggancio]: normale [0.573,-0.059,0.818], up [0.034,0.998,0.049], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold2 crimp su VSPIG/2 [drag freccia oltre lo spigolo]: normale [0.495,0.504,0.707], up [0.06,0.792,-0.607], 23.4 gradi da "alto lungo la superficie", retro 0 gradi, twist -23.4 gradi
+-   Hold2 crimp su DX [drag di ritorno SX→DX]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold2 crimp su SX [drag DX→SX]: normale [0.573,-0.059,0.818], up [-0.041,0.994,0.101], 5.3 gradi da "alto lungo la superficie", retro 0 gradi, twist 5.3 gradi
+-   Hold9 rail su TETTO [drag DX→TETTO]: normale [0.001,-0.996,0.087], up [-0.665,0.064,0.744], 36.7 gradi da "verso il labbro", retro 0 gradi, twist 42.3 gradi
+-   Hold8 blob su VSOTTO/2 [drag DX→VSOTTO/2]: normale [0.707,0,0.707], up [-0.036,0.999,0.036], 2.9 gradi da "alto lungo la superficie", retro 0 gradi, twist 2.9 gradi
+-   Hold20 jug su TETTO [dopo rotate-drag -90 e drag freccia]: normale [0.001,-0.996,0.087], up [-1,0,0.01], 84.4 gradi da "verso il labbro", retro 0.02 gradi, twist 90 gradi
 -   Hold16 jug su LABBRO [riaggancio]: normale [0.01,0,1], up [0,1,0], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold2 crimp su DX [riaggancio]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
--   Hold19 foot su DX [riuso]: normale [-0.706,-0.05,0.706], up [-0.021,0.999,0.05], 1.2 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold2 crimp su DX [riaggancio]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
+-   Hold19 foot su DX [riuso]: normale [-0.706,-0.05,0.706], up [-0.036,0.999,0.036], 0 gradi da "alto lungo la superficie", retro 0 gradi, twist 0 gradi
 
 ## Prese
 
@@ -171,135 +173,135 @@
 
 | # | Azione | Presa | Superficie | Esito | Motivo | ms | Dettaglio |
 |---|---|---|---|---|---|---|---|
-| 1 | open | - | - | OK | - | 1098 | `{"triMeshTriangles":53,"wallCenter":[0,1.66,0.783],"wallMaxDimension":3.319,"catalogCount":20}` |
-| 2 | aim | - | - | OK | - | 3708 | `{"screen":[952,487.7],"viewAngleDeg":0.1,"distance":4.2}` |
-| 3 | use | Hold6 foot | - | OK | - | 513 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 4 | attach (A piede sx basso) | Hold6 foot | SX | OK | - | 4227 | `{"status":"applied","message":"Presa agganciata.","requested":[-0.0434,0.2522,0.2659],"faceId":"SX","viewAngleDeg":0.1,"cameraDistance":1.67,"shadowVisible":...` |
-| 5 | use | Hold14 foot | - | OK | - | 611 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 6 | attach (A piede dx basso) | Hold14 foot | DX | OK | - | 6015 | `{"status":"applied","message":"Presa agganciata.","requested":[0.5792,0.3533,0.2941],"faceId":"DX","viewAngleDeg":0,"cameraDistance":1.6,"shadowVisible":true...` |
-| 7 | use | Hold1 jug | - | OK | - | 385 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 8 | attach (A partenza dx) | Hold1 jug | DX | OK | - | 5682 | `{"status":"applied","message":"Presa agganciata.","requested":[0.7141,1.0143,0.4761],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":2.289,"shadowVisible":...` |
-| 9 | use | Hold4 pinch | - | OK | - | 437 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 10 | attach (A pinza sx centro) | Hold4 pinch | SX | OK | - | 7011 | `{"status":"applied","message":"Presa agganciata.","requested":[-0.7702,1.1546,0.8402],"faceId":"SX","viewAngleDeg":0.2,"cameraDistance":2.202,"shadowVisible"...` |
-| 11 | use | Hold3 sloper | - | OK | - | 505 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 12 | attach (A svaso su volume (faccia verso lo spigolo)) | Hold3 sloper | VSPIG/1 | OK | - | 7014 | `{"status":"applied","message":"Presa agganciata.","requested":[0.1571,1.4141,0.3382],"faceId":"VSPIG/1","viewAngleDeg":31.2,"cameraDistance":1.603,"shadowVis...` |
-| 13 | use | Hold2 crimp | - | OK | - | 408 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 14 | attach (A tacca dx vicino allo spigolo interno) | Hold2 crimp | DX | OK | - | 5424 | `{"status":"applied","message":"Presa agganciata.","requested":[0.5129,1.5611,0.3139],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.795,"shadowVisible":...` |
-| 15 | use | Hold15 foot | - | OK | - | 444 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 16 | attach (A piede su faccia strapiombante del volume) | Hold15 foot | VSPIG/0 | OK | - | 5325 | `{"status":"applied","message":"Presa agganciata.","requested":[0.0178,0.9434,0.3833],"faceId":"VSPIG/0","viewAngleDeg":0.2,"cameraDistance":1.4,"shadowVisibl...` |
-| 17 | use | Hold5 pocket | - | OK | - | 427 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 18 | attach (A buco sx alto) | Hold5 pocket | SX | OK | - | 6021 | `{"status":"applied","message":"Presa agganciata.","requested":[-0.6711,2.1758,0.8449],"faceId":"SX","viewAngleDeg":0.1,"cameraDistance":2.202,"shadowVisible"...` |
-| 19 | use | Hold9 rail | - | OK | - | 405 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 20 | attach (A listello dx sotto il tetto) | Hold9 rail | DX | OK | - | 6044 | `{"status":"applied","message":"Presa agganciata.","requested":[0.6478,2.2769,0.4998],"faceId":"DX","viewAngleDeg":0,"cameraDistance":1.803,"shadowVisible":tr...` |
-| 21 | use | Hold16 jug | - | OK | - | 448 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 22 | attach (A uscita: maniglia sul tetto vicino allo spigolo) | Hold16 jug | TETTO | OK | - | 6904 | `{"status":"applied","message":"Presa agganciata.","requested":[0.1876,2.5478,0.7274],"faceId":"TETTO","viewAngleDeg":6.3,"cameraDistance":1.7,"shadowVisible"...` |
-| 23 | aim | - | - | OK | - | 5251 | `{"screen":[952,487.7],"viewAngleDeg":0.1,"distance":4}` |
-| 24 | escape | - | - | OK | - | 110 | `{}` |
-| 25 | use | Hold19 foot | - | OK | - | 449 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 26 | attach (B piede dx) | Hold19 foot | DX | OK | - | 9171 | `{"status":"applied","message":"Presa agganciata.","requested":[1.2511,0.5167,0.9777],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.598,"shadowVisible":...` |
-| 27 | use | Hold8 blob | - | OK | - | 774 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 28 | attach (B blob dx) | Hold8 blob | DX | OK | - | 6399 | `{"status":"applied","message":"Presa agganciata.","requested":[1.3188,1.1653,1.0915],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":2.296,"shadowVisible":...` |
-| 29 | use | Hold17 crimp | - | OK | - | 523 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 30 | attach (B tacca in rovescio sotto il prisma) | Hold17 crimp | VSOTTO/1 | OK | - | 12387 | `{"status":"applied","message":"Presa agganciata.","requested":[0.9571,1.7931,0.9728],"faceId":"VSOTTO/1","viewAngleDeg":0,"cameraDistance":1.497,"shadowVisib...` |
-| 31 | use | Hold18 sloper | - | OK | - | 514 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 32 | attach (ATTESO RIFIUTO: stesso punto di Hold1) | Hold18 sloper | DX | KO | hold-collision | 6417 | `{"status":"invalid-target","message":"Collisione con un'altra presa.","requested":[0.7141,1.0143,0.4761],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1....` |
-| 33 | escape | - | - | OK | - | 138 | `{}` |
-| 34 | attach (ATTESO RIFIUTO: 8 cm a lato di Hold1) | Hold18 sloper | DX | KO | hold-collision | 6416 | `{"status":"invalid-target","message":"Collisione con un'altra presa.","requested":[0.7706,1.0143,0.5326],"faceId":"DX","viewAngleDeg":0,"cameraDistance":1.80...` |
-| 35 | attach (B svaso sulla mensola del prisma) | Hold18 sloper | VSOTTO/0 | OK | - | 12847 | `{"status":"applied","message":"Presa agganciata.","requested":[0.9464,2.0927,0.9835],"faceId":"VSOTTO/0","viewAngleDeg":25.3,"cameraDistance":1.499,"shadowVi...` |
-| 36 | use | Hold20 jug | - | OK | - | 405 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 37 | attach (B maniglia sul tetto lato dx) | Hold20 jug | TETTO | OK | - | 6969 | `{"status":"applied","message":"Presa agganciata.","requested":[0.8502,2.592,1.2261],"faceId":"TETTO","viewAngleDeg":6.3,"cameraDistance":1.7,"shadowVisible":...` |
-| 38 | use | Hold13 duotex | - | OK | - | 401 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 39 | attach (B duotex su piramide del tetto (faccia verso +Z)) | Hold13 duotex | VTETTO/1 | OK | - | 10433 | `{"status":"applied","message":"Presa agganciata.","requested":[0.0941,2.5402,1.3987],"faceId":"VTETTO/1","viewAngleDeg":0,"cameraDistance":1.302,"shadowVisib...` |
-| 40 | use | Hold12 dual | - | OK | - | 430 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 41 | attach (B dual su piramide del tetto (faccia verso lo spigolo, normale con Z<0)) | Hold12 dual | VTETTO/3 | OK | - | 13512 | `{"status":"applied","message":"Presa agganciata.","requested":[0.0821,2.5004,0.9436],"faceId":"VTETTO/3","viewAngleDeg":0,"cameraDistance":0.896,"shadowVisib...` |
-| 42 | use | Hold11 horn | - | OK | - | 466 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 43 | attach (B corno sul tetto vicino al labbro) | Hold11 horn | TETTO | OK | - | 8714 | `{"status":"applied","message":"Presa agganciata.","requested":[0.5553,2.6099,1.4339],"faceId":"TETTO","viewAngleDeg":6.2,"cameraDistance":1.7,"shadowVisible"...` |
-| 44 | use | Hold10 flat | - | OK | - | 433 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 45 | attach (B piatta sul labbro) | Hold10 flat | LABBRO | OK | - | 5523 | `{"status":"applied","message":"Presa agganciata.","requested":[0.0009,2.8295,1.5486],"faceId":"LABBRO","viewAngleDeg":0,"cameraDistance":1.8,"shadowVisible":...` |
-| 46 | use | Hold7 macro | - | OK | - | 462 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 47 | attach (ATTESO RIFIUTO: macro a 17 cm dallo spigolo interno) | Hold7 macro | SX | KO | wall-collision | 8403 | `{"status":"invalid-target","message":"Collisione con la parete.","requested":[0.1742,2.0819,0.2463],"faceId":"SX","viewAngleDeg":0,"cameraDistance":2.001,"sh...` |
-| 48 | escape | - | - | OK | - | 121 | `{}` |
-| 49 | attach (macro separata dallo spigolo (58 cm)) | Hold7 macro | SX | OK | - | 5049 | `{"status":"applied","message":"Presa agganciata.","requested":[-0.16,2.1241,0.4833],"faceId":"SX","viewAngleDeg":0.1,"cameraDistance":2.002,"shadowVisible":t...` |
-| 50 | aim | - | - | OK | - | 5904 | `{"screen":[951.8,487.7],"viewAngleDeg":0.1,"distance":4.001}` |
-| 51 | escape | - | - | OK | - | 130 | `{}` |
-| 52 | focus | Hold4 pinch | - | OK | - | 5353 | `{"screen":[950.3,487.6],"viewAngleDeg":0.1,"distance":1.401}` |
-| 53 | move-click:right | Hold4 pinch | - | OK | - | 1151 | `{"status":"applied","requested":5,"applied":5,"movedMm":50,"results":["applied"]}` |
-| 54 | move-click:up | Hold4 pinch | - | OK | - | 485 | `{"status":"applied","requested":3,"applied":3,"movedMm":30,"results":["applied"]}` |
-| 55 | move-drag-arrow:left | Hold4 pinch | - | OK | - | 1281 | `{"status":"committed","message":"Spostamento applicato.","pixels":80,"previewActive":true,"shadowVisible":true,"movedMm":104.29}` |
-| 56 | move-drag-free | Hold4 pinch | - | OK | - | 1410 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"movedMm":133.97}` |
-| 57 | rotate-click:clockwise | Hold4 pinch | - | OK | - | 1648 | `{"status":"applied","requested":10,"applied":10,"twistDeltaDeg":-10}` |
-| 58 | rotate-drag | Hold4 pinch | - | OK | - | 1366 | `{"status":"committed","message":"Rotazione applicata.","requestedDeg":60,"previewDeg":-59.999999999999986,"twistDeltaDeg":-60}` |
-| 59 | focus | Hold7 macro | - | OK | - | 8917 | `{"screen":[952.2,487.8],"viewAngleDeg":0,"distance":2.014}` |
-| 60 | move-click:right (ATTESO ARRESTO: macro a click verso lo spigolo interno) | Hold7 macro | SX | KO | path-unresolved | 5178 | `{"status":"blocked","message":"Movimento arrestato: impossibile verificare un tratto del percorso.","requested":40,"applied":30,"movedMm":304.53,"results":["...` |
-| 61 | move-click:left (separo la macro dallo spigolo) | Hold7 macro | SX | OK | - | 856 | `{"status":"applied","requested":6,"applied":6,"movedMm":60,"results":["applied"]}` |
-| 62 | aim | - | - | OK | - | 4909 | `{"screen":[952,487.7],"viewAngleDeg":0.1,"distance":2.6}` |
-| 63 | move-click:left (ATTESO ARRESTO: tacca a click verso lo spigolo interno) | Hold2 crimp | DX | KO | path-unresolved | 3423 | `{"status":"blocked","message":"Movimento arrestato: impossibile verificare un tratto del percorso.","requested":35,"applied":23,"movedMm":230.06,"results":["...` |
-| 64 | move-drag-arrow:left (drag della freccia sinistra oltre lo spigolo interno (DX→SX)) | Hold2 crimp | - | OK | - | 1080 | `{"status":"committed","message":"Spostamento applicato.","pixels":170,"previewActive":true,"shadowVisible":true,"movedMm":510.79}` |
-| 65 | move-drag-free (drag libero di ritorno su DX vicino allo spigolo) | Hold2 crimp | DX | OK | - | 1231 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"movedMm":534.8,"positionErrorMm":0,"normalErrorDeg":0}` |
-| 66 | aim | - | - | OK | - | 2023 | `{"screen":[949.1,488],"viewAngleDeg":0.2,"distance":2.6}` |
-| 67 | move-drag-free (drag libero attraverso lo spigolo DX→SX) | Hold2 crimp | SX | OK | - | 1192 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"movedMm":955.1,"positionErrorMm":0,"normalErrorDeg":0}` |
-| 68 | aim | - | - | OK | - | 8309 | `{"screen":[952,487.8],"viewAngleDeg":0,"distance":1.693}` |
-| 69 | move-drag-free (drag libero parete→tetto) | Hold9 rail | TETTO | OK | - | 2901 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"movedMm":399.02,"positionErrorMm":0,"normalErrorDeg":0}` |
-| 70 | aim | - | - | OK | - | 15338 | `{"screen":[952.5,487.8],"viewAngleDeg":0,"distance":2.4}` |
-| 71 | move-drag-free (drag libero pannello→volume) | Hold8 blob | VSOTTO/2 | OK | - | 2347 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"movedMm":768.23,"positionErrorMm":0,"normalErrorDeg":0}` |
-| 72 | aim | - | - | OK | - | 7482 | `{"screen":[951.1,487.7],"viewAngleDeg":0.1,"distance":2.001}` |
-| 73 | move-drag-free (ATTESO RIFIUTO: piede trascinato sopra Hold1) | Hold14 foot | DX | KO | hold-collision | 2176 | `{"status":"invalid-endpoint","message":"Collisione con un'altra presa. Movimento annullato.","shadowVisible":true,"movedMm":0,"positionErrorMm":698.7,"normal...` |
-| 74 | focus | Hold16 jug | - | OK | - | 8830 | `{"screen":[952,484.7],"viewAngleDeg":6.3,"distance":1.4}` |
-| 75 | rotate-click:counterclockwise | Hold16 jug | TETTO | OK | - | 3170 | `{"status":"applied","requested":15,"applied":15,"twistDeltaDeg":15}` |
-| 76 | move-click:up (ATTESO ARRESTO: maniglia sul tetto a click contro la piramide VTETTO) | Hold16 jug | TETTO | KO | path-unresolved | 401 | `{"status":"blocked","message":"Movimento arrestato: impossibile verificare un tratto del percorso.","requested":4,"applied":0,"movedMm":8.02,"results":["bloc...` |
-| 77 | move-click:down (tetto: click in direzione libera) | Hold16 jug | TETTO | OK | - | 1325 | `{"status":"applied","requested":6,"applied":6,"movedMm":60,"results":["applied"]}` |
-| 78 | focus | Hold20 jug | - | OK | - | 13127 | `{"screen":[952,487.8],"viewAngleDeg":6.5,"distance":1.398}` |
-| 79 | rotate-drag | Hold20 jug | TETTO | OK | - | 3725 | `{"status":"committed","message":"Rotazione applicata.","requestedDeg":-90,"previewDeg":90,"twistDeltaDeg":90}` |
-| 80 | move-drag-arrow:left | Hold20 jug | TETTO | OK | - | 2003 | `{"status":"committed","message":"Spostamento applicato.","pixels":60,"previewActive":true,"shadowVisible":true,"movedMm":78.03}` |
-| 81 | rotate-click:clockwise (corno sul tetto) | Hold11 horn | TETTO | OK | - | 6890 | `{"status":"applied","requested":20,"applied":20,"twistDeltaDeg":-20}` |
-| 82 | focus | Hold1 jug | - | OK | - | 12408 | `{"screen":[950.2,487.6],"viewAngleDeg":0.1,"distance":0.601}` |
-| 83 | orbit | - | - | OK | - | 999 | `{"camera":[1.038,0.984,0.98]}` |
-| 84 | focus | Hold3 sloper | - | OK | - | 10195 | `{"screen":[951.6,487.7],"viewAngleDeg":0.1,"distance":0.6}` |
-| 85 | orbit | - | - | OK | - | 1387 | `{"camera":[0.128,1.386,0.935]}` |
-| 86 | focus | Hold16 jug | - | OK | - | 25515 | `{"screen":[952,489.4],"viewAngleDeg":6.6,"distance":0.587}` |
-| 87 | orbit | - | - | OK | - | 948 | `{"camera":[0.193,2.549,1.272]}` |
-| 88 | focus | Hold11 horn | - | OK | - | 10763 | `{"screen":[952,488.2],"viewAngleDeg":6.5,"distance":0.6}` |
-| 89 | orbit | - | - | OK | - | 649 | `{"camera":[0.561,2.606,2.035]}` |
-| 90 | focus | Hold10 flat | - | OK | - | 8452 | `{"screen":[953.2,487.7],"viewAngleDeg":0,"distance":0.599}` |
+| 1 | open | - | - | OK | - | 970 | `{"triMeshTriangles":53,"wallCenter":[0,1.66,0.783],"wallMaxDimension":3.319,"catalogCount":20}` |
+| 2 | aim | - | - | OK | - | 2477 | `{"screen":[952,488],"viewAngleDeg":0.1,"distance":4.2}` |
+| 3 | use | Hold6 foot | - | OK | - | 397 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.5822,1.5417,1.7487],"inView":true,"menuVisible":true,"cameraToHoldM":2.52}` |
+| 4 | attach (A piede sx basso) | Hold6 foot | SX | OK | - | 3880 | `{"status":"applied","message":"Presa agganciata.","requested":[-0.0434,0.2522,0.2659],"faceId":"SX","viewAngleDeg":0.1,"cameraDistance":1.67,"shadowVisible":...` |
+| 5 | use | Hold14 foot | - | OK | - | 456 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.3398,0.2143,0.812],"inView":true,"menuVisible":true,"cameraToHoldM":1.002}` |
+| 6 | attach (A piede dx basso) | Hold14 foot | DX | OK | - | 5674 | `{"status":"applied","message":"Presa agganciata.","requested":[0.5792,0.3533,0.2941],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.664,"shadowVisible":...` |
+| 7 | use | Hold1 jug | - | OK | - | 453 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.1105,0.3198,0.7655],"inView":true,"menuVisible":true,"cameraToHoldM":0.998}` |
+| 8 | attach (A partenza dx) | Hold1 jug | DX | OK | - | 5459 | `{"status":"applied","message":"Presa agganciata.","requested":[0.7141,1.0143,0.4761],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":2.2,"shadowVisible":tr...` |
+| 9 | use | Hold4 pinch | - | OK | - | 511 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.0932,0.9697,1.0982],"inView":true,"menuVisible":true,"cameraToHoldM":1.32}` |
+| 10 | attach (A pinza sx centro) | Hold4 pinch | SX | OK | - | 6265 | `{"status":"applied","message":"Presa agganciata.","requested":[-0.7702,1.1546,0.8402],"faceId":"SX","viewAngleDeg":0.1,"cameraDistance":2.223,"shadowVisible"...` |
+| 11 | use | Hold3 sloper | - | OK | - | 478 | `{"spawnCandidateIndex":0,"selected":true,"position":[-0.2587,1.1018,1.5658],"inView":true,"menuVisible":true,"cameraToHoldM":1.334}` |
+| 12 | attach (A svaso su volume (faccia verso lo spigolo)) | Hold3 sloper | VSPIG/1 | OK | - | 10267 | `{"status":"applied","message":"Presa agganciata.","requested":[0.1571,1.4141,0.3382],"faceId":"VSPIG/1","viewAngleDeg":31.5,"cameraDistance":1.594,"shadowVis...` |
+| 13 | use | Hold2 crimp | - | OK | - | 429 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.5694,1.3938,0.8263],"inView":true,"menuVisible":true,"cameraToHoldM":0.955}` |
+| 14 | attach (A tacca dx vicino allo spigolo interno) | Hold2 crimp | DX | OK | - | 5111 | `{"status":"applied","message":"Presa agganciata.","requested":[0.5129,1.5611,0.3139],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.8,"shadowVisible":tr...` |
+| 15 | use | Hold15 foot | - | OK | - | 443 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.0051,1.5247,0.8232],"inView":true,"menuVisible":true,"cameraToHoldM":1.08}` |
+| 16 | attach (A piede su faccia strapiombante del volume) | Hold15 foot | VSPIG/0 | OK | - | 4468 | `{"status":"applied","message":"Presa agganciata.","requested":[0.0178,0.9434,0.3833],"faceId":"VSPIG/0","viewAngleDeg":0,"cameraDistance":1.399,"shadowVisibl...` |
+| 17 | use | Hold5 pocket | - | OK | - | 511 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.2743,0.6061,0.7488],"inView":true,"menuVisible":true,"cameraToHoldM":0.839}` |
+| 18 | attach (A buco sx alto) | Hold5 pocket | SX | OK | - | 7321 | `{"status":"applied","message":"Presa agganciata.","requested":[-0.6711,2.1758,0.8449],"faceId":"SX","viewAngleDeg":0.1,"cameraDistance":2.197,"shadowVisible"...` |
+| 19 | use | Hold9 rail | - | OK | - | 415 | `{"spawnCandidateIndex":0,"selected":true,"position":[-0.167,2.1231,1.5627],"inView":true,"menuVisible":true,"cameraToHoldM":1.318}` |
+| 20 | attach (A listello dx sotto il tetto) | Hold9 rail | DX | OK | - | 5757 | `{"status":"applied","message":"Presa agganciata.","requested":[0.6478,2.2769,0.4998],"faceId":"DX","viewAngleDeg":0,"cameraDistance":1.8,"shadowVisible":true...` |
+| 21 | use | Hold16 jug | - | OK | - | 406 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.1392,2.2409,1.0084],"inView":true,"menuVisible":true,"cameraToHoldM":1.08}` |
+| 22 | attach (A uscita: maniglia sul tetto vicino allo spigolo) | Hold16 jug | TETTO | OK | - | 7342 | `{"status":"applied","message":"Presa agganciata.","requested":[0.1876,2.5478,0.7274],"faceId":"TETTO","viewAngleDeg":6.4,"cameraDistance":1.798,"shadowVisibl...` |
+| 23 | aim | - | - | OK | - | 5940 | `{"screen":[952,487.3],"viewAngleDeg":0.1,"distance":4}` |
+| 24 | escape | - | - | OK | - | 128 | `{}` |
+| 25 | use | Hold19 foot | - | OK | - | 474 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.4923,1.4532,1.6868],"inView":true,"menuVisible":true,"cameraToHoldM":2.4}` |
+| 26 | attach (B piede dx) | Hold19 foot | DX | OK | - | 7698 | `{"status":"applied","message":"Presa agganciata.","requested":[1.2511,0.5167,0.9777],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.598,"shadowVisible":...` |
+| 27 | use | Hold8 blob | - | OK | - | 558 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.8011,0.4861,1.4308],"inView":true,"menuVisible":true,"cameraToHoldM":0.959}` |
+| 28 | attach (B blob dx) | Hold8 blob | DX | OK | - | 5274 | `{"status":"applied","message":"Presa agganciata.","requested":[1.3188,1.1653,1.0915],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":2.2,"shadowVisible":tr...` |
+| 29 | use | Hold17 crimp | - | OK | - | 458 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.6979,1.1206,1.7136],"inView":true,"menuVisible":true,"cameraToHoldM":1.32}` |
+| 30 | attach (B tacca in rovescio sotto il prisma) | Hold17 crimp | VSOTTO/1 | OK | - | 8014 | `{"status":"applied","message":"Presa agganciata.","requested":[0.9571,1.7931,0.9728],"faceId":"VSOTTO/1","viewAngleDeg":0.1,"cameraDistance":1.493,"shadowVis...` |
+| 31 | use | Hold18 sloper | - | OK | - | 404 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.6628,1.3649,1.2671],"inView":true,"menuVisible":true,"cameraToHoldM":0.896}` |
+| 32 | attach (ATTESO RIFIUTO: stesso punto di Hold1) | Hold18 sloper | DX | KO | hold-collision | 6160 | `{"status":"invalid-target","message":"Collisione con un'altra presa.","requested":[0.7141,1.0143,0.4761],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1....` |
+| 33 | escape | - | - | OK | - | 131 | `{}` |
+| 34 | attach (ATTESO RIFIUTO: 8 cm a lato di Hold1) | Hold18 sloper | DX | KO | hold-collision | 2804 | `{"status":"invalid-target","message":"Collisione con un'altra presa.","requested":[0.7706,1.0143,0.5326],"faceId":"DX","viewAngleDeg":0,"cameraDistance":1.79...` |
+| 35 | attach (B svaso sulla mensola del prisma) | Hold18 sloper | VSOTTO/0 | OK | - | 75124 | `{"status":"applied","message":"Presa agganciata.","requested":[0.9464,2.0927,0.9835],"faceId":"VSOTTO/0","viewAngleDeg":25.2,"cameraDistance":1.565,"shadowVi...` |
+| 36 | use | Hold20 jug | - | OK | - | 574 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.7342,2.3486,1.5139],"inView":true,"menuVisible":true,"cameraToHoldM":0.939}` |
+| 37 | attach (B maniglia sul tetto lato dx) | Hold20 jug | TETTO | OK | - | 9502 | `{"status":"applied","message":"Presa agganciata.","requested":[0.8502,2.592,1.2261],"faceId":"TETTO","viewAngleDeg":6.5,"cameraDistance":1.7,"shadowVisible":...` |
+| 38 | use | Hold13 duotex | - | OK | - | 474 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.8516,1.9256,1.3616],"inView":true,"menuVisible":true,"cameraToHoldM":1.02}` |
+| 39 | attach (B duotex su piramide del tetto (faccia verso +Z)) | Hold13 duotex | VTETTO/1 | OK | - | 9428 | `{"status":"applied","message":"Presa agganciata.","requested":[0.0941,2.5402,1.3987],"faceId":"VTETTO/1","viewAngleDeg":0,"cameraDistance":1.304,"shadowVisib...` |
+| 40 | use | Hold12 dual | - | OK | - | 453 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.2237,2.1461,1.7151],"inView":true,"menuVisible":true,"cameraToHoldM":0.783}` |
+| 41 | attach (B dual su piramide del tetto (faccia verso lo spigolo, normale con Z<0)) | Hold12 dual | VTETTO/3 | OK | - | 18065 | `{"status":"applied","message":"Presa agganciata.","requested":[0.0821,2.5004,0.9436],"faceId":"VTETTO/3","viewAngleDeg":0.1,"cameraDistance":0.896,"shadowVis...` |
+| 42 | use | Hold11 horn | - | OK | - | 521 | `{"spawnCandidateIndex":0,"selected":true,"position":[-0.0065,2.196,0.7765],"inView":true,"menuVisible":true,"cameraToHoldM":0.538}` |
+| 43 | attach (B corno sul tetto vicino al labbro) | Hold11 horn | TETTO | OK | - | 15125 | `{"status":"applied","message":"Presa agganciata.","requested":[0.5553,2.6099,1.4339],"faceId":"TETTO","viewAngleDeg":6.5,"cameraDistance":1.699,"shadowVisibl...` |
+| 44 | use | Hold10 flat | - | OK | - | 461 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.5567,1.9441,1.569],"inView":true,"menuVisible":true,"cameraToHoldM":1.019}` |
+| 45 | attach (B piatta sul labbro) | Hold10 flat | LABBRO | OK | - | 4632 | `{"status":"applied","message":"Presa agganciata.","requested":[0.0009,2.8295,1.5486],"faceId":"LABBRO","viewAngleDeg":0,"cameraDistance":1.8,"shadowVisible":...` |
+| 46 | use | Hold7 macro | - | OK | - | 461 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.0086,2.8294,2.2686],"inView":true,"menuVisible":true,"cameraToHoldM":1.08}` |
+| 47 | attach (ATTESO RIFIUTO: macro a 17 cm dallo spigolo interno) | Hold7 macro | SX | KO | wall-collision | 13102 | `{"status":"invalid-target","message":"Collisione con la parete.","requested":[0.1742,2.0819,0.2463],"faceId":"SX","viewAngleDeg":0,"cameraDistance":1.998,"sh...` |
+| 48 | escape | - | - | OK | - | 113 | `{}` |
+| 49 | attach (macro separata dallo spigolo (58 cm)) | Hold7 macro | SX | OK | - | 4678 | `{"status":"applied","message":"Presa agganciata.","requested":[-0.16,2.1241,0.4833],"faceId":"SX","viewAngleDeg":0.1,"cameraDistance":2.008,"shadowVisible":t...` |
+| 50 | aim | - | - | OK | - | 4436 | `{"screen":[951.8,487.4],"viewAngleDeg":0.1,"distance":4.001}` |
+| 51 | escape | - | - | OK | - | 122 | `{}` |
+| 52 | focus | Hold4 pinch | - | OK | - | 4737 | `{"screen":[950.3,489],"viewAngleDeg":0.2,"distance":1.401}` |
+| 53 | move-click:right | Hold4 pinch | - | OK | - | 809 | `{"status":"applied","requested":5,"applied":5,"movedMm":50,"results":["applied"]}` |
+| 54 | move-click:up | Hold4 pinch | - | OK | - | 352 | `{"status":"applied","requested":3,"applied":3,"movedMm":30,"results":["applied"]}` |
+| 55 | move-drag-arrow:left | Hold4 pinch | - | OK | - | 974 | `{"status":"committed","message":"Spostamento applicato.","pixels":80,"previewActive":true,"shadowVisible":true,"movedMm":104.29}` |
+| 56 | move-drag-free | Hold4 pinch | - | OK | - | 1164 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"grabOffsetPx":0.4,"movedMm":134.09}` |
+| 57 | rotate-click:clockwise | Hold4 pinch | - | OK | - | 1510 | `{"status":"applied","requested":10,"applied":10,"twistDeltaDeg":-10}` |
+| 58 | rotate-drag | Hold4 pinch | - | OK | - | 1315 | `{"status":"committed","message":"Rotazione applicata.","requestedDeg":60,"previewDeg":-59.99999999999999,"twistDeltaDeg":-60}` |
+| 59 | focus | Hold7 macro | - | OK | - | 7933 | `{"screen":[952.2,487.5],"viewAngleDeg":0,"distance":2.014}` |
+| 60 | move-click:right (ATTESO ARRESTO: macro a click verso lo spigolo interno) | Hold7 macro | SX | KO | wall-collision | 4152 | `{"status":"blocked","message":"Movimento arrestato al contatto con la parete.","requested":40,"applied":30,"movedMm":304.67,"results":["applied","blocked:wal...` |
+| 61 | move-click:left (separo la macro dallo spigolo) | Hold7 macro | SX | OK | - | 847 | `{"status":"applied","requested":6,"applied":6,"movedMm":60,"results":["applied"]}` |
+| 62 | aim | - | - | OK | - | 5070 | `{"screen":[952,487.6],"viewAngleDeg":0.1,"distance":2.6}` |
+| 63 | move-click:left (ATTESO ARRESTO: tacca a click verso lo spigolo interno) | Hold2 crimp | DX | KO | wall-collision | 3213 | `{"status":"blocked","message":"Movimento arrestato al contatto con la parete.","requested":35,"applied":22,"movedMm":229.81,"results":["applied","blocked:wal...` |
+| 64 | move-drag-arrow:left (drag della freccia sinistra oltre lo spigolo interno (DX→SX)) | Hold2 crimp | - | OK | - | 1254 | `{"status":"committed","message":"Spostamento applicato.","pixels":170,"previewActive":true,"shadowVisible":true,"movedMm":510.63}` |
+| 65 | move-drag-free (drag libero di ritorno su DX vicino allo spigolo) | Hold2 crimp | DX | OK | - | 1458 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"grabOffsetPx":3.8,"movedMm":534.65,"positionErrorMm":0.3,"normalErrorDeg":0}` |
+| 66 | aim | - | - | OK | - | 2514 | `{"screen":[949.1,488],"viewAngleDeg":0.2,"distance":2.6}` |
+| 67 | move-drag-free (drag libero attraverso lo spigolo DX→SX) | Hold2 crimp | SX | OK | - | 1437 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"grabOffsetPx":2.7,"movedMm":955.08,"positionErrorMm":0.3,"normalErrorDeg":0}` |
+| 68 | aim | - | - | OK | - | 7440 | `{"screen":[952,488.2],"viewAngleDeg":0.1,"distance":1.693}` |
+| 69 | move-drag-free (drag libero parete→tetto) | Hold9 rail | TETTO | OK | - | 1941 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"grabOffsetPx":4.5,"movedMm":398.74,"positionErrorMm":0.4,"normalErrorDeg":0}` |
+| 70 | aim | - | - | OK | - | 11591 | `{"screen":[952.5,487.6],"viewAngleDeg":0,"distance":2.4}` |
+| 71 | move-drag-free (drag libero pannello→volume) | Hold8 blob | VSOTTO/2 | OK | - | 1420 | `{"status":"committed","message":"Spostamento applicato.","shadowVisible":true,"grabOffsetPx":3.1,"movedMm":767.5,"positionErrorMm":0.7,"normalErrorDeg":0}` |
+| 72 | aim | - | - | OK | - | 3777 | `{"screen":[951.1,487.8],"viewAngleDeg":0.1,"distance":2.001}` |
+| 73 | move-drag-free (ATTESO RIFIUTO: piede trascinato sopra Hold1) | Hold14 foot | DX | KO | hold-collision | 1418 | `{"status":"invalid-endpoint","message":"Collisione con un'altra presa. Movimento annullato.","shadowVisible":true,"grabOffsetPx":1.2,"movedMm":0,"positionErr...` |
+| 74 | focus | Hold16 jug | - | OK | - | 7820 | `{"screen":[952,485],"viewAngleDeg":6.4,"distance":1.4}` |
+| 75 | rotate-click:counterclockwise | Hold16 jug | TETTO | OK | - | 3118 | `{"status":"applied","requested":15,"applied":15,"twistDeltaDeg":15}` |
+| 76 | move-click:up (ATTESO ARRESTO: maniglia sul tetto a click contro la piramide VTETTO) | Hold16 jug | TETTO | KO | wall-collision | 533 | `{"status":"blocked","message":"Movimento arrestato al contatto con la parete.","requested":4,"applied":0,"movedMm":8.34,"results":["blocked:wall-collision"],...` |
+| 77 | move-click:down (tetto: click in direzione libera) | Hold16 jug | TETTO | OK | - | 1189 | `{"status":"applied","requested":6,"applied":6,"movedMm":60,"results":["applied"]}` |
+| 78 | focus | Hold20 jug | - | OK | - | 13302 | `{"screen":[952,487.8],"viewAngleDeg":6.5,"distance":1.398}` |
+| 79 | rotate-drag | Hold20 jug | TETTO | OK | - | 2778 | `{"status":"committed","message":"Rotazione applicata.","requestedDeg":-90,"previewDeg":90,"twistDeltaDeg":90}` |
+| 80 | move-drag-arrow:left | Hold20 jug | TETTO | OK | - | 1485 | `{"status":"committed","message":"Spostamento applicato.","pixels":60,"previewActive":true,"shadowVisible":true,"movedMm":78.03}` |
+| 81 | rotate-click:clockwise (corno sul tetto) | Hold11 horn | TETTO | OK | - | 3495 | `{"status":"applied","requested":20,"applied":20,"twistDeltaDeg":-20}` |
+| 82 | focus | Hold1 jug | - | OK | - | 9803 | `{"screen":[950.2,488.6],"viewAngleDeg":0.2,"distance":0.601}` |
+| 83 | orbit | - | - | OK | - | 863 | `{"camera":[1.038,0.985,0.98]}` |
+| 84 | focus | Hold3 sloper | - | OK | - | 7941 | `{"screen":[951.6,487.7],"viewAngleDeg":0.1,"distance":0.6}` |
+| 85 | orbit | - | - | OK | - | 833 | `{"camera":[0.128,1.386,0.935]}` |
+| 86 | focus | Hold16 jug | - | OK | - | 20454 | `{"screen":[952,489.4],"viewAngleDeg":6.6,"distance":0.587}` |
+| 87 | orbit | - | - | OK | - | 1088 | `{"camera":[0.193,2.549,1.273]}` |
+| 88 | focus | Hold11 horn | - | OK | - | 12582 | `{"screen":[952,488.4],"viewAngleDeg":6.5,"distance":0.6}` |
+| 89 | orbit | - | - | OK | - | 707 | `{"camera":[0.561,2.605,2.035]}` |
+| 90 | focus | Hold10 flat | - | OK | - | 8839 | `{"screen":[953.2,487.7],"viewAngleDeg":0,"distance":0.599}` |
 | 91 | orbit | - | - | OK | - | 941 | `{"camera":[0.596,2.829,1.624]}` |
-| 92 | focus | Hold12 dual | - | OK | - | 68735 | `{"screen":[971,469],"viewAngleDeg":1.4,"distance":0.521}` |
-| 93 | orbit | - | - | OK | - | 919 | `{"camera":[-0.213,2.938,0.368]}` |
-| 94 | focus | Hold17 crimp | - | OK | - | 22875 | `{"screen":[952,490.4],"viewAngleDeg":0.2,"distance":0.607}` |
-| 95 | orbit | - | - | OK | - | 558 | `{"camera":[0.561,1.835,1.368]}` |
-| 96 | aim | - | - | OK | - | 14163 | `{"screen":[952,487.7],"viewAngleDeg":0.1,"distance":2.994}` |
-| 97 | select | Hold6 foot | - | OK | - | 225 | `{"attempt":0}` |
-| 98 | move-click:up | Hold6 foot | - | OK | - | 579 | `{"status":"applied","requested":2,"applied":2,"movedMm":20,"results":["applied"]}` |
-| 99 | focus | Hold6 foot | - | OK | - | 2766 | `{"screen":[952,487.5],"viewAngleDeg":0.1,"distance":0.504}` |
-| 100 | rotate-click:clockwise | Hold6 foot | - | OK | - | 942 | `{"status":"applied","requested":5,"applied":5,"twistDeltaDeg":-5}` |
-| 101 | escape | - | - | OK | - | 134 | `{}` |
-| 102 | detach (sgancio (tetto → labbro)) | Hold16 jug | - | OK | - | 22896 | `{"status":"applied","message":"Presa sganciata."}` |
-| 103 | aim | - | - | OK | - | 5416 | `{"screen":[952,487.7],"viewAngleDeg":0,"distance":4.2}` |
-| 104 | attach (riaggancio (tetto → labbro)) | Hold16 jug | LABBRO | OK | - | 5157 | `{"status":"applied","message":"Presa agganciata.","requested":[0.9276,2.9695,1.5394],"faceId":"LABBRO","viewAngleDeg":0,"cameraDistance":1.802,"shadowVisible...` |
-| 105 | detach (sgancio (diedro basso → DX vicino allo spigolo)) | Hold2 crimp | - | OK | - | 7307 | `{"status":"applied","message":"Presa sganciata."}` |
-| 106 | aim | - | - | OK | - | 4627 | `{"screen":[952,487.7],"viewAngleDeg":0.1,"distance":3.968}` |
-| 107 | attach (riaggancio (diedro basso → DX vicino allo spigolo)) | Hold2 crimp | DX | OK | - | 5027 | `{"status":"applied","message":"Presa agganciata.","requested":[0.4724,1.3075,0.2554],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.8,"shadowVisible":tr...` |
-| 108 | remove | Hold19 foot | - | OK | - | 15181 | `{"feedback":"Hold19 riportata nel catalogo."}` |
-| 109 | use (ATTESO RIFIUTO: secondo esemplare dello stesso modello gia in scena) | Hold1 jug | - | KO | not-in-catalog | 20 | `{"feedback":"Hold19 riportata nel catalogo."}` |
-| 110 | use | Hold19 foot | - | OK | - | 481 | `{"spawnCandidateIndex":0,"selected":true,"position":[0,1.6597,2.3789]}` |
-| 111 | menu:Aggancia | - | - | OK | - | 1344 | `{"mode":"attach-targeting"}` |
-| 112 | escape (Escape durante il targeting di aggancio) | - | - | OK | - | 126 | `{}` |
-| 113 | attach (piede riusato dopo Rimuovi) | Hold19 foot | DX | OK | - | 4990 | `{"status":"applied","message":"Presa agganciata.","requested":[1.4659,0.3123,1.1779],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.6,"shadowVisible":tr...` |
-| 114 | focus | Hold1 jug | - | OK | - | 5986 | `{"screen":[951.7,487.7],"viewAngleDeg":0.1,"distance":1.5}` |
-| 115 | escape-mid-drag (Escape a meta drag: posa invariata attesa) | Hold1 jug | DX | OK | - | 1707 | `{"previewDuring":true,"movedMm":0,"modeAfterEscape":"idle","mode":"idle","selected":null,"orbitControlsEnabled":true,"previewObjects":0}` |
-| 116 | details | Hold7 macro | - | OK | - | 7941 | `{"screenshot":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screen...` |
-| 117 | details | Hold12 dual | - | OK | - | 1360 | `{"screenshot":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screen...` |
-| 118 | details | Hold6 foot | - | OK | - | 5397 | `{"screenshot":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screen...` |
-| 119 | escape | - | - | OK | - | 180 | `{}` |
-| 120 | aim | - | - | OK | - | 4485 | `{"screen":[951.9,487.7],"viewAngleDeg":0.1,"distance":3.5}` |
-| 121 | orbit | - | - | OK | - | 836 | `{"camera":[2.563,1.25,2.771]}` |
-| 122 | orbit | - | - | OK | - | 752 | `{"camera":[-2.555,1.25,2.101]}` |
-| 123 | zoom | - | - | OK | - | 400 | `{"camera":[-1.495,1.25,1.357]}` |
-| 124 | zoom | - | - | OK | - | 428 | `{"camera":[-2.555,1.25,2.101]}` |
-| 125 | aim | - | - | OK | - | 10619 | `{"screen":[952,487.8],"viewAngleDeg":0,"distance":2.196}` |
-| 126 | aim | - | - | OK | - | 4646 | `{"screen":[952.1,487.7],"viewAngleDeg":0,"distance":4.598}` |
-| 127 | generate-image (export frontale nel diedro) | - | - | OK | - | 1802 | `{"path":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screenshots\...` |
-| 128 | aim | - | - | OK | - | 10931 | `{"screen":[952,487.8],"viewAngleDeg":0,"distance":2.699}` |
-| 129 | generate-image (export dal basso verso il tetto) | - | - | OK | - | 1337 | `{"path":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screenshots\...` |
+| 92 | focus | Hold12 dual | - | OK | - | 78053 | `{"screen":[972.2,469],"viewAngleDeg":1.4,"distance":0.523}` |
+| 93 | orbit | - | - | OK | - | 567 | `{"camera":[-0.214,2.942,0.364]}` |
+| 94 | focus | Hold17 crimp | - | OK | - | 21244 | `{"screen":[952,490.8],"viewAngleDeg":0.2,"distance":0.608}` |
+| 95 | orbit | - | - | OK | - | 609 | `{"camera":[0.561,1.835,1.369]}` |
+| 96 | aim | - | - | OK | - | 11001 | `{"screen":[952,487.1],"viewAngleDeg":0.1,"distance":2.994}` |
+| 97 | select | Hold6 foot | - | OK | - | 173 | `{"attempt":0}` |
+| 98 | move-click:up | Hold6 foot | - | OK | - | 399 | `{"status":"applied","requested":2,"applied":2,"movedMm":20,"results":["applied"]}` |
+| 99 | focus | Hold6 foot | - | OK | - | 2459 | `{"screen":[952,491.2],"viewAngleDeg":0.2,"distance":0.504}` |
+| 100 | rotate-click:clockwise | Hold6 foot | - | OK | - | 887 | `{"status":"applied","requested":5,"applied":5,"twistDeltaDeg":-5}` |
+| 101 | escape | - | - | OK | - | 193 | `{}` |
+| 102 | detach (sgancio (tetto → labbro)) | Hold16 jug | - | OK | - | 19514 | `{"status":"applied","message":"Presa sganciata."}` |
+| 103 | aim | - | - | OK | - | 3849 | `{"screen":[952,487.4],"viewAngleDeg":0.1,"distance":4.2}` |
+| 104 | attach (riaggancio (tetto → labbro)) | Hold16 jug | LABBRO | OK | - | 4582 | `{"status":"applied","message":"Presa agganciata.","requested":[0.9276,2.9695,1.5394],"faceId":"LABBRO","viewAngleDeg":0.1,"cameraDistance":1.802,"shadowVisib...` |
+| 105 | detach (sgancio (diedro basso → DX vicino allo spigolo)) | Hold2 crimp | - | OK | - | 6359 | `{"status":"applied","message":"Presa sganciata."}` |
+| 106 | aim | - | - | OK | - | 4020 | `{"screen":[952,487.5],"viewAngleDeg":0.1,"distance":3.968}` |
+| 107 | attach (riaggancio (diedro basso → DX vicino allo spigolo)) | Hold2 crimp | DX | OK | - | 3515 | `{"status":"applied","message":"Presa agganciata.","requested":[0.4724,1.3075,0.2554],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.8,"shadowVisible":tr...` |
+| 108 | remove | Hold19 foot | - | OK | - | 11514 | `{"feedback":"Hold19 riportata nel catalogo."}` |
+| 109 | use (ATTESO RIFIUTO: secondo esemplare dello stesso modello gia in scena) | Hold1 jug | - | KO | not-in-catalog | 36 | `{"feedback":"Hold19 riportata nel catalogo."}` |
+| 110 | use | Hold19 foot | - | OK | - | 468 | `{"spawnCandidateIndex":0,"selected":true,"position":[0.5447,0.466,1.6836],"inView":true,"menuVisible":true,"cameraToHoldM":1.5}` |
+| 111 | menu:Aggancia | - | - | OK | - | 157 | `{"mode":"attach-targeting"}` |
+| 112 | escape (Escape durante il targeting di aggancio) | - | - | OK | - | 180 | `{}` |
+| 113 | attach (piede riusato dopo Rimuovi) | Hold19 foot | DX | OK | - | 4084 | `{"status":"applied","message":"Presa agganciata.","requested":[1.4659,0.3123,1.1779],"faceId":"DX","viewAngleDeg":0.1,"cameraDistance":1.6,"shadowVisible":tr...` |
+| 114 | focus | Hold1 jug | - | OK | - | 5800 | `{"screen":[951.7,487.8],"viewAngleDeg":0.1,"distance":1.5}` |
+| 115 | escape-mid-drag (Escape a meta drag: posa invariata attesa) | Hold1 jug | DX | OK | - | 1701 | `{"previewDuring":true,"movedMm":0,"modeAfterEscape":"idle","mode":"idle","selected":null,"orbitControlsEnabled":true,"previewObjects":0}` |
+| 116 | details | Hold7 macro | - | OK | - | 7861 | `{"screenshot":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screen...` |
+| 117 | details | Hold12 dual | - | KO | select-failed | 11558 | `{"selected":null}` |
+| 118 | details | Hold6 foot | - | OK | - | 8151 | `{"screenshot":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screen...` |
+| 119 | escape | - | - | OK | - | 160 | `{}` |
+| 120 | aim | - | - | OK | - | 4564 | `{"screen":[951.9,487.5],"viewAngleDeg":0.1,"distance":3.5}` |
+| 121 | orbit | - | - | OK | - | 790 | `{"camera":[2.563,1.249,2.771]}` |
+| 122 | orbit | - | - | OK | - | 816 | `{"camera":[-2.555,1.249,2.101]}` |
+| 123 | zoom | - | - | OK | - | 425 | `{"camera":[-1.495,1.25,1.357]}` |
+| 124 | zoom | - | - | OK | - | 394 | `{"camera":[-2.555,1.249,2.101]}` |
+| 125 | aim | - | - | OK | - | 9612 | `{"screen":[952,488.3],"viewAngleDeg":0.1,"distance":2.196}` |
+| 126 | aim | - | - | OK | - | 4626 | `{"screen":[952.1,487.4],"viewAngleDeg":0,"distance":4.598}` |
+| 127 | generate-image (export frontale nel diedro) | - | - | OK | - | 1832 | `{"path":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screenshots\...` |
+| 128 | aim | - | - | OK | - | 10123 | `{"screen":[952,487.8],"viewAngleDeg":0,"distance":2.699}` |
+| 129 | generate-image (export dal basso verso il tetto) | - | - | OK | - | 977 | `{"path":"C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-3-diedro-tetto\\screenshots\...` |
 
 ## Errori console / rete
 
@@ -358,15 +360,64 @@ Nessuno.
 - [screenshots/49-riagganciata-Hold2.png](screenshots/49-riagganciata-Hold2.png) — Hold2 riagganciata su DX: ok
 - [screenshots/50-catalogo-senza-doppioni.png](screenshots/50-catalogo-senza-doppioni.png) — Catalogo: le prese in scena non sono piu disponibili (un solo esemplare per modello)
 - [screenshots/51-escape-a-meta-drag.png](screenshots/51-escape-a-meta-drag.png) — Drag della freccia in corso (shadow gialla) un attimo prima di Escape
-- [screenshots/55-camera-faccia-sx.png](screenshots/55-camera-faccia-sx.png) — Orbita di 45 gradi: faccia sinistra di fronte
-- [screenshots/56-camera-faccia-dx.png](screenshots/56-camera-faccia-dx.png) — Orbita opposta: faccia destra di fronte
-- [screenshots/57-camera-zoom-dentro.png](screenshots/57-camera-zoom-dentro.png) — Zoom al massimo dentro il diedro
-- [screenshots/58-camera-tetto-dal-basso.png](screenshots/58-camera-tetto-dal-basso.png) — Tetto visto dal basso
-- [screenshots/59-insieme-finale.png](screenshots/59-insieme-finale.png) — Vista d'insieme finale (prima dell'export frontale)
+- [screenshots/54-camera-faccia-sx.png](screenshots/54-camera-faccia-sx.png) — Orbita di 45 gradi: faccia sinistra di fronte
+- [screenshots/55-camera-faccia-dx.png](screenshots/55-camera-faccia-dx.png) — Orbita opposta: faccia destra di fronte
+- [screenshots/56-camera-zoom-dentro.png](screenshots/56-camera-zoom-dentro.png) — Zoom al massimo dentro il diedro
+- [screenshots/57-camera-tetto-dal-basso.png](screenshots/57-camera-tetto-dal-basso.png) — Tetto visto dal basso
+- [screenshots/58-insieme-finale.png](screenshots/58-insieme-finale.png) — Vista d'insieme finale (prima dell'export frontale)
 - [screenshots/guida-frontale.jpg](screenshots/guida-frontale.jpg) — JPG esportato: frontale nel diedro
 - [screenshots/guida-tetto.jpg](screenshots/guida-tetto.jpg) — JPG esportato: dal basso verso il tetto
 
-## Analisi
+## Esito dopo le correzioni (2026-12-09)
+
+Riesecuzione di `scenario.mjs` contro l'app con le correzioni `DEC-030`/`DEC-031` (backend `api-publish-2`). Due esecuzioni complete; quella di riferimento (`REPORT.md`, `results.json`, `screenshots/`) è la seconda. Lo storico è in `results-prima.json`, `REPORT-prima.md`, `screenshots-prima/`.
+
+### Numeri prima/dopo
+
+| | Prima | Dopo (esec. 1) | Dopo (esec. 2, riferimento) |
+|---|---|---|---|
+| Azioni | 129 | 129 | 129 |
+| Riuscite | 121 | 120 | 120 |
+| Esiti KO | 8 | 9 | 9 |
+| Rifiuti per motivo | path-unresolved 3, hold-collision 3, wall-collision 1, not-in-catalog 1 | wall-collision 4, hold-collision 3, not-in-catalog 1, select-failed 1 | uguale all'esec. 1 |
+| Errori console/rete | 0 | 0 | 0 |
+| Durata totale | 656 s | 763 s | 691 s |
+| `Utilizza` riusciti con presa in vista e popup visibile | non misurato | 21/21 | 21/21 |
+
+Su questa parete la ricerca della presa non era misurata come azione separata: la faceva il kit dentro `select`/`clickMenu`. Il tempo totale è salito di 35 s, per lo più in `attach` (253 s contro 187 s per 26 agganci). Il motivo non è stato isolato.
+
+### Difetti della prima analisi
+
+| Id | Difetto | Stato | Evidenza (esecuzione 2) |
+|---|---|---|---|
+| D1 | Arresto a click contro l'altra faccia o un volume riportato come `path-unresolved` | **RISOLTO** | 3 casi su 3 ora `wall-collision`, "Movimento arrestato al contatto con la parete.", `blocker: wall`, penetrazione 5 mm: macro verso lo spigolo 30/40 passi (si ferma a 0,271 m); tacca 22/35; maniglia sul tetto contro la piramide 0/4. |
+| D2 | Orientamento sulle facce rivolte in basso (VTETTO/3 a 132°, VTETTO/1 a 10°, rovescio e mensola del prisma a 17–20°) | **RISOLTO** | All'aggancio "alto" a 0° dalla salita lungo la superficie su VTETTO/3 (Hold12), VTETTO/1 (Hold13), VSOTTO/1 (Hold17), VSOTTO/0 (Hold18), VSPIG/0 e VSPIG/1. Sul tetto quasi orizzontale l'alto punta a +Z (verso il labbro): 5,6° dal riferimento dello scenario, che è la bisettrice del diedro e non +Z. Visivo: `13-B-dual-volume-tetto-retro` (i due corpi dritti sulla faccia rovescia). |
+| D3 | La freccia "su" copre `Sgancia` | **RISOLTO** | Misura DOM aggiunta: macro Hold7 in Sposta da 2 m e piede Hold6 in Sposta da 3 m, sovrapposizioni "nessuna", nulla fuori dal canvas (`20-macro-contro-spigolo`, `44-piede-lontano-frecce`). |
+| D4 | Il drag della freccia non resta sulla superficie di partenza | **NON RISOLTO** (non affrontato) | Come prima: 170 px a sinistra, 511 mm di spostamento, la presa finisce su VSPIG/2 ruotata di 23,4°. |
+| D5 | Orientamento dopo un drag diverso da quello dopo un aggancio | **LIMITE** invariato (per progetto: il drag trasporta l'orientamento) | Listello trascinato DX→TETTO: twist 42,3°, 36,7° dal riferimento; DX→SX 5,3°; DX→VSOTTO/2 2,9°. |
+| — | Zoom verso l'interno del diedro "fermo a 2,2 m" | **NON MISURATO** dallo scenario | `zoom(-900)` dà ancora 2,207 m camera-target, ma la stessa rotella dà lo stesso valore prima e dopo: lo scenario non porta la camera al limite. Il limite di 0,05 m è misurato sulla parete 1 (0,050 m). |
+| — | Prese di 2–4 cm poco visibili nel JPG | **LIMITE NOTO NON AFFRONTATO** | `guida-frontale.jpg`, `guida-tetto.jpg`: piedi di pochi pixel. |
+
+### Nuovo KO: `details` di Hold12 → `select-failed` (#117)
+
+In entrambe le esecuzioni il kit non riesce a selezionare la presa a due corpi Hold12 sulla faccia rovescia VTETTO/3 al momento di `Dettagli` (prima riusciva).
+
+Una sonda breve (stack isolato, solo Hold12 agganciata su VTETTO/3) mostra che la presa **è selezionabile**. Inquadrata da 0,9 m, 9 punti di click su 27 attorno al contatto la selezionano; da 1,5 m, 12 su 27. `selectHold` del kit riesce al primo tentativo in entrambi i casi.
+
+Probabile spiegazione, non dimostrata: con lo spawn nel campo visivo il punto di presa che l'app calcola alla nascita (`pickPointLocal`, `wallScene.ts:1605`) cade su un lato della presa che dopo l'aggancio sulla faccia rovescia resta coperto dalla piramide. Prima il click passava attraverso la parete, ora non più (correzione 3). Il resto viene dalla camera in cui si trova lo scenario in quel momento. **Non è stato riprodotto un difetto dell'app.**
+
+### Verifica visiva
+
+- `13-B-dual-volume-tetto-retro`: Hold12 dritta e appoggiata sulla faccia rovescia della piramide del tetto.
+- `guida-tetto.jpg`: tetto dal basso leggibile, prese appoggiate e orientate verso il labbro, nessun overlay.
+
+### Modifiche allo scenario
+
+- Misura DOM delle sovrapposizioni maniglie/popup (`overlayProbe`), chiamata in due punti.
+- Testo della nota sullo zoom aggiornato al nuovo minimo.
+
+
+## Analisi originale (prima delle correzioni, storico)
 
 (Sezione scritta a mano dopo aver guardato gli screenshot; `scenario.mjs` la riaccoda a `REPORT.md` a ogni esecuzione.)
 

@@ -99,6 +99,24 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     if (shotName) await shot(shotName, `${id} (${typeOf(id)}) su ${target.faceId}: ${attached.ok ? 'agganciata' : `RIFIUTATA (${attached.reason})`}`);
     return attached;
   };
+  /** 2026-12-09: misura nel DOM sovrapposizioni maniglie/popup ed elementi fuori dal canvas (difetto D3 della prima analisi). */
+  const overlayProbe = async (label) => {
+    const data = await sim.page.evaluate(() => {
+      const shown = (el) => !el.closest('[hidden]') && el.getBoundingClientRect().width > 0;
+      const canvas = document.querySelector('[data-scene-canvas]').getBoundingClientRect();
+      const buttons = [...document.querySelectorAll('[data-context-menu] [data-action]')].filter(shown).map((el) => ({ name: el.dataset.action, r: el.getBoundingClientRect() }));
+      const handles = [...document.querySelectorAll('[data-move],[data-rotate]')].filter(shown).map((el) => ({ name: el.dataset.move ?? el.dataset.rotate, r: el.getBoundingClientRect() }));
+      const overlaps = [];
+      for (const b of buttons) for (const h of handles) {
+        const w = Math.min(b.r.right, h.r.right) - Math.max(b.r.left, h.r.left);
+        const t = Math.min(b.r.bottom, h.r.bottom) - Math.max(b.r.top, h.r.top);
+        if (w > 0 && t > 0) overlaps.push(`${h.name}∩${b.name}=${Math.round(w)}×${Math.round(t)}px`);
+      }
+      const outside = [...buttons, ...handles].filter(({ r }) => r.left < canvas.left || r.top < canvas.top || r.right > canvas.right || r.bottom > canvas.bottom).map((e) => e.name);
+      return { buttons: buttons.length, handles: handles.map((h) => h.name), overlaps, outside };
+    });
+    report.note(`Overlay [${label}]: pulsanti ${data.buttons}, maniglie ${data.handles.join('/') || 'nessuna'}; sovrapposizioni ${data.overlaps.join('; ') || 'nessuna'}; fuori dal canvas ${data.outside.join(', ') || 'nessuno'}.`);
+  };
   const diag = async () => { const scene = await sim.state(); return { last: scene.lastActionResult, pose: scene.lastPoseDiagnostic && { blocker: scene.lastPoseDiagnostic.blocker, penetrationMm: Math.round(scene.lastPoseDiagnostic.penetrationMeters * 1e5) / 100, toleranceMm: Math.round(scene.lastPoseDiagnostic.toleranceMeters * 1e5) / 100, uncertain: scene.lastPoseDiagnostic.uncertain } }; };
 
   try {
@@ -189,6 +207,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
       const distanceToCorner = contact ? len(sub(contact, cornerAt((contact[1]) / DX.vertices[3][1]))) : null;
       report.note(`Macro a click verso lo spigolo: applicati ${macroPush.detail.applied}/${macroPush.detail.requested} passi, motivo ${macroPush.reason}, distanza finale contatto-spigolo ${distanceToCorner?.toFixed(3)} m; ${JSON.stringify(await diag())}`);
     }
+    await overlayProbe('macro Hold7, modalita Sposta, 2 m');
     await shot('macro-contro-spigolo', 'Macro spinta a click verso lo spigolo interno: arresto contro la faccia destra');
     A(await sim.moveStep('Hold7', 'left', 6), { faceId: 'SX', label: 'separo la macro dallo spigolo' });
 
@@ -280,6 +299,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     A(await sim.selectHold('Hold6'));
     await shot('piede-lontano-popup', 'Piede Hold6 selezionato da 3 m: popup');
     A(await sim.moveStep('Hold6', 'up', 2));
+    await overlayProbe('piede Hold6, modalita Sposta, 3 m');
     await shot('piede-lontano-frecce', 'Piede Hold6 in Sposta da 3 m: frecce');
     A(await sim.focusHold('Hold6', { distance: 0.5 }));
     A(await sim.rotateStep('Hold6', 'clockwise', 5));
@@ -360,7 +380,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     A(await sim.zoom(-900));
     {
       const scene = await sim.state();
-      report.note(`Zoom massimo verso l'interno del diedro: distanza camera-target ${len(sub(scene.cameraPosition, scene.controlsTarget)).toFixed(3)} m (minimo app = 5% della dimensione massima = ${(scene.wallMaxDimension * 0.05).toFixed(3)} m); camera ${r3(scene.cameraPosition)}.`);
+      report.note(`Zoom massimo verso l'interno del diedro: distanza camera-target ${len(sub(scene.cameraPosition, scene.controlsTarget)).toFixed(3)} m (minimo app dopo DEC-030 = 0.05 m; prima era il 5% della dimensione massima = ${(scene.wallMaxDimension * 0.05).toFixed(3)} m); camera ${r3(scene.cameraPosition)}.`);
     }
     await shot('camera-zoom-dentro', 'Zoom al massimo dentro il diedro');
     A(await sim.zoom(900));

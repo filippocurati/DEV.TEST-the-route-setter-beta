@@ -143,7 +143,10 @@ export async function openApp(options) {
     }
     return null;
   }
-  /** Orbita di (dx,dy) pixel: sinistro in idle, Shift+destro nelle altre modalita (il sinistro e riservato). */
+  /**
+   * Orbita di (dx,dy) pixel. Mappatura dell'app (DEC-030): in idle sinistro; in `attach-targeting` destro
+   * (il sinistro e riservato); nelle altre modalita Shift+destro (destro = pan, il modificatore lo trasforma in orbita).
+   */
   async function orbitPixels(dx, dy) {
     const limit = 260;
     const parts = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / limit));
@@ -152,11 +155,12 @@ export async function openApp(options) {
       if (Math.hypot(delta.x, delta.y) < 5) return true;
       const path = await findCanvasStart(delta);
       if (!path) return false;
-      const idle = (await state()).interactionMode === 'idle';
-      await dragMouse(path.start, path.end, idle ? {} : { button: 'right', shift: true });
+      const mode = (await state()).interactionMode;
+      await dragMouse(path.start, path.end, mode === 'idle' ? {} : mode === 'attach-targeting' ? { button: 'right' } : { button: 'right', shift: true });
     }
     return true;
   }
+  /** Pan di (dx,dy) pixel: destro, ma in `attach-targeting` Shift+destro (li il destro ruota, DEC-030). */
   async function panPixels(dx, dy) {
     const limit = 300;
     const parts = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / limit));
@@ -165,7 +169,8 @@ export async function openApp(options) {
       if (Math.hypot(delta.x, delta.y) < 2) return true;
       const path = await findCanvasStart(delta);
       if (!path) return false;
-      await dragMouse(path.start, path.end, { button: 'right' });
+      const targeting = (await state()).interactionMode === 'attach-targeting';
+      await dragMouse(path.start, path.end, targeting ? { button: 'right', shift: true } : { button: 'right' });
     }
     return true;
   }
@@ -298,9 +303,25 @@ export async function openApp(options) {
           const projected = projectWith(scene, box, add(hold.contactPoint, scale(hold.attachmentNormal, lift)));
           if (projected.inView) candidates.push({ x: projected.x, y: projected.y });
         }
+        // Prese a piu corpi (dual): il contatto cade nel vuoto fra i corpi e il punto di presa calcolato
+        // allo spawn puo restare dietro la presa; si prova anche a lato del contatto.
+        let side = cross([0, 1, 0], hold.attachmentNormal);
+        side = length(side) < 0.2 ? [1, 0, 0] : normalize(side);
+        for (const offset of [0.05, -0.05, 0.07, -0.07]) {
+          const projected = projectWith(scene, box, add(add(hold.contactPoint, scale(side, offset)), scale(hold.attachmentNormal, 0.01)));
+          if (projected.inView) candidates.push({ x: projected.x, y: projected.y });
+        }
       }
       const inside = (p) => p.x > box.x + 4 && p.x < box.x + box.width - 4 && p.y > box.y + 4 && p.y < box.y + box.height - 4;
       const usable = candidates.filter(inside);
+      // DEC-030: una presa coperta dalla parete non si seleziona attraverso di essa: prima la si inquadra.
+      if (usable.length > 0 && hold.contactPoint && attempt < 2) {
+        const seen = visibilityWith(scene, box, add(hold.contactPoint, scale(hold.attachmentNormal, 0.01)), hold.attachmentNormal);
+        if (seen.occluded || !seen.facing) {
+          await aim(hold.contactPoint, hold.attachmentNormal, { distance: 2.5, attempts: 1 });
+          continue;
+        }
+      }
       if (usable.length === 0) {
         // Presa fuori vista: inquadrala (agganciata) oppure allontana lo zoom (libera).
         if (hold.contactPoint) await aim(hold.contactPoint, hold.attachmentNormal, { distance: 2.5, attempts: 1 });
@@ -318,6 +339,8 @@ export async function openApp(options) {
       // Popup o maniglie di un'altra selezione coprono la presa: deseleziona e riprova.
       await page.keyboard.press('Escape');
       await wait();
+      // Nessun click ha colpito la presa agganciata (vista di taglio o coperta): inquadrala lungo la normale e riprova.
+      if (hold.contactPoint && attempt < 3) await aim(hold.contactPoint, hold.attachmentNormal, { distance: 1.5, attempts: 1 });
     }
     return fail('select-failed', { selected: (await state()).selectedHoldId });
   }
@@ -388,7 +411,15 @@ export async function openApp(options) {
         const scene = await state();
         if (scene?.holdInstanceIds.includes(id)) {
           await wait(150);
-          return ok({ spawnCandidateIndex: scene.holdStates[id].spawnCandidateIndex, selected: scene.selectedHoldId === id, position: scene.selectedHoldPosition && roundVec(scene.selectedHoldPosition) });
+          const now = await state();
+          const position = now.selectedHoldId === id ? now.selectedHoldPosition : null;
+          const seen = position ? projectWith(now, await canvasBox(), position) : null;
+          const menuVisible = await page.locator('[data-context-menu] [data-action="attach"]').isVisible().catch(() => false);
+          // DEC-030: la presa nasce nel campo visivo ed e selezionata; inView/menuVisible misurano l'esito.
+          return ok({
+            spawnCandidateIndex: now.holdStates[id].spawnCandidateIndex, selected: now.selectedHoldId === id, position: position && roundVec(position),
+            inView: seen ? seen.inView : null, menuVisible, cameraToHoldM: position ? round(distance(now.cameraPosition, position), 3) : null,
+          });
         }
         const text = await feedback();
         if (/Impossibile|non (e|è) |errore/i.test(text ?? '')) return fail('use-failed', { feedback: text });
@@ -526,10 +557,20 @@ export async function openApp(options) {
       const [nx, ny] = scene.holdScreenPositions[id];
       const grabs = [0.01, 0.03, 0.002, 0.06].map((lift) => projectWith(scene, box, add(hold.contactPoint, scale(hold.attachmentNormal, lift))));
       grabs.push({ x: box.x + ((nx + 1) / 2) * box.width, y: box.y + ((1 - ny) / 2) * box.height, inView: true });
+      // DEC-030: il drag conserva l'offset fra puntatore e contatto. Il punto richiesto dall'app e
+      // proiezione(contatto) + (puntatore - puntatore iniziale): per portare il contatto sul bersaglio
+      // il puntatore va rilasciato in grab + (proiezione(bersaglio) - proiezione(contatto)).
+      const contactScreen = projectWith(scene, box, hold.contactPoint);
+      const goal = to.point ? projectWith(scene, box, to.point) : null;
+      if (goal && !goal.inView) return fail('target-offscreen');
+      let releaseOffscreen = 0;
       for (const grab of grabs) {
         if (!grab.inView || await elementAt(grab.x, grab.y) !== 'canvas') continue;
-        const end = to.point ? projectWith(scene, box, to.point) : { x: grab.x + to.dx, y: grab.y + to.dy, inView: true };
-        if (!end.inView) return fail('target-offscreen');
+        const end = goal
+          ? { x: grab.x + goal.x - contactScreen.x, y: grab.y + goal.y - contactScreen.y }
+          : { x: grab.x + to.dx, y: grab.y + to.dy };
+        const insideCanvas = end.x > box.x + 2 && end.x < box.x + box.width - 2 && end.y > box.y + 2 && end.y < box.y + box.height - 2;
+        if (!insideCanvas) { releaseOffscreen += 1; continue; }
         if (Math.hypot(end.x - grab.x, end.y - grab.y) < 6) return fail('drag-too-short');
         const ux = (end.x - grab.x) / Math.hypot(end.x - grab.x, end.y - grab.y);
         const uy = (end.y - grab.y) / Math.hypot(end.x - grab.x, end.y - grab.y);
@@ -553,11 +594,13 @@ export async function openApp(options) {
         const after = holdPose(scene, id);
         return sceneOutcome(scene, ['committed'], {
           shadowVisible: during.dragShadowVisible,
+          grabOffsetPx: round(Math.hypot(grab.x - contactScreen.x, grab.y - contactScreen.y), 1),
           movedMm: movedMm(before, after),
           ...(to.point && after.contact ? { positionErrorMm: round(distance(after.contact, to.point) * 1000, 1), normalErrorDeg: to.normal ? round(angleDeg(after.normal, to.normal), 2) : null } : {}),
         });
       }
-      return fail('grab-failed');
+      // Con l'offset conservato il rilascio cade fuori dal canvas se il contatto non e inquadrato: serve una vista con presa e bersaglio.
+      return fail(releaseOffscreen ? 'release-offscreen' : 'grab-failed', { contactInView: contactScreen.inView, releaseOffscreen });
     }),
 
     /** `Ruota` + click su una freccia ('clockwise'|'counterclockwise') ripetuto `times` volte (1 grado a click). */

@@ -303,13 +303,19 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     const beforeDown = await contactOf('Hold2');
     const down = A(await sim.moveStep('Hold2', 'down', 18), { faceId: 'F/0', label: 'macro a passi da 1 cm contro il cuneo (atteso arresto)' });
     const afterDown = await contactOf('Hold2');
-    report.note(`Hold2 macro verso il cuneo: ${down.detail.applied}/${down.detail.requested} passi, ${mm(beforeDown, afterDown)} mm, motivo ${down.reason ?? '-'} ${JSON.stringify(down.detail.poseDiagnostic ?? {})}; distanza libera teorica lungo il pannello fra bordo basso del macro e sommita del cuneo ≈ ${round(((beforeDown[1] - wall.face('CUNEO/1').vertices[0][1]) / Math.cos((15 * Math.PI) / 180) + holdOf('Hold2').min[1]) * 1000, 0)} mm`);
+    report.note(`Hold2 macro verso il cuneo: ${down.detail.applied}/${down.detail.requested} passi, ${mm(beforeDown, afterDown)} mm, motivo ${down.reason ?? '-'}, messaggio "${down.detail.message ?? ''}" ${JSON.stringify(down.detail.poseDiagnostic ?? {})}; distanza libera teorica lungo il pannello fra bordo basso del macro e sommita del cuneo ≈ ${round(((beforeDown[1] - wall.face('CUNEO/1').vertices[0][1]) / Math.cos((15 * Math.PI) / 180) + holdOf('Hold2').min[1]) * 1000, 0)} mm`);
     await shot('macro2-contro-cuneo-passi', 'Hold2 (macro) dopo i passi verso il cuneo');
     A(await sim.orbit(80, 0));
     await shot('macro2-contro-cuneo-profilo', 'Hold2 (macro) e cuneo di profilo');
 
     // Macro contro il box con drag libero (atteso rifiuto).
-    A(await sim.aimAt(F('R/0', 0.5, 0.95), { distance: 3.4 }));
+    // 2026-12-09 (DEC-030): col drag a offset conservato contatto del macro e bersaglio devono essere entrambi inquadrati:
+    // si mira il punto medio fra i due invece del solo bordo alto di R/0.
+    {
+      const c3 = await contactOf('Hold3');
+      const goal = F('R/0', 0.3, 0.85).point;
+      A(await sim.aimAt({ point: c3 ? scale(add(c3, goal), 0.5) : goal, normal: wall.face('R/0').normal }, { distance: 3.8 }));
+    }
     const macroVsBox = A(await sim.moveDragFree('Hold3', F('R/0', 0.3, 0.85)), { faceId: 'R/0', label: 'macro trascinato contro BOX (atteso rifiuto)' });
     report.note(`Hold3 macro trascinato 18 cm sopra il box: ${macroVsBox.ok ? 'ACCETTATO' : `rifiutato ${macroVsBox.reason} ${JSON.stringify(macroVsBox.detail.poseDiagnostic ?? {})}`}; feedback "${(await sim.feedback())?.trim()}"`);
     await shot('rifiuto-macro-contro-box', 'Hold3 (macro) dopo il drag verso il box');
@@ -322,7 +328,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     A(await sim.focusHold('Hold20', { distance: 2.4 }));
     A(await sim.orbit(22, 0));
     const edgeSteps = A(await sim.moveStep('Hold20', 'right', 20), { faceId: 'L/0', label: 'click verso lo spigolo L|F' });
-    report.note(`Hold20 click destra verso lo spigolo (distante ~138 mm): ${edgeSteps.detail.applied}/${edgeSteps.detail.requested} passi, ${edgeSteps.detail.movedMm} mm, motivo ${edgeSteps.reason ?? '-'}`);
+    report.note(`Hold20 click destra verso lo spigolo (distante ~138 mm): ${edgeSteps.detail.applied}/${edgeSteps.detail.requested} passi, ${edgeSteps.detail.movedMm} mm, motivo ${edgeSteps.reason ?? '-'}, messaggio "${edgeSteps.detail.message ?? ''}"`);
     await shot('click-fino-allo-spigolo', 'Hold20 portata a click verso lo spigolo L|F');
     const arrowEdge = A(await sim.moveDragArrow('Hold20', 'right', 60), { label: 'drag freccia oltre lo spigolo L→F' });
     report.note(`Hold20 drag freccia oltre lo spigolo: ${arrowEdge.ok ? 'ok' : arrowEdge.reason}, ${arrowEdge.detail.movedMm} mm; normale finale ${JSON.stringify(roundVec((await sim.state()).holdStates.Hold20.attachmentNormal, 2))}`);
@@ -348,7 +354,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     await overlayAudit('piede frecce 0.6 m');
     await shot('frecce-piede-0m6', 'Frecce di Hold13 (piede 2 cm) da 0.6 m');
     const facetSteps = A(await sim.moveStep('Hold13', 'left', 25), { faceId: 'DOME/9', label: 'click fra faccette della semisfera (27° fra le normali)' });
-    report.note(`Hold13 piede a click verso la faccetta vicina: ${facetSteps.detail.applied}/${facetSteps.detail.requested} passi, ${facetSteps.detail.movedMm} mm, motivo ${facetSteps.reason ?? '-'}`);
+    report.note(`Hold13 piede a click verso la faccetta vicina: ${facetSteps.detail.applied}/${facetSteps.detail.requested} passi, ${facetSteps.detail.movedMm} mm, motivo ${facetSteps.reason ?? '-'}, messaggio "${facetSteps.detail.message ?? ''}"`);
     await shot('click-fra-faccette', 'Hold13 dopo i click verso la faccetta adiacente');
     { const d = A(await sim.details('Hold13', 'dettagli-piede')); if (d.detail.screenshot) report.shot(d.detail.screenshot, 'Dettagli di Hold13 (piede 2 cm)'); }
     });

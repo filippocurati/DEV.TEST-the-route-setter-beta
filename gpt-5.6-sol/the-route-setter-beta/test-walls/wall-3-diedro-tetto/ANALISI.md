@@ -1,4 +1,53 @@
-## Analisi
+## Esito dopo le correzioni (2026-12-09)
+
+Riesecuzione di `scenario.mjs` contro l'app con le correzioni `DEC-030`/`DEC-031` (backend `api-publish-2`). Due esecuzioni complete; quella di riferimento (`REPORT.md`, `results.json`, `screenshots/`) è la seconda. Lo storico è in `results-prima.json`, `REPORT-prima.md`, `screenshots-prima/`.
+
+### Numeri prima/dopo
+
+| | Prima | Dopo (esec. 1) | Dopo (esec. 2, riferimento) |
+|---|---|---|---|
+| Azioni | 129 | 129 | 129 |
+| Riuscite | 121 | 120 | 120 |
+| Esiti KO | 8 | 9 | 9 |
+| Rifiuti per motivo | path-unresolved 3, hold-collision 3, wall-collision 1, not-in-catalog 1 | wall-collision 4, hold-collision 3, not-in-catalog 1, select-failed 1 | uguale all'esec. 1 |
+| Errori console/rete | 0 | 0 | 0 |
+| Durata totale | 656 s | 763 s | 691 s |
+| `Utilizza` riusciti con presa in vista e popup visibile | non misurato | 21/21 | 21/21 |
+
+Su questa parete la ricerca della presa non era misurata come azione separata: la faceva il kit dentro `select`/`clickMenu`. Il tempo totale è salito di 35 s, per lo più in `attach` (253 s contro 187 s per 26 agganci). Il motivo non è stato isolato.
+
+### Difetti della prima analisi
+
+| Id | Difetto | Stato | Evidenza (esecuzione 2) |
+|---|---|---|---|
+| D1 | Arresto a click contro l'altra faccia o un volume riportato come `path-unresolved` | **RISOLTO** | 3 casi su 3 ora `wall-collision`, "Movimento arrestato al contatto con la parete.", `blocker: wall`, penetrazione 5 mm: macro verso lo spigolo 30/40 passi (si ferma a 0,271 m); tacca 22/35; maniglia sul tetto contro la piramide 0/4. |
+| D2 | Orientamento sulle facce rivolte in basso (VTETTO/3 a 132°, VTETTO/1 a 10°, rovescio e mensola del prisma a 17–20°) | **RISOLTO** | All'aggancio "alto" a 0° dalla salita lungo la superficie su VTETTO/3 (Hold12), VTETTO/1 (Hold13), VSOTTO/1 (Hold17), VSOTTO/0 (Hold18), VSPIG/0 e VSPIG/1. Sul tetto quasi orizzontale l'alto punta a +Z (verso il labbro): 5,6° dal riferimento dello scenario, che è la bisettrice del diedro e non +Z. Visivo: `13-B-dual-volume-tetto-retro` (i due corpi dritti sulla faccia rovescia). |
+| D3 | La freccia "su" copre `Sgancia` | **RISOLTO** | Misura DOM aggiunta: macro Hold7 in Sposta da 2 m e piede Hold6 in Sposta da 3 m, sovrapposizioni "nessuna", nulla fuori dal canvas (`20-macro-contro-spigolo`, `44-piede-lontano-frecce`). |
+| D4 | Il drag della freccia non resta sulla superficie di partenza | **NON RISOLTO** (non affrontato) | Come prima: 170 px a sinistra, 511 mm di spostamento, la presa finisce su VSPIG/2 ruotata di 23,4°. |
+| D5 | Orientamento dopo un drag diverso da quello dopo un aggancio | **LIMITE** invariato (per progetto: il drag trasporta l'orientamento) | Listello trascinato DX→TETTO: twist 42,3°, 36,7° dal riferimento; DX→SX 5,3°; DX→VSOTTO/2 2,9°. |
+| — | Zoom verso l'interno del diedro "fermo a 2,2 m" | **NON MISURATO** dallo scenario | `zoom(-900)` dà ancora 2,207 m camera-target, ma la stessa rotella dà lo stesso valore prima e dopo: lo scenario non porta la camera al limite. Il limite di 0,05 m è misurato sulla parete 1 (0,050 m). |
+| — | Prese di 2–4 cm poco visibili nel JPG | **LIMITE NOTO NON AFFRONTATO** | `guida-frontale.jpg`, `guida-tetto.jpg`: piedi di pochi pixel. |
+
+### Nuovo KO: `details` di Hold12 → `select-failed` (#117)
+
+In entrambe le esecuzioni il kit non riesce a selezionare la presa a due corpi Hold12 sulla faccia rovescia VTETTO/3 al momento di `Dettagli` (prima riusciva).
+
+Una sonda breve (stack isolato, solo Hold12 agganciata su VTETTO/3) mostra che la presa **è selezionabile**. Inquadrata da 0,9 m, 9 punti di click su 27 attorno al contatto la selezionano; da 1,5 m, 12 su 27. `selectHold` del kit riesce al primo tentativo in entrambi i casi.
+
+Probabile spiegazione, non dimostrata: con lo spawn nel campo visivo il punto di presa che l'app calcola alla nascita (`pickPointLocal`, `wallScene.ts:1605`) cade su un lato della presa che dopo l'aggancio sulla faccia rovescia resta coperto dalla piramide. Prima il click passava attraverso la parete, ora non più (correzione 3). Il resto viene dalla camera in cui si trova lo scenario in quel momento. **Non è stato riprodotto un difetto dell'app.**
+
+### Verifica visiva
+
+- `13-B-dual-volume-tetto-retro`: Hold12 dritta e appoggiata sulla faccia rovescia della piramide del tetto.
+- `guida-tetto.jpg`: tetto dal basso leggibile, prese appoggiate e orientate verso il labbro, nessun overlay.
+
+### Modifiche allo scenario
+
+- Misura DOM delle sovrapposizioni maniglie/popup (`overlayProbe`), chiamata in due punti.
+- Testo della nota sullo zoom aggiornato al nuovo minimo.
+
+
+## Analisi originale (prima delle correzioni, storico)
 
 (Sezione scritta a mano dopo aver guardato gli screenshot; `scenario.mjs` la riaccoda a `REPORT.md` a ogni esecuzione.)
 

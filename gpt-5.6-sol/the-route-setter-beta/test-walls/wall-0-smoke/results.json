@@ -1,7 +1,7 @@
 {
   "scenario": "smoke",
-  "startedAt": "2026-12-09T09:10:32.971Z",
-  "finishedAt": "2026-12-09T09:12:39.074Z",
+  "startedAt": "2026-12-09T21:52:31.878Z",
+  "finishedAt": "2026-12-09T21:54:47.374Z",
   "wall": {
     "name": "wall-0-smoke",
     "faces": 7,
@@ -370,7 +370,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 442,
+      "ms": 509,
       "detail": {
         "triMeshTriangles": 41,
         "wallCenter": [
@@ -392,15 +392,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 366,
+      "ms": 414,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
           0,
-          1.5,
-          2.546
-        ]
+          1.5924,
+          2.5444
+        ],
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 8.528
       },
       "newErrors": []
     },
@@ -418,7 +421,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 3635,
+      "ms": 4045,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -450,15 +453,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 358,
+      "ms": 407,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.5,
-          2.546
-        ]
+          -2.3942,
+          0.9056,
+          1.0005
+        ],
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.501
       },
       "newErrors": []
     },
@@ -476,7 +482,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 10903,
+      "ms": 8890,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -486,8 +492,8 @@
           0.513
         ],
         "faceId": "S/0",
-        "viewAngleDeg": 0,
-        "cameraDistance": 2.5,
+        "viewAngleDeg": 0.1,
+        "cameraDistance": 2.499,
         "shadowVisible": true,
         "contactPoint": [
           1.5,
@@ -508,15 +514,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 376,
+      "ms": 393,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.5,
-          2.546
-        ]
+          1.5009,
+          1.0684,
+          1.4528
+        ],
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.5
       },
       "newErrors": []
     },
@@ -534,7 +543,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4961,
+      "ms": 6315,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -544,8 +553,8 @@
           0.12
         ],
         "faceId": "PIR/1",
-        "viewAngleDeg": 0.2,
-        "cameraDistance": 2.655,
+        "viewAngleDeg": 0.1,
+        "cameraDistance": 2.516,
         "shadowVisible": true,
         "contactPoint": [
           -1.15,
@@ -566,15 +575,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 349,
+      "ms": 386,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.5,
-          2.546
-        ]
+          -0.5185,
+          1.75,
+          0.9038
+        ],
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.51
       },
       "newErrors": []
     },
@@ -592,7 +604,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 3433,
+      "ms": 4058,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -602,8 +614,8 @@
           0
         ],
         "faceId": "V/0",
-        "viewAngleDeg": 0,
-        "cameraDistance": 2.5,
+        "viewAngleDeg": 0.1,
+        "cameraDistance": 2.501,
         "shadowVisible": true,
         "contactPoint": [
           -0.6,
@@ -624,15 +636,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 372,
+      "ms": 401,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.5,
-          2.546
-        ]
+          -0.5991,
+          0.75,
+          1.0006
+        ],
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.501
       },
       "newErrors": []
     },
@@ -650,7 +665,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5540,
+      "ms": 7594,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -660,7 +675,7 @@
           0.7695
         ],
         "faceId": "S/0",
-        "viewAngleDeg": 0.2,
+        "viewAngleDeg": 0,
         "cameraDistance": 2.5,
         "shadowVisible": true,
         "contactPoint": [
@@ -682,7 +697,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 7540,
+      "ms": 8135,
       "detail": {
         "screen": [
           952,
@@ -702,7 +717,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 531,
+      "ms": 618,
       "detail": {
         "camera": [
           -1.612,
@@ -721,13 +736,13 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 8571,
+      "ms": 9371,
       "detail": {
         "screen": [
           952,
-          487.7
+          489.5
         ],
-        "viewAngleDeg": 0,
+        "viewAngleDeg": 0.1,
         "distance": 0.8
       },
       "newErrors": []
@@ -741,12 +756,12 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 520,
+      "ms": 710,
       "detail": {
         "camera": [
           2.241,
-          1.136,
-          0.643
+          1.137,
+          0.644
         ]
       },
       "newErrors": []
@@ -760,7 +775,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 9402,
+      "ms": 11798,
       "detail": {
         "screen": [
           952,
@@ -780,7 +795,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 493,
+      "ms": 579,
       "detail": {
         "camera": [
           -1.564,
@@ -799,7 +814,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 13576,
+      "ms": 15223,
       "detail": {
         "screen": [
           952,
@@ -819,7 +834,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 591,
+      "ms": 652,
       "detail": {
         "camera": [
           0.161,
@@ -838,11 +853,11 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 12121,
+      "ms": 14088,
       "detail": {
         "screen": [
           951.3,
-          487.7
+          487.4
         ],
         "viewAngleDeg": 0.1,
         "distance": 1.499
@@ -858,7 +873,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 820,
+      "ms": 879,
       "detail": {
         "status": "applied",
         "requested": 5,
@@ -879,7 +894,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 297,
+      "ms": 345,
       "detail": {
         "status": "applied",
         "requested": 3,
@@ -900,7 +915,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 715,
+      "ms": 841,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
@@ -920,12 +935,13 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 818,
+      "ms": 993,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
         "shadowVisible": true,
-        "movedMm": 186.81
+        "grabOffsetPx": 0.4,
+        "movedMm": 187.05
       },
       "newErrors": []
     },
@@ -938,11 +954,11 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 7798,
+      "ms": 7905,
       "detail": {
         "screen": [
           954.5,
-          487.7
+          487.4
         ],
         "viewAngleDeg": 0.1,
         "distance": 4.001
@@ -963,13 +979,14 @@
       "label": "cambio pannello V→S",
       "ok": true,
       "reason": null,
-      "ms": 1229,
+      "ms": 1047,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
         "shadowVisible": true,
-        "movedMm": 1098.37,
-        "positionErrorMm": 0,
+        "grabOffsetPx": 0.5,
+        "movedMm": 1098.22,
+        "positionErrorMm": 1.4,
         "normalErrorDeg": 0
       },
       "newErrors": []
@@ -983,7 +1000,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5445,
+      "ms": 4814,
       "detail": {
         "screen": [
           952,
@@ -1003,7 +1020,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 1302,
+      "ms": 1187,
       "detail": {
         "status": "applied",
         "requested": 10,
@@ -1021,7 +1038,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 943,
+      "ms": 946,
       "detail": {
         "status": "committed",
         "message": "Rotazione applicata.",
@@ -1040,7 +1057,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 937,
+      "ms": 887,
       "detail": {
         "screenshot": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-0-smoke\\screenshots\\18-dettagli-hold5.png"
       },
@@ -1055,7 +1072,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 7199,
+      "ms": 7261,
       "detail": {
         "status": "applied",
         "message": "Presa sganciata."
@@ -1071,7 +1088,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 284,
+      "ms": 282,
       "detail": {
         "feedback": "Hold2 riportata nel catalogo."
       },
@@ -1086,7 +1103,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 107,
+      "ms": 104,
       "detail": {},
       "newErrors": []
     },
@@ -1099,11 +1116,11 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5684,
+      "ms": 6174,
       "detail": {
         "screen": [
           950.6,
-          487.7
+          487.2
         ],
         "viewAngleDeg": 0.1,
         "distance": 8
@@ -1119,7 +1136,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 945,
+      "ms": 960,
       "detail": {
         "path": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-0-smoke\\screenshots\\guida.jpg",
         "fileName": "the-route-setter-guide.jpg",

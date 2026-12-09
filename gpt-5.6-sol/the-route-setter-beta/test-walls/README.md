@@ -80,8 +80,8 @@ in parallelo non scrivono nella stessa `node_modules/.vite`.
 |---|---|
 | Unità / assi | metri, destrorso, Y in alto. L'app non applica **nessuna** scala, ricentratura o normalizzazione a parete e prese (solo il viewer `Dettagli` ricentra). |
 | Parete: file | il **primo** `*.glb` (ordine alfabetico) in `main-wall/`; qualsiasi nome. Tutte le mesh di tutti i nodi finiscono nel TriMesh con la loro matrice mondo. |
-| Parete: orientamento | deve guardare verso **+Z**: la camera iniziale sta a `centro bbox + (0, 8% dim, +distanza)` e le prese nuove compaiono 2 m davanti (+Z) al "punto frontale". Origine e quota del pavimento sono libere (la parete originale ha il bbox centrato sull'origine); il kit mette il pavimento a y=0 e centra in X. |
-| Parete: punto frontale | l'app lancia un raggio lungo −Z dal centro (x,y) del bounding box e usa la superficie più avanzata colpita; se il centro è vuoto (finestra, pareti separate) ripiega sul centro del fronte del bounding box (`findFrontReference` in `wallScene.ts`) e l'avvio prosegue. `buildWall` controlla ancora il raggio e, se manca la superficie, mette in `wall.warnings` un avviso che dice che l'app fallirà con "Punto frontale della parete non determinabile": il testo è superato dal ripiego, il caso va letto solo come riferimento frontale spostato sul fronte del bounding box (usato dallo spawn quando il centro dello schermo non inquadra la parete e dalla griglia di ripiego a 2 m). |
+| Parete: orientamento | deve guardare verso **+Z**: la camera iniziale sta a `centro bbox + (0, 8% dim, +distanza)`. Le prese nuove (`Utilizza`) nascono nel campo visivo corrente: sul raggio del centro schermo, arretrate dalla parete verso la camera, e restano selezionate col popup visibile (`computeViewSpawn` in `wallScene.ts`); la griglia storica a 2 m davanti (+Z) al "punto frontale" resta solo come ripiego. Origine e quota del pavimento sono libere (la parete originale ha il bbox centrato sull'origine); il kit mette il pavimento a y=0 e centra in X. |
+| Parete: punto frontale | l'app lancia un raggio lungo −Z dal centro (x,y) del bounding box e usa la superficie più avanzata colpita; se il centro è vuoto (finestra, pareti separate) ripiega sul centro del fronte del bounding box (`findFrontReference` in `wallScene.ts`) e l'avvio prosegue. `buildWall` controlla ancora il raggio e, se manca la superficie, mette in `wall.warnings` un avviso informativo (`INFO: …`): il riferimento frontale si sposta sul fronte del bounding box (usato dallo spawn quando il centro dello schermo non inquadra la parete e dalla griglia di ripiego a 2 m). |
 | Parete: lati | spessore zero, singolo strato. Il TriMesh Rapier è colpito dai raggi da entrambi i lati e la normale usata è sempre girata verso la camera; il kit usa comunque winding CCW visto dall'arrampicatore e materiale `doubleSided` (si vede anche da dietro). |
 | Presa: cartella/file | `holds/Hold<numero>/` (regex `^Hold[0-9]+$`), primo `*.glb` in ordine alfabetico; preview opzionale = primo file `PREV_*`; `collider.json` generato dal backend (hash SHA-256 del GLB: se il GLB cambia viene rigenerato). |
 | Presa: posa | l'origine locale finisce **sul punto di contatto** e il **+Z locale sulla normale** della parete (`orientationFromNormal`), senza offset: quindi pivot sul retro, retro piatto a z=0, la presa sporge verso +Z. +Y locale è "l'alto" a twist 0 su parete verticale. |
@@ -190,11 +190,16 @@ await withStack({ root, frontendPort: 5191, backendPort: 5091 }, async (stack) =
 
 - **Tempi**: avvio stack 5–10 s (collider di 13 prese sintetiche: < 2 s); `attachAt` 3–10 s (la mira usa veri drag/rotella);
   `focusHold`/`aimAt` 1–14 s; click e drag < 1,5 s. Lo smoke (35 azioni) dura ~2 minuti.
-- **Mira**: `aimAt` porta il *target* di OrbitControls sul punto centrandolo da due direzioni quasi perpendicolari, poi fa zoom.
-  Serve perché l'app limita la distanza minima camera–target al 5% della dimensione massima della parete e il pan non cambia la profondità del target.
-- **Aggancia**: in modalità aggancio il tasto sinistro è riservato; il kit orbita con Shift+destro (gesto di OrbitControls). In `idle` usa il sinistro.
-- **`escapeOnFail`**: dopo un aggancio rifiutato il kit preme Escape, che **deseleziona** la presa (resta libera in scena, 2 m davanti alla parete).
-- **Prese libere**: compaiono sempre a `puntoFrontale + 2 m` su una griglia di 30 cm; se ne lasci molte libere possono coprire la vista. Agganciale o rimuovile.
+- **Mira**: `aimAt` porta il *target* di OrbitControls sul punto centrandolo da due direzioni quasi perpendicolari, poi fa zoom
+  (rotella sul centro del canvas: l'app fa zoom verso il cursore, distanza minima 0,05 m). Serve perché il pan non cambia la profondità del target.
+- **Mappatura mouse** (DEC-030): fuori dal targeting sinistro = orbita, destro = pan (Shift+destro = orbita);
+  in modalità `Aggancia` il sinistro è riservato, destro = orbita, Shift+destro = pan. Il kit sceglie il gesto in base a `interactionMode`.
+- **Drag libero**: l'app conserva l'offset fra puntatore e punto di contatto; `moveDragFree(id, {point})` rilascia quindi il puntatore in
+  `presa + (proiezione del bersaglio − proiezione del contatto)`, non sul bersaglio.
+- **Selezione**: una presa coperta dalla parete non si seleziona cliccandoci sopra; `select()` re-inquadra le prese agganciate coperte.
+- **`escapeOnFail`**: dopo un aggancio rifiutato il kit preme Escape, che **deseleziona** la presa (resta libera in scena dov'era nata).
+- **Prese libere**: con `Utilizza` nascono nel campo visivo corrente (fra camera e parete); `Sgancia` le lascia 0,5 m davanti al punto di contatto.
+  Se ne lasci molte libere possono coprire la vista. Agganciale o rimuovile.
 - **`wallTriangles`**: passalo sempre a `openApp`, altrimenti il kit non riconosce i punti coperti da volumi/pannelli e cliccherebbe sulla superficie sbagliata.
 - **Punti validi**: `target.point` deve stare sulla superficie (`face.at/sample`), non in aria; sui bordi condivisi l'esito dipende dal campionamento dell'app.
 - **Volumi**: sono gusci aperti appoggiati al pannello (il pannello sotto resta); un volume si applica solo a pannelli, non ad altri volumi.

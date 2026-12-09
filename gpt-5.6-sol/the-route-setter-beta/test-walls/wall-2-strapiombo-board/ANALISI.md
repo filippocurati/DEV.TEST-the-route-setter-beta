@@ -1,4 +1,47 @@
-## Analisi
+## Esito dopo le correzioni (2026-12-09)
+
+Riesecuzione di `scenario.mjs` contro l'app con le correzioni `DEC-030`/`DEC-031` (backend `api-publish-2`). Due esecuzioni complete; quella di riferimento (`REPORT.md`, `results.json`, `screenshots/`) è la seconda. Lo storico è in `results-prima.json`, `REPORT-prima.md`, `screenshots-prima/`.
+
+### Numeri prima/dopo
+
+| | Prima | Dopo (esec. 1) | Dopo (esec. 2, riferimento) |
+|---|---|---|---|
+| Azioni | 152 | 130 | 130 |
+| Riuscite | 145 | 123 | 123 |
+| Esiti KO | 7 | 7 | 7 |
+| Rifiuti per motivo | hold-collision 3, path-unresolved 2, wall-collision 1, not-in-catalog 1 | hold-collision 3, wall-collision 2, normal-limit 1, not-in-catalog 1 | uguale all'esec. 1 |
+| Errori console/rete | 0 | 0 | 0 |
+| Durata totale | 947 s | 759 s | 700 s |
+| Ricerca della presa libera fuori vista (`bringFree`) | 24 mire, 167 s | 2 mire, 14 s | 2 mire, 13 s |
+| `Utilizza` riusciti con presa in vista e popup visibile | non misurato (22 su 22 fuori vista) | 22/22 | 22/22 |
+
+Le 22 azioni in meno sono le mire di ricerca che non servono più. Le 2 rimaste non riguardano `Utilizza`: dopo l'aggancio rifiutato di Hold13 il kit preme Escape, la presa viene deselezionata e resta dov'era nata mentre la camera si è spostata. Il tempo totale scende di 247 s.
+
+### Difetti della prima analisi
+
+| Id | Difetto | Stato | Evidenza (esecuzione 2) |
+|---|---|---|---|
+| 1 | `Utilizza`: presa fuori vista, senza popup | **RISOLTO** | 22 `Utilizza` su 22 con presa in vista (`inView`) e popup visibile; nessuna ricerca dopo `Utilizza`. |
+| 2 | La freccia "su" copre `Sgancia` | **RISOLTO** | Misura DOM su jug, piede, pinza in Ruota e macro: "nessuna" sovrapposizione; ogni maniglia è in primo piano sul proprio centro. Visivo: `46-macro-maniglie`. |
+| 3 | Arresto a click contro un raccordo riportato come `path-unresolved` | **RISOLTO** | Hold8 su P/2: 19/30 passi, `wall-collision`, "Movimento arrestato al contatto con la parete.", `blocker: wall`. Hold1 dal kicker al 40°: 19/25 passi, ora `normal-limit` con "…per passare su un'altra faccia usa il trascinamento." (prima `path-unresolved`). |
+| 4 | `lastPoseDiagnostic` non descrive l'arresto contro una presa | **RISOLTO** | Hold2 verso Hold1: 6/8 passi, `hold-collision`, diagnostica `blocker: "hold"` (prima `null`). Distanza finale fra i contatti 22,5 mm, come prima. |
+| 5 | Prese inclinate sulle facce oblique (P/1, P/3 ±11,3°) | **RISOLTO** | Roll 0° e upErr 0° su tutti i 25 agganci, compresi P/1 (Hold18) e P/3 (Hold17). Visivo: `34-profilo-Hold17` (dual dritta sulla faccia obliqua). |
+| 6 | Frecce lontane dal macro ruotato | **NON RISOLTO** (non affrontato) | Macro Hold12 ruotato di 45°: frecce a 232–248 px dal contatto, semiassi del macro a schermo 148 × 96 px. Le frecce stanno circa 85–140 px oltre il bordo della presa (`46-macro-maniglie`). La causa resta il riquadro a schermo allineato agli assi (`interaction/holdOverlay.ts:376-382`). |
+| 7 | Le frecce non cambiano pannello | **LIMITE NOTO**, messaggio migliorato | Vedi 3: arresto `normal-limit` con suggerimento del trascinamento; i 4 drag liberi fra facce sono tutti `committed` (errore ≤ 0,5 mm). |
+| — | Prese di 2–4 cm poco visibili nel JPG | **LIMITE NOTO NON AFFRONTATO** | `guida-frontale.jpg` e `guida-dal-basso.jpg`: piedi di pochi pixel. |
+
+### Verifica visiva
+
+- `46-macro-maniglie`: popup sopra, freccia ↑ sotto il popup, frecce sinistra/destra lontane dal macro (difetto 6).
+- `34-profilo-Hold17`: presa a due corpi appoggiata sulla faccia obliqua della piramide, senza rollio.
+- Gli sganci sotto lo strapiombo restano in vista: la nota "Sgancio" riporta `in vista=true` per Hold19, Hold16 e Hold5.
+
+### Modifiche allo scenario
+
+Nessuna correzione necessaria. È stata aggiunta una misura delle frecce del macro ruotato (distanza dal contatto e semiassi a schermo) per il difetto 6. `bringFree` è rimasto: ora serve da misura (si attiva solo se la presa è fuori vista).
+
+
+## Analisi originale (prima delle correzioni, storico)
 
 Riferita all'esecuzione del 2026-12-09 (14:07–14:22 UTC, backend `api-publish-2`, collider `generatorVersion` 2): 152 azioni, 145 riuscite, 0 errori console/rete, 15 min 52 s. Le sezioni sopra sono rigenerate a ogni esecuzione; questa sezione è scritta a mano (file `ANALISI.md`, accodato da `scenario.mjs`) e i numeri vanno riverificati se lo scenario viene rieseguito con un'app diversa.
 

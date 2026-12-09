@@ -249,6 +249,20 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     report.add(await sim.rotateDrag('Hold12', 45));
     report.add(await sim.moveStep('Hold12', 'left', 3));
     await overlayProbe('Hold12');
+    {
+      // 2026-12-09: distanza delle frecce dal macro ruotato (limite 6): centro freccia ↔ proiezione del contatto, confrontata col raggio a schermo del macro.
+      const st = await sim.state();
+      const h = st.holdStates.Hold12;
+      const macro = holds.find((hold) => hold.id === 'Hold12');
+      const c = await sim.project(h.contactPoint);
+      const side = rotateByQuaternion([1, 0, 0], st.selectedHoldRotation ?? [0, 0, 0, 1]);
+      const up = rotateByQuaternion([0, 1, 0], st.selectedHoldRotation ?? [0, 0, 0, 1]);
+      const pW = await sim.project(add(h.contactPoint, scale(side, macro.max[0])));
+      const pH = await sim.project(add(h.contactPoint, scale(up, macro.max[1])));
+      const arrows = await sim.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-move]')].map((el) => { const r = el.getBoundingClientRect(); return [el.dataset.move, r.width ? [r.x + r.width / 2, r.y + r.height / 2] : null]; })));
+      const dist = Object.entries(arrows).filter(([, p]) => p).map(([k, p]) => `${k} ${Math.round(Math.hypot(p[0] - c.x, p[1] - c.y))} px`);
+      report.note(`Frecce del macro Hold12 ruotato (modalita ${st.interactionMode}): distanza dal contatto ${dist.join(', ') || 'frecce assenti'}; semiassi del macro a schermo ${Math.round(Math.hypot(pW.x - c.x, pW.y - c.y))} px (larghezza) / ${Math.round(Math.hypot(pH.x - c.x, pH.y - c.y))} px (altezza).`);
+    }
     await shot('macro-maniglie', 'Hold12 (macro): popup e frecce con una presa grande');
     report.add(await sim.rotateStep('Hold16', 'clockwise', 3), { faceId: 'R/1' });
     await shot('ruota-oltre-tetto', 'Hold16 (horn) in rotazione sulla faccia oltre l\'orizzontale');

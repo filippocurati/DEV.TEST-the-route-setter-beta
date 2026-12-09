@@ -1,7 +1,7 @@
 {
   "scenario": "wall-4-prua-macro",
-  "startedAt": "2026-12-09T14:08:03.153Z",
-  "finishedAt": "2026-12-09T14:17:57.976Z",
+  "startedAt": "2026-12-09T21:54:50.321Z",
+  "finishedAt": "2026-12-09T22:04:04.025Z",
   "wall": {
     "name": "wall-4-prua-macro",
     "faces": 39,
@@ -513,8 +513,8 @@
     }
   ],
   "summary": {
-    "actions": 147,
-    "ok": 138,
+    "actions": 128,
+    "ok": 120,
     "byAction": [
       {
         "key": "open",
@@ -546,8 +546,8 @@
       },
       {
         "key": "aim",
-        "total": 26,
-        "ok": 26,
+        "total": 7,
+        "ok": 7,
         "reasons": {}
       },
       {
@@ -565,10 +565,8 @@
       {
         "key": "select",
         "total": 5,
-        "ok": 4,
-        "reasons": {
-          "selected-through-wall": 1
-        }
+        "ok": 5,
+        "reasons": {}
       },
       {
         "key": "menu",
@@ -581,7 +579,7 @@
         "total": 6,
         "ok": 2,
         "reasons": {
-          "path-unresolved": 1,
+          "wall-collision": 1,
           "surface-gap": 1,
           "normal-limit": 1,
           "hold-collision": 1
@@ -658,8 +656,7 @@
         "ok": 12,
         "reasons": {
           "not-in-catalog": 1,
-          "wall-collision": 2,
-          "path-unresolved": 1
+          "wall-collision": 3
         }
       },
       {
@@ -722,10 +719,8 @@
       {
         "key": "rail",
         "total": 4,
-        "ok": 3,
-        "reasons": {
-          "selected-through-wall": 1
-        }
+        "ok": 4,
+        "reasons": {}
       },
       {
         "key": "sloper",
@@ -836,8 +831,7 @@
         "total": 4,
         "ok": 2,
         "reasons": {
-          "wall-collision": 1,
-          "path-unresolved": 1
+          "wall-collision": 2
         }
       },
       {
@@ -863,11 +857,10 @@
       {
         "key": "panel L/0",
         "total": 9,
-        "ok": 5,
+        "ok": 6,
         "reasons": {
           "surface-gap": 1,
-          "hold-collision": 2,
-          "selected-through-wall": 1
+          "hold-collision": 2
         }
       },
       {
@@ -903,8 +896,7 @@
         "total": 4,
         "ok": 2,
         "reasons": {
-          "wall-collision": 1,
-          "path-unresolved": 1
+          "wall-collision": 2
         }
       },
       {
@@ -972,11 +964,10 @@
       {
         "key": "L/0",
         "total": 9,
-        "ok": 5,
+        "ok": 6,
         "reasons": {
           "surface-gap": 1,
-          "hold-collision": 2,
-          "selected-through-wall": 1
+          "hold-collision": 2
         }
       },
       {
@@ -1029,18 +1020,10 @@
       },
       {
         "key": "wall-collision",
-        "total": 2,
+        "total": 3,
         "ok": 0,
         "reasons": {
-          "wall-collision": 2
-        }
-      },
-      {
-        "key": "path-unresolved",
-        "total": 1,
-        "ok": 0,
-        "reasons": {
-          "path-unresolved": 1
+          "wall-collision": 3
         }
       },
       {
@@ -1066,14 +1049,6 @@
         "reasons": {
           "hold-collision": 2
         }
-      },
-      {
-        "key": "selected-through-wall",
-        "total": 1,
-        "ok": 0,
-        "reasons": {
-          "selected-through-wall": 1
-        }
       }
     ],
     "errors": 0
@@ -1088,7 +1063,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 781,
+      "ms": 942,
       "detail": {
         "triMeshTriangles": 112,
         "wallCenter": [
@@ -1110,7 +1085,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 586,
+      "ms": 547,
       "detail": {
         "camera": [
           -5.342,
@@ -1129,7 +1104,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 533,
+      "ms": 548,
       "detail": {
         "camera": [
           5.342,
@@ -1148,7 +1123,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 568,
+      "ms": 459,
       "detail": {
         "camera": [
           0,
@@ -1167,15 +1142,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 375,
+      "ms": 399,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
           0,
-          1.85,
-          2.5255
-        ]
+          1.952,
+          2.5286
+        ],
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 5.322
       },
       "newErrors": []
     },
@@ -1193,7 +1171,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 3359,
+      "ms": 3231,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1226,7 +1204,7 @@
       "label": "riuso dello stesso modello gia in scena (atteso: non disponibile)",
       "ok": false,
       "reason": "not-in-catalog",
-      "ms": 9,
+      "ms": 28,
       "detail": {
         "feedback": "Presa agganciata."
       },
@@ -1241,35 +1219,54 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 377,
+      "ms": 424,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
+          -0.1167,
+          1.5428,
+          1.5312
+        ],
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.562
       },
       "newErrors": []
     },
     {
       "n": 9,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 3342,
+      "action": "attach",
+      "holdId": "Hold2",
+      "holdType": "macro",
+      "surface": {
+        "faceId": "F/0",
+        "kind": "panel",
+        "owner": "F/0",
+        "tiltDeg": 15
+      },
+      "label": "macro contro CUNEO (atteso rifiuto)",
+      "ok": false,
+      "reason": "wall-collision",
+      "ms": 6224,
       "detail": {
-        "screen": [
-          952,
-          487.7
+        "status": "invalid-target",
+        "message": "Collisione con la parete.",
+        "requested": [
+          -0.0088,
+          0.714,
+          0.1913
         ],
+        "faceId": "F/0",
         "viewAngleDeg": 0.1,
-        "distance": 7
+        "cameraDistance": 2.4,
+        "shadowVisible": true,
+        "poseDiagnostic": {
+          "blocker": "wall",
+          "penetrationMm": 28.38,
+          "toleranceMm": 5,
+          "uncertain": false
+        }
       },
       "newErrors": []
     },
@@ -1284,46 +1281,10 @@
         "owner": "F/0",
         "tiltDeg": 15
       },
-      "label": "macro contro CUNEO (atteso rifiuto)",
-      "ok": false,
-      "reason": "wall-collision",
-      "ms": 3597,
-      "detail": {
-        "status": "invalid-target",
-        "message": "Collisione con la parete.",
-        "requested": [
-          -0.0088,
-          0.714,
-          0.1913
-        ],
-        "faceId": "F/0",
-        "viewAngleDeg": 0.1,
-        "cameraDistance": 2.397,
-        "shadowVisible": true,
-        "poseDiagnostic": {
-          "blocker": "wall",
-          "penetrationMm": 28.38,
-          "toleranceMm": 5,
-          "uncertain": false
-        }
-      },
-      "newErrors": []
-    },
-    {
-      "n": 11,
-      "action": "attach",
-      "holdId": "Hold2",
-      "holdType": "macro",
-      "surface": {
-        "faceId": "F/0",
-        "kind": "panel",
-        "owner": "F/0",
-        "tiltDeg": 15
-      },
       "label": "secondo click nella stessa modalita Aggancia, punto libero",
       "ok": true,
       "reason": null,
-      "ms": 464,
+      "ms": 625,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1335,7 +1296,7 @@
       "newErrors": []
     },
     {
-      "n": 12,
+      "n": 11,
       "action": "use",
       "holdId": "Hold6",
       "holdType": "crimp",
@@ -1343,40 +1304,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 372,
+      "ms": 471,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 13,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 2938,
-      "detail": {
-        "screen": [
-          953.3,
-          488.3
+          -0.0051,
+          0.4649,
+          1.1185
         ],
-        "viewAngleDeg": 0,
-        "distance": 6.885
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.44
       },
       "newErrors": []
     },
     {
-      "n": 14,
+      "n": 12,
       "action": "attach",
       "holdId": "Hold6",
       "holdType": "crimp",
@@ -1389,7 +1333,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 3276,
+      "ms": 9889,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1399,8 +1343,8 @@
           0.446
         ],
         "faceId": "CUNEO/0",
-        "viewAngleDeg": 0.1,
-        "cameraDistance": 1.79,
+        "viewAngleDeg": 0,
+        "cameraDistance": 1.801,
         "shadowVisible": true,
         "contactPoint": [
           -0.6975,
@@ -1414,7 +1358,7 @@
       "newErrors": []
     },
     {
-      "n": 15,
+      "n": 13,
       "action": "use",
       "holdId": "Hold11",
       "holdType": "foot",
@@ -1422,40 +1366,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 390,
+      "ms": 388,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 16,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 6310,
-      "detail": {
-        "screen": [
-          951.3,
-          487.7
+          -0.6969,
+          0.3595,
+          1.027
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 7.006
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.081
       },
       "newErrors": []
     },
     {
-      "n": 17,
+      "n": 14,
       "action": "attach",
       "holdId": "Hold11",
       "holdType": "foot",
@@ -1468,7 +1395,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5803,
+      "ms": 8546,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1478,7 +1405,7 @@
           0.189
         ],
         "faceId": "CUNEO/0",
-        "viewAngleDeg": 0,
+        "viewAngleDeg": 0.1,
         "cameraDistance": 1.497,
         "shadowVisible": true,
         "contactPoint": [
@@ -1493,7 +1420,7 @@
       "newErrors": []
     },
     {
-      "n": 18,
+      "n": 15,
       "action": "use",
       "holdId": "Hold4",
       "holdType": "jug",
@@ -1501,40 +1428,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 389,
+      "ms": 490,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 19,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 5730,
-      "detail": {
-        "screen": [
-          952,
-          487.7
+          -0.3365,
+          0.0808,
+          0.672
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 0.898
       },
       "newErrors": []
     },
     {
-      "n": 20,
+      "n": 16,
       "action": "attach",
       "holdId": "Hold4",
       "holdType": "jug",
@@ -1547,7 +1457,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4935,
+      "ms": 9236,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1558,7 +1468,7 @@
         ],
         "faceId": "CUNEO/1",
         "viewAngleDeg": 0,
-        "cameraDistance": 1.6,
+        "cameraDistance": 1.51,
         "shadowVisible": true,
         "contactPoint": [
           -0.5375,
@@ -1572,7 +1482,7 @@
       "newErrors": []
     },
     {
-      "n": 21,
+      "n": 17,
       "action": "use",
       "holdId": "Hold7",
       "holdType": "crimp",
@@ -1580,40 +1490,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 385,
+      "ms": 478,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 22,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 5996,
-      "detail": {
-        "screen": [
-          951.8,
-          487.7
+          -0.5375,
+          1.6866,
+          0.6336
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 0.906
       },
       "newErrors": []
     },
     {
-      "n": 23,
+      "n": 18,
       "action": "attach",
       "holdId": "Hold7",
       "holdType": "crimp",
@@ -1626,7 +1519,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 3433,
+      "ms": 3729,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1637,7 +1530,7 @@
         ],
         "faceId": "CUNEO/2",
         "viewAngleDeg": 0,
-        "cameraDistance": 1.6,
+        "cameraDistance": 1.512,
         "shadowVisible": true,
         "contactPoint": [
           -0.9375,
@@ -1651,7 +1544,7 @@
       "newErrors": []
     },
     {
-      "n": 24,
+      "n": 19,
       "action": "use",
       "holdId": "Hold13",
       "holdType": "foot",
@@ -1659,40 +1552,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 386,
+      "ms": 432,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 25,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 14270,
-      "detail": {
-        "screen": [
-          952,
-          487.7
+          -1.5423,
+          0.8287,
+          0.3432
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 0.907
       },
       "newErrors": []
     },
     {
-      "n": 26,
+      "n": 20,
       "action": "attach",
       "holdId": "Hold13",
       "holdType": "foot",
@@ -1705,7 +1581,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4082,
+      "ms": 12668,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1715,8 +1591,8 @@
           1.2555
         ],
         "faceId": "DOME/9",
-        "viewAngleDeg": 0.1,
-        "cameraDistance": 1.498,
+        "viewAngleDeg": 0.2,
+        "cameraDistance": 1.516,
         "shadowVisible": true,
         "contactPoint": [
           0.4651,
@@ -1725,12 +1601,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": -1
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 27,
+      "n": 21,
       "action": "use",
       "holdId": "Hold14",
       "holdType": "blob",
@@ -1738,40 +1614,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 391,
+      "ms": 431,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 28,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 5765,
-      "detail": {
-        "screen": [
-          951.9,
-          487.7
+          0.608,
+          2.9614,
+          1.8371
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 6.999
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 0.91
       },
       "newErrors": []
     },
     {
-      "n": 29,
+      "n": 22,
       "action": "attach",
       "holdId": "Hold14",
       "holdType": "blob",
@@ -1784,7 +1643,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4505,
+      "ms": 6598,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1795,7 +1654,7 @@
         ],
         "faceId": "DOME/12",
         "viewAngleDeg": 0,
-        "cameraDistance": 1.601,
+        "cameraDistance": 1.52,
         "shadowVisible": true,
         "contactPoint": [
           0.0529,
@@ -1804,12 +1663,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": -12.6
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 30,
+      "n": 23,
       "action": "use",
       "holdId": "Hold19",
       "holdType": "duotex",
@@ -1817,40 +1676,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 399,
+      "ms": 451,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 31,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 5465,
-      "detail": {
-        "screen": [
-          952,
-          487.7
+          -0.2797,
+          2.1605,
+          1.4671
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 0.912
       },
       "newErrors": []
     },
     {
-      "n": 32,
+      "n": 24,
       "action": "attach",
       "holdId": "Hold19",
       "holdType": "duotex",
@@ -1863,7 +1705,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4620,
+      "ms": 8261,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1873,7 +1715,7 @@
           1.0686
         ],
         "faceId": "DOME/0",
-        "viewAngleDeg": 0,
+        "viewAngleDeg": 0.1,
         "cameraDistance": 1.601,
         "shadowVisible": true,
         "contactPoint": [
@@ -1883,12 +1725,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": -6.3
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 33,
+      "n": 25,
       "action": "use",
       "holdId": "Hold16",
       "holdType": "flat",
@@ -1896,40 +1738,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 428,
+      "ms": 449,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 34,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 6506,
-      "detail": {
-        "screen": [
-          951.6,
-          487.7
+          1.2997,
+          2.93,
+          1.3617
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 6.998
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 0.96
       },
       "newErrors": []
     },
     {
-      "n": 35,
+      "n": 26,
       "action": "attach",
       "holdId": "Hold16",
       "holdType": "flat",
@@ -1942,7 +1767,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4609,
+      "ms": 3922,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -1952,8 +1777,8 @@
           1.2626
         ],
         "faceId": "DOME/17",
-        "viewAngleDeg": 0,
-        "cameraDistance": 1.6,
+        "viewAngleDeg": 0.1,
+        "cameraDistance": 1.624,
         "shadowVisible": true,
         "contactPoint": [
           0.4033,
@@ -1962,12 +1787,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": 0.6
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 36,
+      "n": 27,
       "action": "aim",
       "holdId": null,
       "holdType": null,
@@ -1975,19 +1800,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 1381,
+      "ms": 1453,
       "detail": {
         "screen": [
-          952,
-          487.7
+          950.2,
+          486.8
         ],
-        "viewAngleDeg": 0.2,
-        "distance": 2.2
+        "viewAngleDeg": 0.3,
+        "distance": 2.195
       },
       "newErrors": []
     },
     {
-      "n": 37,
+      "n": 28,
       "action": "use",
       "holdId": "Hold9",
       "holdType": "pinch",
@@ -1995,40 +1820,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 405,
+      "ms": 418,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 38,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 5502,
-      "detail": {
-        "screen": [
-          951.9,
-          487.7
+          0.407,
+          2.5207,
+          2.1222
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 6.999
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.317
       },
       "newErrors": []
     },
     {
-      "n": 39,
+      "n": 29,
       "action": "attach",
       "holdId": "Hold9",
       "holdType": "pinch",
@@ -2041,7 +1849,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 7207,
+      "ms": 13812,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2052,7 +1860,7 @@
         ],
         "faceId": "BOX/0",
         "viewAngleDeg": 0,
-        "cameraDistance": 1.796,
+        "cameraDistance": 1.8,
         "shadowVisible": true,
         "contactPoint": [
           0.9091,
@@ -2061,12 +1869,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": 9
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 40,
+      "n": 30,
       "action": "use",
       "holdId": "Hold18",
       "holdType": "dual",
@@ -2074,40 +1882,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 425,
+      "ms": 464,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 41,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 6206,
-      "detail": {
-        "screen": [
-          952.2,
-          487.7
+          1.2742,
+          0.5848,
+          0.8447
         ],
-        "viewAngleDeg": 0,
-        "distance": 7.001
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.08
       },
       "newErrors": []
     },
     {
-      "n": 42,
+      "n": 31,
       "action": "attach",
       "holdId": "Hold18",
       "holdType": "dual",
@@ -2120,7 +1911,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4296,
+      "ms": 3727,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2130,8 +1921,8 @@
           0.4525
         ],
         "faceId": "BOX/4",
-        "viewAngleDeg": 0.1,
-        "cameraDistance": 1.599,
+        "viewAngleDeg": 0,
+        "cameraDistance": 1.6,
         "shadowVisible": true,
         "contactPoint": [
           0.5106,
@@ -2145,7 +1936,7 @@
       "newErrors": []
     },
     {
-      "n": 43,
+      "n": 32,
       "action": "use",
       "holdId": "Hold17",
       "holdType": "horn",
@@ -2153,40 +1944,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 401,
+      "ms": 427,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 44,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 7357,
-      "detail": {
-        "screen": [
-          952,
-          487.7
+          -0.0134,
+          0.9884,
+          0.8199
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 0.96
       },
       "newErrors": []
     },
     {
-      "n": 45,
+      "n": 33,
       "action": "attach",
       "holdId": "Hold17",
       "holdType": "horn",
@@ -2199,7 +1973,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 6662,
+      "ms": 6320,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2210,7 +1984,7 @@
         ],
         "faceId": "BOX/3",
         "viewAngleDeg": 0,
-        "cameraDistance": 1.598,
+        "cameraDistance": 1.59,
         "shadowVisible": true,
         "contactPoint": [
           0.9123,
@@ -2219,12 +1993,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": -21.5
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 46,
+      "n": 34,
       "action": "use",
       "holdId": "Hold5",
       "holdType": "jug",
@@ -2232,40 +2006,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 423,
+      "ms": 474,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 47,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 6029,
-      "detail": {
-        "screen": [
-          952.3,
-          487.7
+          1.0838,
+          1.7925,
+          0.5738
         ],
-        "viewAngleDeg": 0,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 0.954
       },
       "newErrors": []
     },
     {
-      "n": 48,
+      "n": 35,
       "action": "attach",
       "holdId": "Hold5",
       "holdType": "jug",
@@ -2278,7 +2035,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4756,
+      "ms": 11230,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2289,7 +2046,7 @@
         ],
         "faceId": "F/1",
         "viewAngleDeg": 0.1,
-        "cameraDistance": 2.206,
+        "cameraDistance": 2.195,
         "shadowVisible": true,
         "contactPoint": [
           0.6126,
@@ -2303,7 +2060,7 @@
       "newErrors": []
     },
     {
-      "n": 49,
+      "n": 36,
       "action": "use",
       "holdId": "Hold12",
       "holdType": "foot",
@@ -2311,40 +2068,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 465,
+      "ms": 637,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 50,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 7855,
-      "detail": {
-        "screen": [
-          951.9,
-          487.7
+          0.6137,
+          3.1885,
+          2.1183
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 6.998
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.317
       },
       "newErrors": []
     },
     {
-      "n": 51,
+      "n": 37,
       "action": "attach",
       "holdId": "Hold12",
       "holdType": "foot",
@@ -2357,7 +2097,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 6039,
+      "ms": 13445,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2367,8 +2107,8 @@
           -0.483
         ],
         "faceId": "L/0",
-        "viewAngleDeg": 0.3,
-        "cameraDistance": 1.808,
+        "viewAngleDeg": 0.1,
+        "cameraDistance": 1.8,
         "shadowVisible": true,
         "contactPoint": [
           -1.7935,
@@ -2377,12 +2117,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": 2.5
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 52,
+      "n": 38,
       "action": "use",
       "holdId": "Hold15",
       "holdType": "rail",
@@ -2390,40 +2130,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 723,
+      "ms": 632,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 53,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 14778,
-      "detail": {
-        "screen": [
-          952.3,
-          487.7
+          -2.2989,
+          0.2456,
+          0.0242
         ],
-        "viewAngleDeg": 0,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.08
       },
       "newErrors": []
     },
     {
-      "n": 54,
+      "n": 39,
       "action": "attach",
       "holdId": "Hold15",
       "holdType": "rail",
@@ -2436,7 +2159,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5155,
+      "ms": 8587,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2447,7 +2170,7 @@
         ],
         "faceId": "L/0",
         "viewAngleDeg": 0.1,
-        "cameraDistance": 2.202,
+        "cameraDistance": 2.201,
         "shadowVisible": true,
         "contactPoint": [
           -1.4237,
@@ -2456,12 +2179,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": 2.5
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 55,
+      "n": 40,
       "action": "use",
       "holdId": "Hold20",
       "holdType": "sloper",
@@ -2469,40 +2192,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 466,
+      "ms": 479,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 56,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 16479,
-      "detail": {
-        "screen": [
-          950.4,
-          487.7
+          -2.041,
+          0.8569,
+          0.4196
         ],
-        "viewAngleDeg": 0.1,
-        "distance": 7.001
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.321
       },
       "newErrors": []
     },
     {
-      "n": 57,
+      "n": 41,
       "action": "attach",
       "holdId": "Hold20",
       "holdType": "sloper",
@@ -2515,7 +2221,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4046,
+      "ms": 7676,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2526,7 +2232,7 @@
         ],
         "faceId": "L/0",
         "viewAngleDeg": 0.1,
-        "cameraDistance": 2.202,
+        "cameraDistance": 2.199,
         "shadowVisible": true,
         "contactPoint": [
           -0.9022,
@@ -2535,12 +2241,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": 2.5
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 58,
+      "n": 42,
       "action": "use",
       "holdId": "Hold10",
       "holdType": "pocket",
@@ -2548,40 +2254,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 482,
+      "ms": 423,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 59,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 10323,
-      "detail": {
-        "screen": [
-          952.1,
-          487.7
+          -1.518,
+          1.3672,
+          0.8653
         ],
-        "viewAngleDeg": 0,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.319
       },
       "newErrors": []
     },
     {
-      "n": 60,
+      "n": 43,
       "action": "attach",
       "holdId": "Hold10",
       "holdType": "pocket",
@@ -2594,7 +2283,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 7145,
+      "ms": 4075,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2604,22 +2293,22 @@
           0.3877
         ],
         "faceId": "L/1",
-        "viewAngleDeg": 0.2,
-        "cameraDistance": 2.207,
-        "shadowVisible": true,
+        "viewAngleDeg": 0.1,
+        "cameraDistance": 2.215,
+        "shadowVisible": false,
         "contactPoint": [
-          -0.9058,
-          2.4,
-          0.3877
+          -0.9116,
+          2.378,
+          0.3753
         ],
-        "positionErrorMm": 0,
+        "positionErrorMm": 25.9,
         "normalErrorDeg": 0,
-        "upRollDeg": -5
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 61,
+      "n": 44,
       "action": "use",
       "holdId": "Hold8",
       "holdType": "sloper",
@@ -2627,40 +2316,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 454,
+      "ms": 423,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 62,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 11800,
-      "detail": {
-        "screen": [
-          952,
-          487.7
+          -1.5177,
+          2.2157,
+          1.0013
         ],
-        "viewAngleDeg": 0,
-        "distance": 7
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.329
       },
       "newErrors": []
     },
     {
-      "n": 63,
+      "n": 45,
       "action": "attach",
       "holdId": "Hold8",
       "holdType": "sloper",
@@ -2673,7 +2345,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 7707,
+      "ms": 8952,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2684,7 +2356,7 @@
         ],
         "faceId": "F/1",
         "viewAngleDeg": 0,
-        "cameraDistance": 2.201,
+        "cameraDistance": 2.206,
         "shadowVisible": true,
         "contactPoint": [
           -0.2831,
@@ -2698,7 +2370,7 @@
       "newErrors": []
     },
     {
-      "n": 64,
+      "n": 46,
       "action": "use",
       "holdId": "Hold3",
       "holdType": "macro",
@@ -2706,20 +2378,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 392,
+      "ms": 615,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
+          -0.2824,
+          2.427,
+          1.7682
+        ],
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.324
       },
       "newErrors": []
     },
     {
-      "n": 65,
+      "n": 47,
       "action": "attach",
       "holdId": "Hold3",
       "holdType": "macro",
@@ -2732,7 +2407,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 17771,
+      "ms": 21946,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -2752,12 +2427,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": 9
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 66,
+      "n": 48,
       "action": "aim",
       "holdId": null,
       "holdType": null,
@@ -2765,11 +2440,11 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 6660,
+      "ms": 7494,
       "detail": {
         "screen": [
           952,
-          487.7
+          487.3
         ],
         "viewAngleDeg": 0.1,
         "distance": 6.498
@@ -2777,7 +2452,7 @@
       "newErrors": []
     },
     {
-      "n": 67,
+      "n": 49,
       "action": "escape",
       "holdId": null,
       "holdType": null,
@@ -2785,12 +2460,12 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 120,
+      "ms": 161,
       "detail": {},
       "newErrors": []
     },
     {
-      "n": 68,
+      "n": 50,
       "action": "focus",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -2798,7 +2473,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5952,
+      "ms": 6668,
       "detail": {
         "screen": [
           952,
@@ -2810,7 +2485,7 @@
       "newErrors": []
     },
     {
-      "n": 69,
+      "n": 51,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -2818,7 +2493,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 702,
+      "ms": 711,
       "detail": {
         "camera": [
           1.041,
@@ -2829,7 +2504,7 @@
       "newErrors": []
     },
     {
-      "n": 70,
+      "n": 52,
       "action": "focus",
       "holdId": "Hold7",
       "holdType": "crimp",
@@ -2837,19 +2512,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5644,
+      "ms": 6143,
       "detail": {
         "screen": [
           952.1,
-          487.7
+          488.4
         ],
-        "viewAngleDeg": 0,
+        "viewAngleDeg": 0.1,
         "distance": 0.7
       },
       "newErrors": []
     },
     {
-      "n": 71,
+      "n": 53,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -2857,7 +2532,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 805,
+      "ms": 800,
       "detail": {
         "camera": [
           -1.118,
@@ -2868,7 +2543,7 @@
       "newErrors": []
     },
     {
-      "n": 72,
+      "n": 54,
       "action": "focus",
       "holdId": "Hold19",
       "holdType": "duotex",
@@ -2876,7 +2551,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 17602,
+      "ms": 18150,
       "detail": {
         "screen": [
           948,
@@ -2888,7 +2563,7 @@
       "newErrors": []
     },
     {
-      "n": 73,
+      "n": 55,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -2896,7 +2571,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 804,
+      "ms": 940,
       "detail": {
         "camera": [
           0.589,
@@ -2907,7 +2582,7 @@
       "newErrors": []
     },
     {
-      "n": 74,
+      "n": 56,
       "action": "focus",
       "holdId": "Hold20",
       "holdType": "sloper",
@@ -2915,7 +2590,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 12968,
+      "ms": 13364,
       "detail": {
         "screen": [
           950.9,
@@ -2927,7 +2602,7 @@
       "newErrors": []
     },
     {
-      "n": 75,
+      "n": 57,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -2935,7 +2610,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 750,
+      "ms": 716,
       "detail": {
         "camera": [
           -0.502,
@@ -2946,7 +2621,7 @@
       "newErrors": []
     },
     {
-      "n": 76,
+      "n": 58,
       "action": "focus",
       "holdId": "Hold3",
       "holdType": "macro",
@@ -2954,11 +2629,11 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 23248,
+      "ms": 19937,
       "detail": {
         "screen": [
           954.1,
-          488.7
+          488.6
         ],
         "viewAngleDeg": 0.1,
         "distance": 1.3
@@ -2966,7 +2641,7 @@
       "newErrors": []
     },
     {
-      "n": 77,
+      "n": 59,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -2974,7 +2649,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 884,
+      "ms": 629,
       "detail": {
         "camera": [
           0.703,
@@ -2985,7 +2660,7 @@
       "newErrors": []
     },
     {
-      "n": 78,
+      "n": 60,
       "action": "focus",
       "holdId": "Hold4",
       "holdType": "jug",
@@ -2993,11 +2668,11 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 10551,
+      "ms": 7876,
       "detail": {
         "screen": [
           952,
-          487.7
+          488.3
         ],
         "viewAngleDeg": 0,
         "distance": 0.701
@@ -3005,7 +2680,7 @@
       "newErrors": []
     },
     {
-      "n": 79,
+      "n": 61,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -3013,7 +2688,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 878,
+      "ms": 690,
       "detail": {
         "camera": [
           -0.537,
@@ -3024,7 +2699,7 @@
       "newErrors": []
     },
     {
-      "n": 80,
+      "n": 62,
       "action": "focus",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3032,19 +2707,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5245,
+      "ms": 5357,
       "detail": {
         "screen": [
           952,
-          487.7
+          487.3
         ],
-        "viewAngleDeg": 0,
+        "viewAngleDeg": 0.1,
         "distance": 1.401
       },
       "newErrors": []
     },
     {
-      "n": 81,
+      "n": 63,
       "action": "select",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3052,14 +2727,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 165,
+      "ms": 169,
       "detail": {
         "attempt": 0
       },
       "newErrors": []
     },
     {
-      "n": 82,
+      "n": 64,
       "action": "menu:Sposta",
       "holdId": null,
       "holdType": null,
@@ -3067,14 +2742,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 153,
+      "ms": 157,
       "detail": {
         "mode": "moving"
       },
       "newErrors": []
     },
     {
-      "n": 83,
+      "n": 65,
       "action": "move-click:right",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3087,7 +2762,7 @@
       "label": "macro passi da 1 cm",
       "ok": true,
       "reason": null,
-      "ms": 437,
+      "ms": 472,
       "detail": {
         "status": "applied",
         "requested": 3,
@@ -3100,7 +2775,7 @@
       "newErrors": []
     },
     {
-      "n": 84,
+      "n": 66,
       "action": "move-click:up",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3113,7 +2788,7 @@
       "label": "macro passi da 1 cm",
       "ok": true,
       "reason": null,
-      "ms": 312,
+      "ms": 292,
       "detail": {
         "status": "applied",
         "requested": 2,
@@ -3126,7 +2801,7 @@
       "newErrors": []
     },
     {
-      "n": 85,
+      "n": 67,
       "action": "move-drag-arrow:left",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3139,7 +2814,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 1296,
+      "ms": 1321,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
@@ -3151,7 +2826,7 @@
       "newErrors": []
     },
     {
-      "n": 86,
+      "n": 68,
       "action": "move-drag-free:bordo",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3164,21 +2839,21 @@
       "label": "macro afferrato dal bordo",
       "ok": true,
       "reason": null,
-      "ms": 1402,
+      "ms": 1426,
       "detail": {
         "status": "committed",
         "grabOffsetMm": 225,
-        "jumpAfter7pxMm": 235,
+        "jumpAfter7pxMm": 9.1,
         "cursorTravelMm": 57.9,
-        "holdMovedMm": 279.2,
-        "extraJumpMm": 221.3,
+        "holdMovedMm": 58.2,
+        "extraJumpMm": 0.3,
         "pxPerMeter": 773,
         "message": "Spostamento applicato."
       },
       "newErrors": []
     },
     {
-      "n": 87,
+      "n": 69,
       "action": "escape",
       "holdId": null,
       "holdType": null,
@@ -3186,12 +2861,12 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 118,
+      "ms": 206,
       "detail": {},
       "newErrors": []
     },
     {
-      "n": 88,
+      "n": 70,
       "action": "focus",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3199,19 +2874,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 4570,
+      "ms": 4494,
       "detail": {
         "screen": [
-          952.4,
-          487.9
+          951.7,
+          488.9
         ],
-        "viewAngleDeg": 0,
-        "distance": 0.528
+        "viewAngleDeg": 0.1,
+        "distance": 0.501
       },
       "newErrors": []
     },
     {
-      "n": 89,
+      "n": 71,
       "action": "select",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3219,14 +2894,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 186,
+      "ms": 166,
       "detail": {
         "attempt": 0
       },
       "newErrors": []
     },
     {
-      "n": 90,
+      "n": 72,
       "action": "menu:Sposta",
       "holdId": null,
       "holdType": null,
@@ -3234,14 +2909,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 139,
+      "ms": 218,
       "detail": {
         "mode": "moving"
       },
       "newErrors": []
     },
     {
-      "n": 91,
+      "n": 73,
       "action": "menu:Ruota",
       "holdId": null,
       "holdType": null,
@@ -3249,14 +2924,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 162,
+      "ms": 228,
       "detail": {
         "mode": "rotating"
       },
       "newErrors": []
     },
     {
-      "n": 92,
+      "n": 74,
       "action": "details",
       "holdId": "Hold1",
       "holdType": "macro",
@@ -3264,14 +2939,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 1265,
+      "ms": 1387,
       "detail": {
-        "screenshot": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-4-prua-macro\\screenshots\\33-dettagli-macro.png"
+        "screenshot": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-4-prua-macro\\screenshots\\32-dettagli-macro.png"
       },
       "newErrors": []
     },
     {
-      "n": 93,
+      "n": 75,
       "action": "escape",
       "holdId": null,
       "holdType": null,
@@ -3279,12 +2954,12 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 240,
+      "ms": 209,
       "detail": {},
       "newErrors": []
     },
     {
-      "n": 94,
+      "n": 76,
       "action": "focus",
       "holdId": "Hold2",
       "holdType": "macro",
@@ -3292,19 +2967,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 9982,
+      "ms": 6363,
       "detail": {
         "screen": [
-          951.9,
-          487.7
+          952,
+          487.2
         ],
         "viewAngleDeg": 0.1,
-        "distance": 1.598
+        "distance": 1.6
       },
       "newErrors": []
     },
     {
-      "n": 95,
+      "n": 77,
       "action": "move-click:down",
       "holdId": "Hold2",
       "holdType": "macro",
@@ -3316,20 +2991,20 @@
       },
       "label": "macro a passi da 1 cm contro il cuneo (atteso arresto)",
       "ok": false,
-      "reason": "path-unresolved",
-      "ms": 1428,
+      "reason": "wall-collision",
+      "ms": 1287,
       "detail": {
         "status": "blocked",
-        "message": "Movimento arrestato: impossibile verificare un tratto del percorso.",
+        "message": "Movimento arrestato al contatto con la parete.",
         "requested": 18,
         "applied": 7,
         "movedMm": 77.18,
         "results": [
           "applied",
-          "blocked:path-unresolved"
+          "blocked:wall-collision"
         ],
         "poseDiagnostic": {
-          "blocker": null,
+          "blocker": "wall",
           "penetrationMm": 5,
           "toleranceMm": 5,
           "uncertain": false
@@ -3338,7 +3013,7 @@
       "newErrors": []
     },
     {
-      "n": 96,
+      "n": 78,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -3346,18 +3021,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 722,
+      "ms": 607,
       "detail": {
         "camera": [
-          1.195,
-          0.98,
-          0.653
+          1.21,
+          0.979,
+          0.642
         ]
       },
       "newErrors": []
     },
     {
-      "n": 97,
+      "n": 79,
       "action": "aim",
       "holdId": null,
       "holdType": null,
@@ -3365,19 +3040,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 16078,
+      "ms": 16469,
       "detail": {
         "screen": [
-          951.5,
-          487.5
+          951.9,
+          487.2
         ],
         "viewAngleDeg": 0.1,
-        "distance": 3.41
+        "distance": 3.807
       },
       "newErrors": []
     },
     {
-      "n": 98,
+      "n": 80,
       "action": "move-drag-free",
       "holdId": "Hold3",
       "holdType": "macro",
@@ -3390,17 +3065,18 @@
       "label": "macro trascinato contro BOX (atteso rifiuto)",
       "ok": false,
       "reason": "wall-collision",
-      "ms": 1595,
+      "ms": 2115,
       "detail": {
         "status": "invalid-endpoint",
         "message": "Collisione con la parete. Movimento annullato.",
         "shadowVisible": true,
+        "grabOffsetPx": 0.5,
         "movedMm": 0,
         "positionErrorMm": 1323.9,
         "normalErrorDeg": 0,
         "poseDiagnostic": {
           "blocker": "wall",
-          "penetrationMm": 34.81,
+          "penetrationMm": 33.62,
           "toleranceMm": 5,
           "uncertain": false
         }
@@ -3408,7 +3084,7 @@
       "newErrors": []
     },
     {
-      "n": 99,
+      "n": 81,
       "action": "rotate-drag",
       "holdId": "Hold3",
       "holdType": "macro",
@@ -3421,7 +3097,7 @@
       "label": "macro ruotato con drag",
       "ok": true,
       "reason": null,
-      "ms": 1310,
+      "ms": 1430,
       "detail": {
         "status": "committed",
         "message": "Rotazione applicata.",
@@ -3432,7 +3108,7 @@
       "newErrors": []
     },
     {
-      "n": 100,
+      "n": 82,
       "action": "focus",
       "holdId": "Hold20",
       "holdType": "sloper",
@@ -3440,19 +3116,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5455,
+      "ms": 6654,
       "detail": {
         "screen": [
-          951.1,
-          487.9
+          950.4,
+          488.4
         ],
         "viewAngleDeg": 0.1,
-        "distance": 2.402
+        "distance": 2.417
       },
       "newErrors": []
     },
     {
-      "n": 101,
+      "n": 83,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -3460,18 +3136,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 548,
+      "ms": 500,
       "detail": {
         "camera": [
-          -1.834,
-          1.526,
-          2.444
+          -1.84,
+          1.529,
+          2.458
         ]
       },
       "newErrors": []
     },
     {
-      "n": 102,
+      "n": 84,
       "action": "move-click:right",
       "holdId": "Hold20",
       "holdType": "sloper",
@@ -3484,10 +3160,10 @@
       "label": "click verso lo spigolo L|F",
       "ok": false,
       "reason": "surface-gap",
-      "ms": 2103,
+      "ms": 1997,
       "detail": {
         "status": "blocked",
-        "message": "Cambio di superficie raggiunto.",
+        "message": "Cambio di superficie raggiunto: per passare su un'altra faccia usa il trascinamento.",
         "requested": 20,
         "applied": 14,
         "movedMm": 140,
@@ -3505,7 +3181,7 @@
       "newErrors": []
     },
     {
-      "n": 103,
+      "n": 85,
       "action": "move-drag-arrow:right",
       "holdId": "Hold20",
       "holdType": "sloper",
@@ -3513,19 +3189,19 @@
       "label": "drag freccia oltre lo spigolo L→F",
       "ok": true,
       "reason": null,
-      "ms": 1243,
+      "ms": 1157,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
         "pixels": 60,
         "previewActive": true,
         "shadowVisible": true,
-        "movedMm": 150.37
+        "movedMm": 151.34
       },
       "newErrors": []
     },
     {
-      "n": 104,
+      "n": 86,
       "action": "move-drag-free",
       "holdId": "Hold20",
       "holdType": "sloper",
@@ -3538,19 +3214,20 @@
       "label": "drag libero L→F attraverso lo spigolo",
       "ok": true,
       "reason": null,
-      "ms": 1407,
+      "ms": 1242,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
         "shadowVisible": true,
-        "movedMm": 284.54,
-        "positionErrorMm": 0,
+        "grabOffsetPx": 2.6,
+        "movedMm": 283.8,
+        "positionErrorMm": 0.5,
         "normalErrorDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 105,
+      "n": 87,
       "action": "move-drag-free",
       "holdId": "Hold20",
       "holdType": "sloper",
@@ -3563,19 +3240,20 @@
       "label": "drag libero F→L (banda alta)",
       "ok": true,
       "reason": null,
-      "ms": 1348,
+      "ms": 1119,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
         "shadowVisible": true,
-        "movedMm": 406.13,
-        "positionErrorMm": 0,
+        "grabOffsetPx": 2.6,
+        "movedMm": 406.32,
+        "positionErrorMm": 0.3,
         "normalErrorDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 106,
+      "n": 88,
       "action": "aim",
       "holdId": null,
       "holdType": null,
@@ -3583,11 +3261,11 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 10393,
+      "ms": 8925,
       "detail": {
         "screen": [
           953.2,
-          488
+          487.9
         ],
         "viewAngleDeg": 0,
         "distance": 2.6
@@ -3595,7 +3273,7 @@
       "newErrors": []
     },
     {
-      "n": 107,
+      "n": 89,
       "action": "move-drag-free",
       "holdId": "Hold8",
       "holdType": "sloper",
@@ -3608,19 +3286,20 @@
       "label": "drag libero pannello→semisfera",
       "ok": true,
       "reason": null,
-      "ms": 1806,
+      "ms": 2193,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
         "shadowVisible": true,
-        "movedMm": 408.56,
-        "positionErrorMm": 0,
+        "grabOffsetPx": 1,
+        "movedMm": 408.66,
+        "positionErrorMm": 0.5,
         "normalErrorDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 108,
+      "n": 90,
       "action": "focus",
       "holdId": "Hold13",
       "holdType": "foot",
@@ -3628,11 +3307,11 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 5274,
+      "ms": 8549,
       "detail": {
         "screen": [
           947.6,
-          488.4
+          490.6
         ],
         "viewAngleDeg": 0.3,
         "distance": 0.634
@@ -3640,7 +3319,7 @@
       "newErrors": []
     },
     {
-      "n": 109,
+      "n": 91,
       "action": "select",
       "holdId": "Hold13",
       "holdType": "foot",
@@ -3648,14 +3327,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 158,
+      "ms": 194,
       "detail": {
         "attempt": 0
       },
       "newErrors": []
     },
     {
-      "n": 110,
+      "n": 92,
       "action": "menu:Sposta",
       "holdId": null,
       "holdType": null,
@@ -3663,14 +3342,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 154,
+      "ms": 201,
       "detail": {
         "mode": "moving"
       },
       "newErrors": []
     },
     {
-      "n": 111,
+      "n": 93,
       "action": "move-click:left",
       "holdId": "Hold13",
       "holdType": "foot",
@@ -3683,10 +3362,10 @@
       "label": "click fra faccette della semisfera (27° fra le normali)",
       "ok": false,
       "reason": "normal-limit",
-      "ms": 1480,
+      "ms": 2485,
       "detail": {
         "status": "blocked",
-        "message": "Cambio di inclinazione raggiunto.",
+        "message": "Cambio di inclinazione raggiunto: per passare su un'altra faccia usa il trascinamento.",
         "requested": 25,
         "applied": 12,
         "movedMm": 120,
@@ -3704,7 +3383,7 @@
       "newErrors": []
     },
     {
-      "n": 112,
+      "n": 94,
       "action": "details",
       "holdId": "Hold13",
       "holdType": "foot",
@@ -3712,14 +3391,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 1163,
+      "ms": 1523,
       "detail": {
-        "screenshot": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-4-prua-macro\\screenshots\\46-dettagli-piede.png"
+        "screenshot": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-4-prua-macro\\screenshots\\45-dettagli-piede.png"
       },
       "newErrors": []
     },
     {
-      "n": 113,
+      "n": 95,
       "action": "focus",
       "holdId": "Hold9",
       "holdType": "pinch",
@@ -3727,19 +3406,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 13853,
+      "ms": 13481,
       "detail": {
         "screen": [
-          952,
-          487.7
+          950.6,
+          487.6
         ],
-        "viewAngleDeg": 0,
-        "distance": 1.201
+        "viewAngleDeg": 0.1,
+        "distance": 1.265
       },
       "newErrors": []
     },
     {
-      "n": 114,
+      "n": 96,
       "action": "rotate-click:clockwise",
       "holdId": "Hold9",
       "holdType": "pinch",
@@ -3752,7 +3431,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 1042,
+      "ms": 2048,
       "detail": {
         "status": "applied",
         "requested": 5,
@@ -3762,7 +3441,7 @@
       "newErrors": []
     },
     {
-      "n": 115,
+      "n": 97,
       "action": "rotate-drag",
       "holdId": "Hold9",
       "holdType": "pinch",
@@ -3775,7 +3454,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 2419,
+      "ms": 3218,
       "detail": {
         "status": "committed",
         "message": "Rotazione applicata.",
@@ -3786,7 +3465,7 @@
       "newErrors": []
     },
     {
-      "n": 116,
+      "n": 98,
       "action": "rotate-drag",
       "holdId": "Hold15",
       "holdType": "rail",
@@ -3799,7 +3478,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 13882,
+      "ms": 20617,
       "detail": {
         "status": "committed",
         "message": "Rotazione applicata.",
@@ -3810,7 +3489,7 @@
       "newErrors": []
     },
     {
-      "n": 117,
+      "n": 99,
       "action": "focus",
       "holdId": "Hold15",
       "holdType": "rail",
@@ -3818,19 +3497,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 471,
+      "ms": 856,
       "detail": {
         "screen": [
-          952.7,
-          487.7
+          952,
+          487.5
         ],
-        "viewAngleDeg": 0,
+        "viewAngleDeg": 0.1,
         "distance": 1.8
       },
       "newErrors": []
     },
     {
-      "n": 118,
+      "n": 100,
       "action": "move-drag-free",
       "holdId": "Hold12",
       "holdType": "foot",
@@ -3843,11 +3522,12 @@
       "label": "piede trascinato sopra il listello (atteso rifiuto)",
       "ok": false,
       "reason": "hold-collision",
-      "ms": 1496,
+      "ms": 2228,
       "detail": {
         "status": "invalid-endpoint",
         "message": "Collisione con un'altra presa. Movimento annullato.",
         "shadowVisible": true,
+        "grabOffsetPx": 2.5,
         "movedMm": 0,
         "positionErrorMm": 755,
         "normalErrorDeg": 0,
@@ -3861,7 +3541,7 @@
       "newErrors": []
     },
     {
-      "n": 119,
+      "n": 101,
       "action": "move-drag-free",
       "holdId": "Hold12",
       "holdType": "foot",
@@ -3874,19 +3554,20 @@
       "label": "piede 7 cm sotto il listello",
       "ok": true,
       "reason": null,
-      "ms": 1383,
+      "ms": 1799,
       "detail": {
         "status": "committed",
         "message": "Spostamento applicato.",
         "shadowVisible": true,
-        "movedMm": 703.98,
-        "positionErrorMm": 0,
+        "grabOffsetPx": 2.5,
+        "movedMm": 703.43,
+        "positionErrorMm": 0.7,
         "normalErrorDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 120,
+      "n": 102,
       "action": "move-click:up",
       "holdId": "Hold12",
       "holdType": "foot",
@@ -3899,20 +3580,20 @@
       "label": "piede a click contro il listello (atteso arresto)",
       "ok": false,
       "reason": "hold-collision",
-      "ms": 434,
+      "ms": 540,
       "detail": {
         "status": "blocked",
         "message": "Movimento arrestato al contatto con un'altra presa.",
         "requested": 8,
         "applied": 2,
-        "movedMm": 25.23,
+        "movedMm": 28.46,
         "results": [
           "applied",
           "blocked:hold-collision"
         ],
         "poseDiagnostic": {
-          "blocker": null,
-          "penetrationMm": 0,
+          "blocker": "hold",
+          "penetrationMm": 1,
           "toleranceMm": 1,
           "uncertain": false
         }
@@ -3920,7 +3601,7 @@
       "newErrors": []
     },
     {
-      "n": 121,
+      "n": 103,
       "action": "escape:durante-drag",
       "holdId": "Hold9",
       "holdType": "pinch",
@@ -3933,7 +3614,7 @@
       "label": "Escape durante un drag di freccia",
       "ok": true,
       "reason": null,
-      "ms": 17730,
+      "ms": 22862,
       "detail": {
         "previewDuringDrag": true,
         "modeAfterEscape": "idle",
@@ -3946,7 +3627,7 @@
       "newErrors": []
     },
     {
-      "n": 122,
+      "n": 104,
       "action": "detach",
       "holdId": "Hold6",
       "holdType": "crimp",
@@ -3954,7 +3635,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 16849,
+      "ms": 24532,
       "detail": {
         "status": "applied",
         "message": "Presa sganciata."
@@ -3962,7 +3643,7 @@
       "newErrors": []
     },
     {
-      "n": 123,
+      "n": 105,
       "action": "attach",
       "holdId": "Hold6",
       "holdType": "crimp",
@@ -3975,7 +3656,7 @@
       "label": "riaggancio altrove (faccia destra, in basso)",
       "ok": true,
       "reason": null,
-      "ms": 17027,
+      "ms": 26637,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -3995,12 +3676,12 @@
         ],
         "positionErrorMm": 0,
         "normalErrorDeg": 0,
-        "upRollDeg": 9
+        "upRollDeg": 0
       },
       "newErrors": []
     },
     {
-      "n": 124,
+      "n": 106,
       "action": "remove",
       "holdId": "Hold11",
       "holdType": "foot",
@@ -4008,14 +3689,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 549,
+      "ms": 511,
       "detail": {
         "feedback": "Hold11 riportata nel catalogo."
       },
       "newErrors": []
     },
     {
-      "n": 125,
+      "n": 107,
       "action": "use",
       "holdId": "Hold11",
       "holdType": "foot",
@@ -4023,40 +3704,23 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 573,
+      "ms": 511,
       "detail": {
         "spawnCandidateIndex": 0,
         "selected": true,
         "position": [
-          0,
-          1.85,
-          2.5255
-        ]
-      },
-      "newErrors": []
-    },
-    {
-      "n": 126,
-      "action": "aim",
-      "holdId": null,
-      "holdType": null,
-      "surface": null,
-      "label": "recupero presa nata fuori vista",
-      "ok": true,
-      "reason": null,
-      "ms": 5974,
-      "detail": {
-        "screen": [
-          952.2,
-          487.7
+          1.1249,
+          -0.0331,
+          0.2718
         ],
-        "viewAngleDeg": 0,
-        "distance": 7.001
+        "inView": true,
+        "menuVisible": true,
+        "cameraToHoldM": 1.2
       },
       "newErrors": []
     },
     {
-      "n": 127,
+      "n": 108,
       "action": "menu:Aggancia",
       "holdId": null,
       "holdType": null,
@@ -4064,14 +3728,14 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 158,
+      "ms": 219,
       "detail": {
         "mode": "attach-targeting"
       },
       "newErrors": []
     },
     {
-      "n": 128,
+      "n": 109,
       "action": "escape",
       "holdId": null,
       "holdType": null,
@@ -4079,12 +3743,12 @@
       "label": "Escape durante Aggancia",
       "ok": true,
       "reason": null,
-      "ms": 184,
+      "ms": 178,
       "detail": {},
       "newErrors": []
     },
     {
-      "n": 129,
+      "n": 110,
       "action": "aim",
       "holdId": null,
       "holdType": null,
@@ -4092,11 +3756,11 @@
       "label": "inquadratura per riselezionare Hold11 libera",
       "ok": true,
       "reason": null,
-      "ms": 204,
+      "ms": 8636,
       "detail": {
         "screen": [
           952.2,
-          487.7
+          487.2
         ],
         "viewAngleDeg": 0,
         "distance": 7.001
@@ -4104,7 +3768,7 @@
       "newErrors": []
     },
     {
-      "n": 130,
+      "n": 111,
       "action": "attach",
       "holdId": "Hold11",
       "holdType": "foot",
@@ -4117,7 +3781,7 @@
       "label": "riuso dopo Rimuovi (fianco destro del cuneo, normale +X)",
       "ok": true,
       "reason": null,
-      "ms": 8277,
+      "ms": 10549,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -4142,7 +3806,7 @@
       "newErrors": []
     },
     {
-      "n": 131,
+      "n": 112,
       "action": "detach",
       "holdId": "Hold12",
       "holdType": "foot",
@@ -4150,7 +3814,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 366,
+      "ms": 10065,
       "detail": {
         "status": "applied",
         "message": "Presa sganciata."
@@ -4158,7 +3822,7 @@
       "newErrors": []
     },
     {
-      "n": 132,
+      "n": 113,
       "action": "attach",
       "holdId": "Hold12",
       "holdType": "foot",
@@ -4171,7 +3835,7 @@
       "label": "riaggancio sul fianco del box che guarda indietro (nz<0)",
       "ok": true,
       "reason": null,
-      "ms": 7753,
+      "ms": 8715,
       "detail": {
         "status": "applied",
         "message": "Presa agganciata.",
@@ -4182,7 +3846,7 @@
         ],
         "faceId": "BOX/2",
         "viewAngleDeg": 0,
-        "cameraDistance": 1.496,
+        "cameraDistance": 1.497,
         "shadowVisible": true,
         "contactPoint": [
           1.1659,
@@ -4196,7 +3860,7 @@
       "newErrors": []
     },
     {
-      "n": 133,
+      "n": 114,
       "action": "escape",
       "holdId": null,
       "holdType": null,
@@ -4204,12 +3868,12 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 131,
+      "ms": 163,
       "detail": {},
       "newErrors": []
     },
     {
-      "n": 134,
+      "n": 115,
       "action": "aim",
       "holdId": null,
       "holdType": null,
@@ -4217,19 +3881,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 9958,
+      "ms": 12238,
       "detail": {
         "screen": [
           952.1,
-          487.7
+          487.2
         ],
-        "viewAngleDeg": 0,
+        "viewAngleDeg": 0.1,
         "distance": 7
       },
       "newErrors": []
     },
     {
-      "n": 135,
+      "n": 116,
       "action": "select:piede-da-lontano",
       "holdId": "Hold13",
       "holdType": "foot",
@@ -4242,20 +3906,20 @@
       "label": "click singolo su piede da 2 cm a 7 m",
       "ok": true,
       "reason": null,
-      "ms": 246,
+      "ms": 387,
       "detail": {
         "selected": "Hold13",
         "sizeOnScreenPx": 3.5,
         "cameraDistance": 6.4,
         "click": [
           1012,
-          323
+          322
         ]
       },
       "newErrors": []
     },
     {
-      "n": 136,
+      "n": 117,
       "action": "escape",
       "holdId": null,
       "holdType": null,
@@ -4263,12 +3927,12 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 158,
+      "ms": 251,
       "detail": {},
       "newErrors": []
     },
     {
-      "n": 137,
+      "n": 118,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -4276,18 +3940,18 @@
       "label": "vista da destra: la faccia sinistra e nascosta dietro la prua",
       "ok": true,
       "reason": null,
-      "ms": 621,
+      "ms": 1170,
       "detail": {
         "camera": [
           6.066,
-          1.9,
+          1.896,
           4.097
         ]
       },
       "newErrors": []
     },
     {
-      "n": 138,
+      "n": 119,
       "action": "select:presa-nascosta",
       "holdId": "Hold15",
       "holdType": "rail",
@@ -4298,23 +3962,23 @@
         "tiltDeg": -6
       },
       "label": "click dove sta una presa nascosta dietro la prua (atteso: nessuna selezione di Hold15)",
-      "ok": false,
-      "reason": "selected-through-wall",
-      "ms": 205,
+      "ok": true,
+      "reason": null,
+      "ms": 357,
       "detail": {
-        "selected": "Hold15",
+        "selected": null,
         "occludedByWall": true,
         "facing": false,
         "viewAngleDeg": 104.2,
         "click": [
           948,
-          629
+          628
         ]
       },
       "newErrors": []
     },
     {
-      "n": 139,
+      "n": 120,
       "action": "escape",
       "holdId": null,
       "holdType": null,
@@ -4322,12 +3986,12 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 158,
+      "ms": 301,
       "detail": {},
       "newErrors": []
     },
     {
-      "n": 140,
+      "n": 121,
       "action": "zoom",
       "holdId": null,
       "holdType": null,
@@ -4335,18 +3999,18 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 293,
+      "ms": 461,
       "detail": {
         "camera": [
           5.201,
-          1.9,
+          1.897,
           3.597
         ]
       },
       "newErrors": []
     },
     {
-      "n": 141,
+      "n": 122,
       "action": "pan",
       "holdId": null,
       "holdType": null,
@@ -4354,12 +4018,12 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 469,
+      "ms": 650,
       "detail": {},
       "newErrors": []
     },
     {
-      "n": 142,
+      "n": 123,
       "action": "aim",
       "holdId": null,
       "holdType": null,
@@ -4367,19 +4031,19 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 3458,
+      "ms": 2994,
       "detail": {
         "screen": [
           952,
           487.7
         ],
         "viewAngleDeg": 0.1,
-        "distance": 5.997
+        "distance": 5.996
       },
       "newErrors": []
     },
     {
-      "n": 143,
+      "n": 124,
       "action": "generate-image",
       "holdId": null,
       "holdType": null,
@@ -4387,7 +4051,7 @@
       "label": "frontale",
       "ok": true,
       "reason": null,
-      "ms": 3322,
+      "ms": 2365,
       "detail": {
         "path": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-4-prua-macro\\screenshots\\guida-frontale.jpg",
         "fileName": "the-route-setter-guide.jpg",
@@ -4400,7 +4064,7 @@
       "newErrors": []
     },
     {
-      "n": 144,
+      "n": 125,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -4408,7 +4072,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 856,
+      "ms": 884,
       "detail": {
         "camera": [
           -3.973,
@@ -4419,7 +4083,7 @@
       "newErrors": []
     },
     {
-      "n": 145,
+      "n": 126,
       "action": "generate-image",
       "holdId": null,
       "holdType": null,
@@ -4427,7 +4091,7 @@
       "label": "tre quarti da sinistra",
       "ok": true,
       "reason": null,
-      "ms": 2128,
+      "ms": 1766,
       "detail": {
         "path": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-4-prua-macro\\screenshots\\guida-tre-quarti-sx.jpg",
         "fileName": "the-route-setter-guide.jpg",
@@ -4440,7 +4104,7 @@
       "newErrors": []
     },
     {
-      "n": 146,
+      "n": 127,
       "action": "orbit",
       "holdId": null,
       "holdType": null,
@@ -4448,7 +4112,7 @@
       "label": null,
       "ok": true,
       "reason": null,
-      "ms": 630,
+      "ms": 802,
       "detail": {
         "camera": [
           3.981,
@@ -4459,7 +4123,7 @@
       "newErrors": []
     },
     {
-      "n": 147,
+      "n": 128,
       "action": "generate-image",
       "holdId": null,
       "holdType": null,
@@ -4467,7 +4131,7 @@
       "label": "tre quarti da destra",
       "ok": true,
       "reason": null,
-      "ms": 1365,
+      "ms": 1226,
       "detail": {
         "path": "C:\\Sviluppo\\DEV.TEST-the-route-setter-beta-improvement-main-app\\gpt-5.6-sol\\the-route-setter-beta\\test-walls\\wall-4-prua-macro\\screenshots\\guida-tre-quarti-dx.jpg",
         "fileName": "the-route-setter-guide.jpg",
@@ -4499,207 +4163,203 @@
       "caption": "Hold1 (macro 53x40 cm) sulla banda alta della frontale, sotto la semisfera"
     },
     {
-      "path": "screenshots/05-utilizza-presa-fuori-vista.png",
-      "caption": "Dopo Utilizza Hold2 con camera vicina alla parete: la presa nasce fuori vista e non compare alcun popup"
-    },
-    {
-      "path": "screenshots/06-rifiuto-macro-contro-cuneo.png",
+      "path": "screenshots/05-rifiuto-macro-contro-cuneo.png",
       "caption": "Hold2 macro a 12 cm dal fianco del cuneo: rifiutata (wall-collision)"
     },
     {
-      "path": "screenshots/07-cuneo-lavorato.png",
+      "path": "screenshots/06-cuneo-lavorato.png",
       "caption": "Cuneo: tacca e piede sulla rampa, maniglia sulla mensola, tacca sul fianco sinistro (normale -X)"
     },
     {
-      "path": "screenshots/08-semisfera-lavorata.png",
+      "path": "screenshots/07-semisfera-lavorata.png",
       "caption": "Semisfera: piede, blob, duotex e piatta sulle faccette"
     },
     {
-      "path": "screenshots/09-box-lavorato.png",
+      "path": "screenshots/08-box-lavorato.png",
       "caption": "Box a cavallo dello spigolo: pinza sul frontale, dual sul fianco verso la frontale, corno sulla mensola"
     },
     {
-      "path": "screenshots/10-top-frontale.png",
+      "path": "screenshots/09-top-frontale.png",
       "caption": "Hold5 (maniglia di top) in alto sulla frontale"
     },
     {
-      "path": "screenshots/11-faccia-sinistra.png",
+      "path": "screenshots/10-faccia-sinistra.png",
       "caption": "Faccia sinistra: piede basso, listello, svaso vicino allo spigolo, buco sulla banda alta"
     },
     {
-      "path": "screenshots/12-macro3-faccia-destra.png",
+      "path": "screenshots/11-macro3-faccia-destra.png",
       "caption": "Hold3 (macro 53x52 cm) sulla faccia destra strapiombante"
     },
     {
-      "path": "screenshots/13-insieme-dopo-tracciatura.png",
+      "path": "screenshots/12-insieme-dopo-tracciatura.png",
       "caption": "Vista d'insieme dopo la tracciatura dei due blocchi"
     },
     {
-      "path": "screenshots/14-fronte-Hold1.png",
+      "path": "screenshots/13-fronte-Hold1.png",
       "caption": "Hold1 (macro) vista lungo la normale"
     },
     {
-      "path": "screenshots/15-profilo-Hold1.png",
+      "path": "screenshots/14-profilo-Hold1.png",
       "caption": "Hold1 (macro) di profilo: appoggio sulla superficie"
     },
     {
-      "path": "screenshots/16-fronte-Hold7.png",
+      "path": "screenshots/15-fronte-Hold7.png",
       "caption": "Hold7 (crimp) vista lungo la normale"
     },
     {
-      "path": "screenshots/17-profilo-Hold7.png",
+      "path": "screenshots/16-profilo-Hold7.png",
       "caption": "Hold7 (crimp) di profilo: appoggio sulla superficie"
     },
     {
-      "path": "screenshots/18-fronte-Hold19.png",
+      "path": "screenshots/17-fronte-Hold19.png",
       "caption": "Hold19 (duotex) vista lungo la normale"
     },
     {
-      "path": "screenshots/19-profilo-Hold19.png",
+      "path": "screenshots/18-profilo-Hold19.png",
       "caption": "Hold19 (duotex) di profilo: appoggio sulla superficie"
     },
     {
-      "path": "screenshots/20-fronte-Hold20.png",
+      "path": "screenshots/19-fronte-Hold20.png",
       "caption": "Hold20 (sloper) vista lungo la normale"
     },
     {
-      "path": "screenshots/21-profilo-Hold20.png",
+      "path": "screenshots/20-profilo-Hold20.png",
       "caption": "Hold20 (sloper) di profilo: appoggio sulla superficie"
     },
     {
-      "path": "screenshots/22-fronte-Hold3.png",
+      "path": "screenshots/21-fronte-Hold3.png",
       "caption": "Hold3 (macro) vista lungo la normale"
     },
     {
-      "path": "screenshots/23-profilo-Hold3.png",
+      "path": "screenshots/22-profilo-Hold3.png",
       "caption": "Hold3 (macro) di profilo: appoggio sulla superficie"
     },
     {
-      "path": "screenshots/24-fronte-Hold4.png",
+      "path": "screenshots/23-fronte-Hold4.png",
       "caption": "Hold4 (jug) vista lungo la normale"
     },
     {
-      "path": "screenshots/25-profilo-Hold4.png",
+      "path": "screenshots/24-profilo-Hold4.png",
       "caption": "Hold4 (jug) di profilo: appoggio sulla superficie"
     },
     {
-      "path": "screenshots/26-popup-macro-1m4.png",
+      "path": "screenshots/25-popup-macro-1m4.png",
       "caption": "Popup di Hold1 (macro) da 1.4 m"
     },
     {
-      "path": "screenshots/27-frecce-macro-1m4.png",
+      "path": "screenshots/26-frecce-macro-1m4.png",
       "caption": "Frecce di spostamento di Hold1 (macro) da 1.4 m"
     },
     {
-      "path": "screenshots/28-drag-macro-dal-bordo-inizio.png",
-      "caption": "Hold1 afferrata a 225 mm dal centro, cursore mosso di 7 px: shadow candidata a 235 mm dalla posa"
+      "path": "screenshots/27-drag-macro-dal-bordo-inizio.png",
+      "caption": "Hold1 afferrata a 225 mm dal centro, cursore mosso di 7 px: shadow candidata a 9.1 mm dalla posa"
     },
     {
-      "path": "screenshots/29-drag-macro-dal-bordo-fine.png",
+      "path": "screenshots/28-drag-macro-dal-bordo-fine.png",
       "caption": "Hold1 dopo il drag libero dal bordo"
     },
     {
-      "path": "screenshots/30-popup-macro-0m5.png",
+      "path": "screenshots/29-popup-macro-0m5.png",
       "caption": "Popup di Hold1 (macro) da 0.5 m: il macro riempie lo schermo"
     },
     {
-      "path": "screenshots/31-frecce-macro-0m5.png",
+      "path": "screenshots/30-frecce-macro-0m5.png",
       "caption": "Frecce di Hold1 (macro) da 0.5 m"
     },
     {
-      "path": "screenshots/32-rotazione-macro-0m5.png",
+      "path": "screenshots/31-rotazione-macro-0m5.png",
       "caption": "Maniglie di rotazione di Hold1 (macro) da 0.5 m"
     },
     {
-      "path": "screenshots/33-dettagli-macro.png",
+      "path": "screenshots/32-dettagli-macro.png",
       "caption": "Dettagli di Hold1 (macro)"
     },
     {
-      "path": "screenshots/34-macro2-contro-cuneo-passi.png",
+      "path": "screenshots/33-macro2-contro-cuneo-passi.png",
       "caption": "Hold2 (macro) dopo i passi verso il cuneo"
     },
     {
-      "path": "screenshots/35-macro2-contro-cuneo-profilo.png",
+      "path": "screenshots/34-macro2-contro-cuneo-profilo.png",
       "caption": "Hold2 (macro) e cuneo di profilo"
     },
     {
-      "path": "screenshots/36-rifiuto-macro-contro-box.png",
+      "path": "screenshots/35-rifiuto-macro-contro-box.png",
       "caption": "Hold3 (macro) dopo il drag verso il box"
     },
     {
-      "path": "screenshots/37-macro3-ruotato.png",
+      "path": "screenshots/36-macro3-ruotato.png",
       "caption": "Hold3 (macro) ruotato di 45° sulla faccia destra"
     },
     {
-      "path": "screenshots/38-click-fino-allo-spigolo.png",
+      "path": "screenshots/37-click-fino-allo-spigolo.png",
       "caption": "Hold20 portata a click verso lo spigolo L|F"
     },
     {
-      "path": "screenshots/39-drag-freccia-oltre-spigolo.png",
+      "path": "screenshots/38-drag-freccia-oltre-spigolo.png",
       "caption": "Hold20 dopo il drag della freccia oltre lo spigolo"
     },
     {
-      "path": "screenshots/40-drag-libero-L-F.png",
+      "path": "screenshots/39-drag-libero-L-F.png",
       "caption": "Hold20 trascinata sulla frontale vicino allo spigolo"
     },
     {
-      "path": "screenshots/41-drag-libero-F-L.png",
+      "path": "screenshots/40-drag-libero-F-L.png",
       "caption": "Hold20 riportata sulla faccia sinistra, banda alta"
     },
     {
-      "path": "screenshots/42-drag-pannello-volume.png",
+      "path": "screenshots/41-drag-pannello-volume.png",
       "caption": "Hold8 (svaso) trascinata dalla frontale alla semisfera"
     },
     {
-      "path": "screenshots/43-popup-piede-0m6.png",
+      "path": "screenshots/42-popup-piede-0m6.png",
       "caption": "Popup di Hold13 (piede 2 cm) da 0.6 m"
     },
     {
-      "path": "screenshots/44-frecce-piede-0m6.png",
+      "path": "screenshots/43-frecce-piede-0m6.png",
       "caption": "Frecce di Hold13 (piede 2 cm) da 0.6 m"
     },
     {
-      "path": "screenshots/45-click-fra-faccette.png",
+      "path": "screenshots/44-click-fra-faccette.png",
       "caption": "Hold13 dopo i click verso la faccetta adiacente"
     },
     {
-      "path": "screenshots/46-dettagli-piede.png",
+      "path": "screenshots/45-dettagli-piede.png",
       "caption": "Dettagli di Hold13 (piede 2 cm)"
     },
     {
-      "path": "screenshots/47-pinza-ruotata.png",
+      "path": "screenshots/46-pinza-ruotata.png",
       "caption": "Hold9 (pinza) ruotata sul box"
     },
     {
-      "path": "screenshots/48-listello-ruotato.png",
+      "path": "screenshots/47-listello-ruotato.png",
       "caption": "Hold15 (listello) ruotato sulla faccia appoggiata"
     },
     {
-      "path": "screenshots/49-rifiuto-prese-sovrapposte.png",
+      "path": "screenshots/48-rifiuto-prese-sovrapposte.png",
       "caption": "Hold12 (piede) dopo il drag sopra Hold15 (listello)"
     },
     {
-      "path": "screenshots/50-prese-vicine.png",
+      "path": "screenshots/49-prese-vicine.png",
       "caption": "Hold12 (piede) accostata a Hold15 (listello)"
     },
     {
-      "path": "screenshots/51-dopo-sgancia.png",
+      "path": "screenshots/50-dopo-sgancia.png",
       "caption": "Hold6 (tacca) sganciata: torna libera davanti alla parete"
     },
     {
-      "path": "screenshots/52-piede-su-fianco-box.png",
+      "path": "screenshots/51-piede-su-fianco-box.png",
       "caption": "Hold12 (piede) sul fianco destro del box (normale con Z negativa)"
     },
     {
-      "path": "screenshots/53-selezione-piede-da-lontano.png",
+      "path": "screenshots/52-selezione-piede-da-lontano.png",
       "caption": "Click su Hold13 (piede) da 7 m: selezionata, 3.5 px a schermo"
     },
     {
-      "path": "screenshots/54-selezione-presa-nascosta.png",
-      "caption": "Vista da destra: click sulla posizione di Hold15 (nascosta): selezionata=Hold15"
+      "path": "screenshots/53-selezione-presa-nascosta.png",
+      "caption": "Vista da destra: click sulla posizione di Hold15 (nascosta): selezionata=null"
     },
     {
-      "path": "screenshots/55-vista-laterale-zoom.png",
+      "path": "screenshots/54-vista-laterale-zoom.png",
       "caption": "Faccia destra dopo zoom e pan"
     },
     {
@@ -4715,58 +4375,39 @@
       "caption": "JPG esportato, tre quarti da destra"
     },
     {
-      "path": "screenshots/56-finale.png",
+      "path": "screenshots/55-finale.png",
       "caption": "Stato finale (tre quarti da destra)"
     }
   ],
   "notes": [
     "Parete: L/0 tilt -6° n=[-0.7,0.1,0.7]; L/1 tilt 12° n=[-0.69,-0.21,0.69]; F/0 tilt 15° n=[0,-0.26,0.97]; F/1 tilt 25° n=[0,-0.42,0.91]; R/0 tilt 28° n=[0.51,-0.47,0.72]; R/1 tilt 28° n=[0.51,-0.47,0.72]",
     "wall.warnings: nessuno",
-    "Avvio stack (backend + collider + Vite): 2685 ms. Collider: Hold1=Ready, Hold2=Ready, Hold3=Ready, Hold4=Ready, Hold5=Ready, Hold6=Ready, Hold7=Ready, Hold8=Ready, Hold9=Ready, Hold10=Ready, Hold11=Ready, Hold12=Ready, Hold13=Ready, Hold14=Ready, Hold15=Ready, Hold16=Ready, Hold17=Ready, Hold18=Ready, Hold19=Ready, Hold20=Ready",
-    "Apertura pagina fino a \"Parete pronta\": 6209 ms (di cui attesa stato 781 ms).",
-    "Dopo Utilizza Hold2: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-0.12,0.88,2.95], 2.58 m dal target): nessun popup; recupero con inquadratura d'insieme.",
+    "Avvio stack (backend + collider + Vite): 3706 ms. Collider: Hold1=Ready, Hold2=Ready, Hold3=Ready, Hold4=Ready, Hold5=Ready, Hold6=Ready, Hold7=Ready, Hold8=Ready, Hold9=Ready, Hold10=Ready, Hold11=Ready, Hold12=Ready, Hold13=Ready, Hold14=Ready, Hold15=Ready, Hold16=Ready, Hold17=Ready, Hold18=Ready, Hold19=Ready, Hold20=Ready",
+    "Apertura pagina fino a \"Parete pronta\": 5463 ms (di cui attesa stato 942 ms).",
     "Feedback UI dopo macro contro cuneo: \"Collisione con la parete.\"",
-    "Dopo Utilizza Hold6: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-0.01,0.09,2.51], 2.42 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold11: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-0.7,-0.27,1.89], 1.82 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold4: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-0.34,-0.45,1.4], 1.52 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold7: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-0.54,2.65,0.89], 1.6 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold13: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-2.54,0.83,0.34], 1.6 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold14: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [0.81,3.1,2.69], 1.51 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold19: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-0.82,1.62,2.1], 1.59 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold16: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [2.13,3.1,1.81], 1.59 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold9: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [0.4,2.26,3.42], 2.2 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold18: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [1.82,0.08,1.62], 1.81 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold17: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-0.8,0.99,1.37], 1.61 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold5: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [1.34,2.64,0.94], 1.63 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold12: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [0.61,2.63,3.32], 2.18 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold15: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-3.06,0.36,0.79], 1.79 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold20: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-2.97,1,1.35], 2.19 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold10: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-2.45,1.51,1.79], 2.19 m dal target): nessun popup; recupero con inquadratura d'insieme.",
-    "Dopo Utilizza Hold8: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [-2.43,1.94,1.92], 2.17 m dal target): nessun popup; recupero con inquadratura d'insieme.",
     "Overlay [macro popup 1.4 m] Hold1 a 1.4 m, modalita idle: popup box 795,226,361,38 ok; maniglie nessuna",
-    "Overlay [macro frecce 1.4 m] Hold1 a 1.4 m, modalita moving: popup box 795,226,361,38 ok; maniglie up@960,232 left@679,464 right@1241,464 down@960,697 — SOVRAPPOSIZIONI maniglia/popup: up→Sgancia (43% del pulsante); up→Ruota (8% del pulsante)",
-    "Drag libero del macro dal bordo: {\"status\":\"committed\",\"grabOffsetMm\":225,\"jumpAfter7pxMm\":235,\"cursorTravelMm\":57.9,\"holdMovedMm\":279.2,\"extraJumpMm\":221.3,\"pxPerMeter\":773,\"message\":\"Spostamento applicato.\"} (ok)",
-    "Overlay [macro popup 0.5 m] Hold1 a 0.53 m, modalita idle: popup box 888,83,361,38 ok; maniglie nessuna",
-    "Overlay [macro frecce 0.5 m] Hold1 a 0.53 m, modalita moving: popup box 888,83,361,38 ok; maniglie up@1053,-226 left@-202,439 right@2308,439 down@1053,1104 — PROBLEMI: up:fuori:coperta, left:fuori:coperta, right:fuori:coperta, down:fuori:coperta",
-    "Overlay [macro rotazione 0.5 m] Hold1 a 0.53 m, modalita rotating: popup box 888,83,361,38 ok; maniglie counterclockwise@869,472 clockwise@994,472",
-    "Macro da 0.5 m: frecce problematiche=up:fuori:coperta,left:fuori:coperta,right:fuori:coperta,down:fuori:coperta; rotazione problematiche=nessuna",
-    "Hold2 macro verso il cuneo: 7/18 passi, 77.2 mm, motivo path-unresolved {\"blocker\":null,\"penetrationMm\":5,\"toleranceMm\":5,\"uncertain\":false}; distanza libera teorica lungo il pannello fra bordo basso del macro e sommita del cuneo ≈ 69 mm",
-    "Hold3 macro trascinato 18 cm sopra il box: rifiutato wall-collision {\"blocker\":\"wall\",\"penetrationMm\":34.81,\"toleranceMm\":5,\"uncertain\":false}; feedback \"Collisione con la parete. Movimento annullato.\"",
-    "Hold20 click destra verso lo spigolo (distante ~138 mm): 14/20 passi, 140 mm, motivo surface-gap",
-    "Hold20 drag freccia oltre lo spigolo: ok, 150.37 mm; normale finale [0,-0.26,0.97]",
-    "Hold20 dopo F→L/1: rotazione dell'alto -4.8° (trasporto dell'orientamento fra facce)",
-    "Hold8 svaso F/1→DOME/11: ok, errore 0 mm, normale 0°, alto -9.8°",
-    "Overlay [piede popup 0.6 m] Hold13 a 0.63 m, modalita idle: popup box 767,420,361,38 ok; maniglie nessuna",
-    "Overlay [piede frecce 0.6 m] Hold13 a 0.63 m, modalita moving: popup box 767,420,361,38 ok; maniglie up@931,426 left@883,473 right@979,473 down@931,519 — SOVRAPPOSIZIONI maniglia/popup: up→Sgancia (43% del pulsante); up→Ruota (8% del pulsante)",
-    "Hold13 piede a click verso la faccetta vicina: 12/25 passi, 120 mm, motivo normal-limit",
-    "Overlay [pinza rotazione 1.2 m] Hold9 a 1.2 m, modalita rotating: popup box 770,315,361,38 ok; maniglie counterclockwise@869,472 clockwise@994,472",
+    "Overlay [macro frecce 1.4 m] Hold1 a 1.4 m, modalita moving: popup box 795,186,361,38 ok; maniglie up@960,232 left@679,464 right@1241,464 down@960,696",
+    "Drag libero del macro dal bordo: {\"status\":\"committed\",\"grabOffsetMm\":225,\"jumpAfter7pxMm\":9.1,\"cursorTravelMm\":57.9,\"holdMovedMm\":58.2,\"extraJumpMm\":0.3,\"pxPerMeter\":773,\"message\":\"Spostamento applicato.\"} (ok)",
+    "Overlay [macro popup 0.5 m] Hold1 a 0.5 m, modalita idle: popup box 902,83,361,38 ok; maniglie nessuna",
+    "Overlay [macro frecce 0.5 m] Hold1 a 0.5 m, modalita moving: popup box 902,83,361,38 ok; maniglie up@936,129 left@312,495 right@1560,495 down@936,860",
+    "Overlay [macro rotazione 0.5 m] Hold1 a 0.5 m, modalita rotating: popup box 902,83,361,38 ok; maniglie counterclockwise@868,473 clockwise@993,473",
+    "Macro da 0.5 m: frecce problematiche=nessuna; rotazione problematiche=nessuna",
+    "Hold2 macro verso il cuneo: 7/18 passi, 77.2 mm, motivo wall-collision, messaggio \"Movimento arrestato al contatto con la parete.\" {\"blocker\":\"wall\",\"penetrationMm\":5,\"toleranceMm\":5,\"uncertain\":false}; distanza libera teorica lungo il pannello fra bordo basso del macro e sommita del cuneo ≈ 69 mm",
+    "Hold3 macro trascinato 18 cm sopra il box: rifiutato wall-collision {\"blocker\":\"wall\",\"penetrationMm\":33.62,\"toleranceMm\":5,\"uncertain\":false}; feedback \"Collisione con la parete. Movimento annullato.\"",
+    "Hold20 click destra verso lo spigolo (distante ~138 mm): 14/20 passi, 140 mm, motivo surface-gap, messaggio \"Cambio di superficie raggiunto: per passare su un'altra faccia usa il trascinamento.\"",
+    "Hold20 drag freccia oltre lo spigolo: ok, 151.34 mm; normale finale [0,-0.26,0.97]",
+    "Hold20 dopo F→L/1: rotazione dell'alto -7.3° (trasporto dell'orientamento fra facce)",
+    "Hold8 svaso F/1→DOME/11: ok, errore 0.5 mm, normale 0°, alto -9.8°",
+    "Overlay [piede popup 0.6 m] Hold13 a 0.63 m, modalita idle: popup box 767,423,361,38 ok; maniglie nessuna",
+    "Overlay [piede frecce 0.6 m] Hold13 a 0.63 m, modalita moving: popup box 767,383,361,38 ok; maniglie up@931,429 left@883,475 right@979,475 down@931,521",
+    "Hold13 piede a click verso la faccetta vicina: 12/25 passi, 120 mm, motivo normal-limit, messaggio \"Cambio di inclinazione raggiunto: per passare su un'altra faccia usa il trascinamento.\"",
+    "Overlay [pinza rotazione 1.2 m] Hold9 a 1.26 m, modalita rotating: popup box 768,319,361,38 ok; maniglie counterclockwise@867,472 clockwise@992,472",
     "Hold12 piede sul listello Hold15: rifiutato hold-collision {\"blocker\":\"hold\",\"penetrationMm\":8.41,\"toleranceMm\":1,\"uncertain\":false}; feedback \"Collisione con un'altra presa. Movimento annullato.\"",
-    "Hold12 a click verso il listello: 2/8 passi, motivo hold-collision {\"blocker\":null,\"penetrationMm\":0,\"toleranceMm\":1,\"uncertain\":false}",
-    "Dopo Utilizza Hold11: presa creata a [0,1.85,2.53] ma FUORI VISTA (camera a [1.73,-0.6,1.14], 2 m dal target): nessun popup; recupero con inquadratura d'insieme.",
+    "Hold12 a click verso il listello: 2/8 passi, motivo hold-collision {\"blocker\":\"hold\",\"penetrationMm\":1,\"toleranceMm\":1,\"uncertain\":false}",
     "Dopo Escape in Aggancia: modalita idle, Hold11 detached, selezione null",
-    "Overlay [piede popup 7 m] Hold13 a 6.4 m, modalita idle: popup box 831,275,361,38 ok; maniglie nessuna",
+    "Overlay [piede popup 7 m] Hold13 a 6.4 m, modalita idle: popup box 831,274,361,38 ok; maniglie nessuna",
     "Stato finale: 20 prese in scena, 20 agganciate; catalogo residuo 0",
-    "Utilizza con presa nata fuori vista (popup assente): 19 volte su 21",
+    "Utilizza con presa nata fuori vista (popup assente): 0 volte su 21",
     "Aggancio: Hold1 macro → F/1 (tilt 25°, nz 0.91) u=0.3 v=0.14: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
     "Aggancio: Hold2 macro → F/0 (tilt 15°, nz 0.97) u=0.74 v=0.42: KO wall-collision {\"blocker\":\"wall\",\"penetrationMm\":28.38,\"toleranceMm\":5,\"uncertain\":false} [macro contro CUNEO (atteso rifiuto)]",
     "Aggancio: Hold2 macro → F/0 u=0.3 v=0.82 (secondo click senza uscire da Aggancia): OK, errore posizione 0 mm, alto 0°",
@@ -4774,24 +4415,24 @@
     "Aggancio: Hold11 foot → CUNEO/0 (tilt 36.25°, nz 0.81) u=0.75 v=0.2: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
     "Aggancio: Hold4 jug → CUNEO/1 (tilt -75°, nz 0.26) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto null°",
     "Aggancio: Hold7 crimp → CUNEO/2 (tilt 0°, nz 0) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
-    "Aggancio: Hold13 foot → DOME/9 (tilt -8.97°, nz 0.96) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto -1°",
-    "Aggancio: Hold14 blob → DOME/12 (tilt 33.09°, nz 0.63) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto -12.6°",
-    "Aggancio: Hold19 duotex → DOME/0 (tilt -10.45°, nz 0.46) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto -6.3°",
-    "Aggancio: Hold16 flat → DOME/17 (tilt 14.63°, nz 0.96) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0.6°",
-    "Aggancio: Hold9 pinch → BOX/0 (tilt 28°, nz 0.72) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 9°",
+    "Aggancio: Hold13 foot → DOME/9 (tilt -8.97°, nz 0.96) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
+    "Aggancio: Hold14 blob → DOME/12 (tilt 33.09°, nz 0.63) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
+    "Aggancio: Hold19 duotex → DOME/0 (tilt -10.45°, nz 0.46) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
+    "Aggancio: Hold16 flat → DOME/17 (tilt 14.63°, nz 0.96) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
+    "Aggancio: Hold9 pinch → BOX/0 (tilt 28°, nz 0.72) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
     "Aggancio: Hold18 dual → BOX/4 (tilt 0°, nz 0.57) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
-    "Aggancio: Hold17 horn → BOX/3 (tilt -62°, nz 0.38) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto -21.5°",
+    "Aggancio: Hold17 horn → BOX/3 (tilt -62°, nz 0.38) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
     "Aggancio: Hold5 jug → F/1 (tilt 25°, nz 0.91) u=0.55 v=0.93: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
-    "Aggancio: Hold12 foot → L/0 (tilt -6°, nz 0.7) u=0.35 v=0.1: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 2.5°",
-    "Aggancio: Hold15 rail → L/0 (tilt -6°, nz 0.7) u=0.5 v=0.45: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 2.5°",
-    "Aggancio: Hold20 sloper → L/0 (tilt -6°, nz 0.7) u=0.88 v=0.75: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 2.5°",
-    "Aggancio: Hold10 pocket → L/1 (tilt 12°, nz 0.69) u=0.5 v=0.35: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto -5°",
+    "Aggancio: Hold12 foot → L/0 (tilt -6°, nz 0.7) u=0.35 v=0.1: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
+    "Aggancio: Hold15 rail → L/0 (tilt -6°, nz 0.7) u=0.5 v=0.45: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
+    "Aggancio: Hold20 sloper → L/0 (tilt -6°, nz 0.7) u=0.88 v=0.75: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
+    "Aggancio: Hold10 pocket → L/1 (tilt 12°, nz 0.69) u=0.5 v=0.35: OK, errore posizione 25.9 mm, normale 0°, rotazione dell'alto 0°",
     "Aggancio: Hold8 sloper → F/1 (tilt 25°, nz 0.91) u=0.1 v=0.55: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
-    "Aggancio: Hold3 macro → R/1 (tilt 28°, nz 0.72) u=0.5 v=0.45: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 9°",
-    "Aggancio: Hold6 crimp → R/0 (tilt 28°, nz 0.72) u=0.7 v=0.2: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 9° [riaggancio altrove (faccia destra, in basso)]",
+    "Aggancio: Hold3 macro → R/1 (tilt 28°, nz 0.72) u=0.5 v=0.45: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0°",
+    "Aggancio: Hold6 crimp → R/0 (tilt 28°, nz 0.72) u=0.7 v=0.2: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0° [riaggancio altrove (faccia destra, in basso)]",
     "Aggancio: Hold11 foot → CUNEO/3 (tilt 0°, nz 0) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0° [riuso dopo Rimuovi (fianco destro del cuneo, normale +X)]",
     "Aggancio: Hold12 foot → BOX/2 (tilt 0°, nz -0.57) u=0.5 v=0.5: OK, errore posizione 0 mm, normale 0°, rotazione dell'alto 0° [riaggancio sul fianco del box che guarda indietro (nz<0)]",
-    "Durata totale scenario (stack incluso): 595 s"
+    "Durata totale scenario (stack incluso): 554 s"
   ],
   "defects": []
 }

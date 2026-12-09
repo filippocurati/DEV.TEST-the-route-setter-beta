@@ -335,7 +335,14 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     // L'esito dell'app con origini coincidenti e instabile (accettata 4 volte su 6 nelle prove): fino a 3 tentativi su punti diversi.
     for (const T of [F('PLACCA-BASSA').at(0.06, 0.62), F('PLACCA-BASSA').at(0.1, 0.75), F('PLACCA-BASSA').at(0.05, 0.4)]) {
     await rec(await sim.moveDragFree('Hold1', T), { label: 'jug trascinata su un punto libero T', faceId: 'PLACCA-BASSA' });
-    const same = await rec(await sim.moveDragFree('Hold6', T), { label: 'piede trascinato sullo stesso punto T (stesso pixel) occupato dalla jug: rifiuto atteso', faceId: 'PLACCA-BASSA', expected: true });
+    const same = await rec(await sim.moveDragFree('Hold6', T), { label: 'piede trascinato sullo stesso punto T occupato dalla jug: rifiuto atteso', faceId: 'PLACCA-BASSA', expected: true });
+    {
+      // 2026-12-09 (dopo DEC-030): col drag a offset conservato il punto richiesto coincide con T entro il sub-pixel; si annota quanto.
+      const scene = await sim.state();
+      const jugContact = scene.holdStates.Hold1.contactPoint;
+      const candidate = same.ok ? scene.holdStates.Hold6.contactPoint : scene.lastPoseDiagnostic?.position;
+      report.note(`Drag coincidente su T=${T.point.map((value) => value.toFixed(3)).join(',')}: esito ${same.ok ? 'ACCETTATO' : same.reason}; distanza fra contatto jug e ${same.ok ? 'contatto' : 'posa candidata'} del piede ${candidate ? (Math.hypot(...candidate.map((value, i) => value - jugContact[i])) * 1000).toFixed(3) : '?'} mm; penetrazione misurata ${scene.lastPoseDiagnostic ? (scene.lastPoseDiagnostic.penetrationMeters * 1000).toFixed(2) : '?'} mm.`);
+    }
     if (same.ok) {
       const scene = await sim.state();
       report.defect('Sovrapposizione accettata con drag sullo stesso pixel', `Hold6 (foot) trascinata DENTRO Hold1 (jug): contatti Hold6 ${JSON.stringify(scene.holdStates.Hold6.contactPoint)} / Hold1 ${JSON.stringify(scene.holdStates.Hold1.contactPoint)}; lastActionResult ${JSON.stringify(scene.lastActionResult)}; lastPoseDiagnostic ${JSON.stringify(scene.lastPoseDiagnostic)}`);
@@ -346,6 +353,30 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
       await rec(await sim.attachAt('Hold6', F('PLACCA-BASSA').at(0.14, 0.05), { distance: 2 }), { label: 'piede riportato alla posizione di partenza', faceId: 'PLACCA-BASSA' });
       break;
     }
+    }
+    // 2026-12-09 (dopo DEC-030): contatto COINCIDENTE bit per bit. Jug agganciata su T0, poi il piede agganciato
+    // sullo stesso pixel con la camera ferma (aim: false): stesso raggio, stesso punto. Ripetuto 5 volte: rifiuto atteso ogni volta.
+    {
+      const T0 = F('PLACCA-BASSA').at(0.1, 0.72);
+      await rec(await sim.detach('Hold1'));
+      await rec(await sim.attachAt('Hold1', T0, { distance: 2 }), { label: 'jug agganciata su T0 (poi camera ferma)', faceId: 'PLACCA-BASSA' });
+      const camera0 = JSON.stringify((await sim.state()).cameraPosition);
+      await rec(await sim.detach('Hold6'));
+      const tally = [];
+      for (let i = 1; i <= 5; i += 1) {
+        const r = await rec(await sim.attachAt('Hold6', T0, { aim: false }), { label: `aggancio con contatto COINCIDENTE (stesso pixel, stessa camera) ${i}/5: rifiuto atteso`, faceId: 'PLACCA-BASSA', expected: true });
+        const scene = await sim.state();
+        const jug = scene.holdStates.Hold1.contactPoint;
+        const cand = r.ok ? scene.holdStates.Hold6.contactPoint : scene.lastPoseDiagnostic?.position;
+        tally.push(`${i}: ${r.ok ? 'ACCETTATO' : r.reason}, camera invariata=${JSON.stringify(scene.cameraPosition) === camera0}, distanza contatti ${cand ? (Math.hypot(...cand.map((value, k) => value - jug[k])) * 1e6).toFixed(3) : '?'} µm, penetrazione ${scene.lastPoseDiagnostic ? (scene.lastPoseDiagnostic.penetrationMeters * 1000).toFixed(2) : '?'} mm, motivo app ${scene.lastActionResult?.reason ?? scene.lastActionResult?.status}`);
+        if (r.ok) {
+          report.defect('Sovrapposizione accettata con contatto coincidente (Aggancia, stesso pixel)', `tentativo ${i}: contatti Hold6 ${JSON.stringify(scene.holdStates.Hold6.contactPoint)} / Hold1 ${JSON.stringify(jug)}; lastActionResult ${JSON.stringify(scene.lastActionResult)}; lastPoseDiagnostic ${JSON.stringify(scene.lastPoseDiagnostic)}`);
+          await rec(await sim.detach('Hold6'), { label: 'recupero della presa inglobata' });
+        }
+      }
+      report.note(`Contatto coincidente con Aggancia sullo stesso pixel (5 tentativi): ${tally.join(' | ')}`);
+      await shot('coincidente-aggancio-5x', 'Dopo 5 tentativi di agganciare Hold6 sullo stesso punto di Hold1');
+      await rec(await sim.attachAt('Hold6', F('PLACCA-BASSA').at(0.14, 0.05), { distance: 2 }), { label: 'piede riportato alla posizione di partenza', faceId: 'PLACCA-BASSA' });
     }
 
     // Sgancia e riaggancia altrove: bordo libero, facce orizzontali del prisma, TRI/2.
@@ -388,9 +419,10 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     report.note(`Escape in modalita Sposta: Hold17 conserva lo spostamento gia applicato (${(Math.hypot(...afterEsc.map((value, i) => value - beforeEsc[i])) * 1000).toFixed(1)} mm).`);
 
     // Zoom massimo su un piede (limite di avvicinamento camera).
-    await rec(await sim.focusHold('Hold14', { distance: 0.15 }));
+    // 2026-12-09: richiesta 0.05 m (nuovo minimo DEC-030); prima della correzione si chiedeva 0.15 m e il minimo era il 5% della parete.
+    await rec(await sim.focusHold('Hold14', { distance: 0.05 }));
     const near = await sim.state();
-    report.note(`Zoom massimo richiesto 0.15 m su Hold14: distanza camera-target ottenuta ${Math.hypot(...near.cameraPosition.map((value, i) => value - near.controlsTarget[i])).toFixed(3)} m (dimensione massima parete ${near.wallMaxDimension.toFixed(2)} m).`);
+    report.note(`Zoom massimo richiesto 0.05 m su Hold14: distanza camera-target ottenuta ${Math.hypot(...near.cameraPosition.map((value, i) => value - near.controlsTarget[i])).toFixed(3)} m, camera-contatto ${Math.hypot(...near.cameraPosition.map((value, i) => value - near.holdStates.Hold14.contactPoint[i])).toFixed(3)} m (dimensione massima parete ${near.wallMaxDimension.toFixed(2)} m).`);
     await rec(await sim.selectHold('Hold14'));
     await shot('zoom-massimo-piede', 'Zoom massimo su piede piccolo con popup');
     await rec(await sim.zoom(1500));

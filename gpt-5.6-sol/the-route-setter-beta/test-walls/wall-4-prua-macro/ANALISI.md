@@ -1,4 +1,58 @@
-## Analisi
+## Esito dopo le correzioni (2026-12-09)
+
+Riesecuzione di `scenario.mjs` contro l'app con le correzioni `DEC-030`/`DEC-031` (backend `api-publish-2`). Due esecuzioni complete; quella di riferimento (`REPORT.md`, `results.json`, `screenshots/`) è la seconda. Lo storico è in `results-prima.json`, `REPORT-prima.md`, `screenshots-prima/`.
+
+### Numeri prima/dopo
+
+| | Prima | Dopo (esec. 1) | Dopo (esec. 2, riferimento) |
+|---|---|---|---|
+| Azioni | 147 | 128 | 128 |
+| Riuscite | 138 | 120 | 120 |
+| Esiti KO | 9 | 8 | 8 |
+| Rifiuti per motivo | wall-collision 2, hold-collision 2, path-unresolved 1, surface-gap 1, normal-limit 1, not-in-catalog 1, selected-through-wall 1 | wall-collision 2, hold-collision 2, surface-gap 1, normal-limit 1, not-in-catalog 1, grab-failed 1 (kit) | wall-collision 3, hold-collision 2, surface-gap 1, normal-limit 1, not-in-catalog 1 |
+| Errori console/rete | 0 | 0 | 0 |
+| Durata totale | 595 s | 608 s | 554 s |
+| Presa nata fuori vista dopo `Utilizza` | 19 su 21 (prima analisi), con 20 mire di recupero per 149 s | 0 su 21 | 0 su 21 (1 mira per 9 s, per riselezionare una presa libera dopo Escape) |
+
+Le 19 azioni in meno sono le mire di recupero. Il tempo totale scende di 41 s, anche se gli agganci sono più lenti (219 s contro 147 s per 24 agganci; motivo non isolato).
+
+### Difetti della prima analisi
+
+| Id | Difetto | Stato | Evidenza (esecuzione 2) |
+|---|---|---|---|
+| D1 | Selezione di una presa nascosta dietro la parete | **RISOLTO** | Click sulla proiezione di Hold15 (coperta, 104° dalla normale): nessuna selezione (`selected: null`; prima `Hold15`). `53-selezione-presa-nascosta`: "Interazione annullata e presa deselezionata", nessun popup. |
+| D2 | Drag libero del macro dal bordo: la presa salta sotto il cursore | **RISOLTO** | Presa afferrata a 225 mm dal centro. Dopo 7 px la shadow è a 9,1 mm, cioè 7 px a 773 px/m (prima 235 mm). Al rilascio il cursore ha percorso 57,9 mm e la presa 58,2 mm: scarto 0,3 mm (prima presa 279 mm contro cursore 58 mm). |
+| D3 | `Utilizza` con camera vicina: presa fuori vista | **RISOLTO** | 21 `Utilizza` su 21 con presa in vista e popup visibile (prima 19 su 21 fuori vista). |
+| D4 | Frecce fuori schermo col macro a 0,5 m | **RISOLTO** | Frecce `up@936,129 left@312,495 right@1560,495 down@936,860`, tutte dentro il canvas (x 304–1600) e cliccabili. Popup dentro lo schermo (`30-frecce-macro-0m5`). |
+| D5 | La freccia "su" copre `Sgancia` | **RISOLTO** | Macro a 1,4 m: popup y 186–224, freccia ↑ col bordo superiore a y=232, nessuna sovrapposizione. Stesso esito col piede a 0,6 m (`43-frecce-piede-0m6`) e a 0,5 m. |
+| D6 | I click non superano spigolo convesso e faccette | **LIMITE NOTO**, messaggio migliorato (PARZIALE) | `surface-gap` dopo 14/20 (140 mm) e `normal-limit` dopo 12/25 (120 mm), come prima. Ora il messaggio aggiunge "…per passare su un'altra faccia usa il trascinamento.". |
+| D7 | "Alto" ruotato fino a 21,5° su facce girate e inclinate | **RISOLTO** | Rotazione dell'alto 0° in tutti i 23 agganci (L/0, L/1, R/0, R/1, BOX/0, BOX/2, BOX/3, BOX/4, DOME/0, DOME/9, DOME/12, DOME/17, CUNEO/0–3, F/0, F/1). Dopo un drag l'alto resta trasportato: F/1→DOME/11 -9,8°, L→F→L/1 -7,3° (per progetto). |
+| D8 | Macro fermato dal volume riportato come `path-unresolved` | **RISOLTO** | 7/18 passi, 77,2 mm, `wall-collision`, "Movimento arrestato al contatto con la parete.", `blocker: wall`. |
+| D9 | Drag di freccia oltre lo spigolo non proporzionale | **NON RISOLTO** (non affrontato) | 60 px → 150,4 mm (prima 150 mm). |
+| — | Prese di 2 cm poco visibili nel JPG | **LIMITE NOTO NON AFFRONTATO** | Il piede Hold13 a 6,4 m occupa 3,5 px a schermo. |
+
+### Nuovo difetto osservato: aggancio spostato di 25,9 mm quando il raggio centrale passa su un lato interno della mesh
+
+- Hold10 (pocket) su L/1 `at(0.5, 0.35)`: `applied` con contatto [-0,9116, 2,378, 0,3753] invece di [-0,9058, 2,4, 0,3877]. Errore 25,9 mm, normale 0°, `shadowVisible: false` al momento del click. Visto in entrambe le esecuzioni (#43) e in 2 tentativi su 2 di una sonda isolata.
+- Repro minimo: stack della parete 4, `Utilizza` Hold10, `Aggancia`, camera a ~2,2 m lungo la normale di L/1 puntata su `L/1.at(0.5,0.35)`. Sul pixel esatto del punto `targetVisible=false` e nessuna shadow; a ±1 px (e a +0,5 px) shadow visibile su L/1 a ≤ 1,6 mm dal punto. Il click sul pixel esatto aggancia lo stesso, ma 25,9 mm più in basso. `lastActionResult = {status: 'applied', message: 'Presa agganciata.'}`.
+- Il punto richiesto sta **esattamente** su un lato condiviso da due triangoli della parete (distanza minima da un lato 0,0000 mm, calcolata sulla mesh del kit).
+- Causa nel codice, letto in sola lettura (ipotesi su Rapier non strumentata): `physics/physicsWorld.ts:126-143` (`castRayToWall`, `castRayAndGetNormal` sul TriMesh) non trova intersezione per un raggio che passa sul lato condiviso. `scene/wallScene.ts:877-900` (`updateAttachTarget`) nasconde allora la shadow. `commitAttachTarget` (`wallScene.ts:907-951`) campiona comunque il cerchio attorno al pixel (righe 913-931) e aggancia sulla superficie dominante fra i campioni periferici, cioè a 25,9 mm dal punto indicato, senza feedback. Nella prima tornata lo stesso bersaglio aveva errore 0 mm, con camera quasi uguale (2,207 m): **non è dimostrato che sia una regressione**, potrebbe dipendere dal pixel esatto.
+- Gravità: bassa-media. Il tracciatore vede la shadow sparire sotto il cursore, ma il click aggancia lo stesso in un punto diverso.
+
+### Verifica visiva
+
+- `30-frecce-macro-0m5`: col macro che riempie lo schermo popup in alto e frecce ai bordi, tutto dentro.
+- `43-frecce-piede-0m6`: frecce raccolte attorno al piede da 2 cm, popup separato sopra.
+- `53-selezione-presa-nascosta`: nessuna selezione attraverso la prua.
+- `12-insieme-dopo-tracciatura`: prese appoggiate su pannelli, cuneo, semisfera e box.
+
+### Modifiche allo scenario
+
+- Drag del macro Hold3 contro il box: prima si mirava solo il bordo alto di R/0, con il contatto del macro fuori inquadratura. Col drag a offset conservato il rilascio sarebbe caduto fuori dal canvas (esec. 1: `grab-failed`), quindi ora si mira il punto medio fra contatto e bersaglio da 3,8 m. Esec. 2: rifiuto atteso `wall-collision`, penetrazione 33,62 mm.
+- Nelle note degli arresti a click è stato aggiunto il messaggio dell'app.
+
+
+## Analisi originale (prima delle correzioni, storico)
 
 (Sezione scritta a mano in `ANALISI.md`; `scenario.mjs` la accoda al report generato dal kit a ogni esecuzione.
 Numeri riferiti alla terza esecuzione completa: 147 azioni, 138 riuscite, 9 rifiuti, 0 errori console/rete, 595 s.)

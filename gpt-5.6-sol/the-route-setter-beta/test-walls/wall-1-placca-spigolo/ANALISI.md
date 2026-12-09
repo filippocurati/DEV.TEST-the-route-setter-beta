@@ -1,4 +1,50 @@
-## Analisi
+## Esito dopo le correzioni (2026-12-09)
+
+Riesecuzione di `scenario.mjs` contro l'app con le correzioni `DEC-030`/`DEC-031` (backend `api-publish-2`, 4 pareti in parallelo come nella prima tornata). Due esecuzioni complete: la prima con il kit adeguato, la seconda (quella di `REPORT.md`, `results.json`, `screenshots/`) dopo due ritocchi del kit nei soli rami di errore (`select`, `moveDragFree`). I risultati precedenti sono in `results-prima.json`, `REPORT-prima.md`, `screenshots-prima/`.
+
+### Numeri prima/dopo
+
+| | Prima | Dopo (esec. 1) | Dopo (esec. 2, riferimento) |
+|---|---|---|---|
+| Azioni | 147 | 151 | 151 |
+| Riuscite | 135 | 135 | 135 |
+| Esiti KO | 12 | 16 | 16 |
+| Rifiuti per motivo | hold-collision 8, no-surface 2, normal-limit 1, not-in-catalog 1 | hold-collision 12, no-surface 2, normal-limit 1, not-in-catalog 1 | hold-collision 12, no-surface 2, normal-limit 1, not-in-catalog 1 |
+| Errori console/rete | 0 | 0 | 0 |
+| Durata totale | 452 s | 654 s | 560 s |
+| `Utilizza` riusciti / con presa in vista e popup visibile | 21 / non misurato | 21 / 21 | 21 / 21 |
+
+Le 4 azioni in più sono la nuova misura del contatto coincidente (5 `Aggancia` sullo stesso pixel con la camera ferma, più 1 riaggancio della jug e 1 sgancio) al posto dei 2 click e del recupero della presa inglobata, che non servono più. Tutti i 16 KO sono rifiuti attesi o arresti al bordo. La parete è più lenta di prima (+108 s nell'esecuzione 2): `attach` 209 s contro 170 s (35 agganci contro 29), `focus` 115 s contro 96 s. Qui la ricerca della presa appena inserita non pesava nemmeno prima (0 azioni di ricerca). Il motivo del rallentamento non è stato isolato.
+
+### Difetti della prima analisi
+
+| Id | Difetto | Stato | Evidenza (esecuzione 2) |
+|---|---|---|---|
+| D1 | Sovrapposizione accettata con contatto coincidente | **RISOLTO** | Drag del piede sullo stesso punto della jug: 3 rifiuti su 3 `hold-collision` (#108, #110, #112; la candidata dista 0,000 / 0,193 / 0,366 mm dal contatto della jug, penetrazione 14,62 mm). `Aggancia` sullo stesso pixel con la camera ferma: 5 rifiuti su 5 (#116–#120). Contatti identici bit per bit al 1° tentativo (0,000 µm), a 0,056 µm nei successivi; penetrazione 14,07–14,62 mm. Prima: accettato 1 volta su 3 nello scenario e 4 su 6 nella prova dedicata. Nelle due esecuzioni: 16 tentativi su 16 rifiutati. Non compaiono più i KO "presa inglobata" (#113, #114 di prima). |
+| L1 | Nessun controllo di appoggio oltre bordi/pavimento/spigolo | **LIMITE NOTO NON AFFRONTATO**, invariato | Listello a click fino a y=3,898 su bordo 3,9 (`32-listello-bordo-alto`: metà presa nel vuoto); piede a y=0,000; pinza sull'angolo libero `committed` in [1,647, 0,018, -1,444]; piede a 7 mm dal bordo sinistro `applied`. |
+| L2 | I click non attraversano spigoli e raccordi | **LIMITE NOTO**, messaggio migliorato (PARZIALE) | #87 `normal-limit` dopo 16/25 click, ora con il messaggio "Cambio di inclinazione raggiunto: per passare su un'altra faccia usa il trascinamento.". Il drag libero attraversa sempre (spigolo, pannello→volume, volume→pannello: tutti `committed`). |
+| L3 | La freccia "su" copre il 43% di `Sgancia` | **RISOLTO** | Misura DOM in 6 stati (piede in idle/Sposta/Ruota, macro in Ruota/Sposta, pinza in Sposta): sovrapposizioni "nessuna", nessun centro di pulsante coperto, nessun elemento fuori dal canvas. Visivo: `24-frecce-piede`, `30-frecce-macro` (popup in una fascia separata sopra la freccia ↑). |
+| — | Zoom minimo 0,195 m (5% della parete) | **RISOLTO** (correzione 8) | `focusHold` a 0,05 m: distanza camera-target 0,050 m. |
+| — | Prese di 2–4 cm poco visibili nel JPG | **LIMITE NOTO NON AFFRONTATO**, invariato | `guida-fronte.jpg`: i piedi in basso sono punti di circa 10 px su 2560. |
+
+### Verifica visiva (screenshot aperti)
+
+- `30-frecce-macro`: popup sopra la freccia ↑, frecce attorno al macro, nessuna sovrapposizione.
+- `32-listello-bordo-alto`: il listello sporge oltre il bordo alto (L1 confermato).
+- `guida-fronte.jpg`: prese appoggiate, nessun overlay, piedi minuscoli.
+
+### Modifiche allo scenario
+
+- Drag coincidente: dopo ogni tentativo una nota con la distanza fra il contatto della jug e la posa candidata e con la penetrazione misurata. Con il drag a offset conservato "stesso pixel" non garantisce più contatti identici bit per bit.
+- Nuovo blocco "contatto coincidente bit per bit": jug agganciata su T0, poi 5 `Aggancia` del piede sullo stesso pixel con `aim: false`.
+- Zoom massimo richiesto 0,05 m invece di 0,15 m.
+
+### Non coperto
+
+Questa parete non misura l'orientamento all'aggancio né la selezione attraverso la parete (sono misurati sulle pareti 2, 3 e 4).
+
+
+## Analisi originale (prima delle correzioni, storico)
 
 File accodato automaticamente a `REPORT.md` da `scenario.mjs` a ogni esecuzione. Le righe citate (`#n`) sono quelle della tabella "Azioni" dell'esecuzione del 2026-12-09 14:19–14:27 UTC (147 azioni, 135 riuscite, 0 errori console/rete, 452 s).
 

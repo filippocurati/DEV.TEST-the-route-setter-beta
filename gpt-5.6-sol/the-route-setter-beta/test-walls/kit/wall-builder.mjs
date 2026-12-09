@@ -202,9 +202,10 @@ export function buildWall(spec) {
   const max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < triangles.length; i += 1) { min[i % 3] = Math.min(min[i % 3], triangles[i]); max[i % 3] = Math.max(max[i % 3], triangles[i]); }
   const bounds = { min, max, size: max.map((value, i) => value - min[i]), center: min.map((value, i) => (value + max[i]) / 2) };
-  // L'app cerca il "punto frontale" con un raggio lungo -Z dal centro del bounding box: se li non c'e superficie, non parte.
+  // L'app cerca il "punto frontale" con un raggio lungo -Z dal centro del bounding box; se li non c'e superficie
+  // ripiega sul centro del fronte del bounding box (`findFrontReference` in wallScene.ts) e l'avvio prosegue.
   if (!rayHitsAlongZ(triangles, bounds.center[0], bounds.center[1])) {
-    warnings.push('ATTENZIONE: nessuna superficie davanti al centro (x,y) del bounding box: l\'app fallira con "Punto frontale della parete non determinabile".');
+    warnings.push('INFO: nessuna superficie davanti al centro (x,y) del bounding box: l\'app usera come riferimento frontale il centro del fronte del bounding box (ripiego; usato per lo spawn solo quando il centro dello schermo non inquadra la parete).');
   }
 
   return {
