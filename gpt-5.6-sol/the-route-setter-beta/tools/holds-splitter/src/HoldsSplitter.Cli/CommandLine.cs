@@ -9,7 +9,7 @@ public sealed class CommandLine
 {
     private static readonly HashSet<string> Flags = new(StringComparer.Ordinal)
     {
-        "--glossy", "--force", "--include-review", "--no-auto-cell", "--help",
+        "--glossy", "--force", "--include-review", "--no-auto-cell", "--help", "--noisy-band",
     };
 
     private readonly Dictionary<string, string> _options = new(StringComparer.Ordinal);

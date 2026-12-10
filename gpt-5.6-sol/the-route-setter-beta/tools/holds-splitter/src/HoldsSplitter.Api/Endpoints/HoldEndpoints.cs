@@ -8,6 +8,7 @@ using HoldsSplitter.Core.Holds;
 using HoldsSplitter.Core.Reconstruction;
 using HoldsSplitter.Core.Regions;
 using HoldsSplitter.Core.Sessions;
+using HoldsSplitter.Core.Zones;
 using Microsoft.Extensions.Options;
 
 namespace HoldsSplitter.Api.Endpoints;
@@ -53,7 +54,7 @@ public static class HoldEndpoints
         app.MapGet("/api/sessions/{id}/holds", (string id, SessionService sessions) =>
         {
             var session = sessions.OpenForRead(id);
-            return Results.Ok(HoldCatalog.List(session.Directory, ReadRegions(session)));
+            return Results.Ok(HoldCatalog.List(session.Directory, ReadRegions(session), session.Document.User.HasGlossyHolds));
         });
         app.MapGet("/api/sessions/{id}/holds/{hid:int}", Detail);
         app.MapGet("/api/sessions/{id}/holds/{hid:int}/model", Model);
@@ -202,7 +203,7 @@ public static class HoldEndpoints
         var hold = ReadHold(session, hid);
         var region = regions.Regions.FirstOrDefault(item => item.Id == hid);
         var directory = HoldCatalog.HoldDirectory(session.Directory, hid);
-        var summary = region is not null ? HoldCatalog.Describe(session.Directory, region) : null;
+        var summary = region is not null ? HoldCatalog.Describe(session.Directory, region, session.Document.User.HasGlossyHolds) : null;
         JsonElement? metrics = null;
         var metricsPath = Path.Combine(directory, HoldDocument.FileNames.Metrics);
         if (File.Exists(metricsPath))
@@ -263,7 +264,7 @@ public static class HoldEndpoints
             }
 
             var region = regions.Regions.FirstOrDefault(item => item.Id == hid);
-            return Results.Ok(region is not null ? HoldCatalog.Describe(session.Directory, region) : null);
+            return Results.Ok(region is not null ? HoldCatalog.Describe(session.Directory, region, session.Document.User.HasGlossyHolds) : null);
         }
     }
 
@@ -273,7 +274,7 @@ public static class HoldEndpoints
         var hold = ReadHold(session, hid);
         var directory = HoldCatalog.HoldDirectory(session.Directory, hid);
         var path = Path.Combine(directory, HoldDocument.FileNames.Preview);
-        if (!File.Exists(path) || !hold.HasCurrentPreview(directory))
+        if (!File.Exists(path) || !hold.HasCurrentPreview(directory, HoldZones.AppearanceKey(directory, session.Document.User.HasGlossyHolds)))
         {
             throw new ApiException(StatusCodes.Status404NotFound, "Anteprima non disponibile per la ricostruzione attuale.");
         }
@@ -303,7 +304,7 @@ public static class HoldEndpoints
             ReadHold(session, hid);
             try
             {
-                var check = HoldCatalog.SavePreview(HoldCatalog.HoldDirectory(session.Directory, hid), buffer.ToArray());
+                var check = HoldCatalog.SavePreview(HoldCatalog.HoldDirectory(session.Directory, hid), buffer.ToArray(), session.Document.User.HasGlossyHolds);
                 return Results.Ok(new PreviewResponse(true, Math.Round(check.TransparentFraction, 4)));
             }
             catch (ArgumentException exception)
@@ -319,7 +320,8 @@ public static class HoldEndpoints
 
     private const long PreviewLimit = Core.Imaging.PreviewValidator.MaxBytes;
 
-    private static HoldDocument ReadHold(Session session, int hid)
+    /// <summary>Documento di una presa estratta; 404 se non c'è.</summary>
+    public static HoldDocument ReadHold(Session session, int hid)
     {
         var path = Path.Combine(HoldCatalog.HoldDirectory(session.Directory, hid), HoldDocument.FileNames.Hold);
         if (hid <= 0 || !File.Exists(path))
@@ -330,7 +332,8 @@ public static class HoldEndpoints
         return JsonFiles.Read<HoldDocument>(path);
     }
 
-    private static IResult JobStarted(bool started, JobInfo job) => started
+    /// <summary>Risposta all'avvio di un lavoro: 202 con il lavoro, 409 se ce n'è già uno.</summary>
+    public static IResult JobStarted(bool started, JobInfo job) => started
         ? Results.Json(new JobResponse(job), statusCode: StatusCodes.Status202Accepted)
         : Results.Json(new ApiError($"È già in corso un lavoro: {job.Description}. Attendi la fine o annullalo."), statusCode: StatusCodes.Status409Conflict);
 }

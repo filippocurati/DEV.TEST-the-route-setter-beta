@@ -8,6 +8,7 @@ using HoldsSplitter.Core.Ply;
 using HoldsSplitter.Core.Raster;
 using HoldsSplitter.Core.Reconstruction;
 using HoldsSplitter.Core.Regions;
+using HoldsSplitter.Core.Zones;
 using SharpGLTF.Schema2;
 
 namespace HoldsSplitter.Core.Export;
@@ -44,8 +45,38 @@ public sealed class ExportEntry
     /// <summary>Nome del file di anteprima copiato (<c>PREV_hold&lt;n&gt;.png</c>), oppure <c>null</c> se mancava.</summary>
     public string? Preview { get; set; }
 
+    /// <summary>Finitura: <c>unica</c>, oppure <c>zone</c> se il GLB usa le zone grip e lucido salvate.</summary>
+    public string Finish { get; set; } = HoldExporter.Finishes.Single;
+
+    /// <summary>Materiali scritti, nell'ordine delle primitive.</summary>
+    public List<ExportMaterialEntry> Materials { get; set; } = [];
+
+    /// <summary>Passate di levigatura della zona lucida applicate (0 senza zone o senza levigatura).</summary>
+    public int GlossySmoothingIterations { get; set; }
+
+    /// <summary>Intensità della levigatura applicata (<c>normale</c> o <c>forte</c>); nulla senza levigatura.</summary>
+    public string? GlossySmoothingStrength { get; set; }
+
     /// <summary>Avvisi della verifica finale.</summary>
     public List<string> Warnings { get; set; } = [];
+}
+
+/// <summary>
+/// Materiale di una presa esportata.
+/// </summary>
+public sealed class ExportMaterialEntry
+{
+    /// <summary>Nome del materiale (<c>grip</c> o <c>lucido</c>).</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary><c>baseColorFactor</c> lineare (r, g, b).</summary>
+    public double[] BaseColorLinear { get; set; } = [];
+
+    /// <summary><c>roughnessFactor</c>.</summary>
+    public double Roughness { get; set; }
+
+    /// <summary>Triangoli della primitiva.</summary>
+    public int Triangles { get; set; }
 }
 
 /// <summary>
@@ -68,7 +99,8 @@ public sealed class ExportDocument
 public sealed record ExportResult(IReadOnlyList<ExportEntry> Exported, IReadOnlyList<string> Skipped);
 
 /// <summary>
-/// Export delle prese nel formato del §5.3 (cartelle <c>Hold&lt;n&gt;</c>), con materiale unico (§6.10, fase 1).
+/// Export delle prese nel formato del §5.3 (cartelle <c>Hold&lt;n&gt;</c>), a finitura unica o con le zone grip e
+/// lucido (§6.10).
 /// </summary>
 public static partial class HoldExporter
 {
@@ -77,10 +109,27 @@ public static partial class HoldExporter
         "Riavvia il backend dell'applicazione principale: i collider delle nuove prese vengono generati solo all'avvio.";
 
     /// <summary>Rugosità del materiale a finitura unica.</summary>
-    public const float GripRoughness = 0.9f;
+    public const float GripRoughness = HoldZones.GripRoughness;
+
+    /// <summary>Valori di <see cref="ExportEntry.Finish"/>.</summary>
+    public static class Finishes
+    {
+        /// <summary>Un materiale.</summary>
+        public const string Single = "unica";
+
+        /// <summary>Zone grip e lucido salvate.</summary>
+        public const string Zones = "zone";
+    }
+
+    /// <summary>Motivo di esclusione di una presa con zone non più valide.</summary>
+    public const string StaleZonesReason =
+        "zone grip e lucido non più valide (la presa è stata ricostruita dopo il salvataggio): rifalle o rimuovile, poi esporta di nuovo";
 
     /// <summary>
     /// Esporta le prese valide della sessione (e quelle da rivedere se <paramref name="includeToReview"/>) in <paramref name="targetDirectory"/>.
+    /// Con <paramref name="useZones"/> (prese lucide attive nella sessione) le prese con zone valide sono scritte con due
+    /// materiali; quelle con zone non più valide sono escluse, con il motivo tra le saltate, finché le zone non vengono
+    /// rifatte o rimosse: non si esportano in silenzio con una finitura diversa da quella scelta.
     /// </summary>
     public static ExportResult Export(
         string sessionDirectory,
@@ -89,7 +138,8 @@ public static partial class HoldExporter
         bool includeToReview = false,
         int maxTriangles = 30_000,
         IProgress<PipelineProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool useZones = false)
     {
         targetDirectory = Path.GetFullPath(targetDirectory);
         Directory.CreateDirectory(targetDirectory);
@@ -125,6 +175,12 @@ public static partial class HoldExporter
                 continue;
             }
 
+            if (useZones && HoldZones.Read(directory).State == ZonesState.Stale)
+            {
+                skipped.Add($"{region.Id}: {StaleZonesReason}");
+                continue;
+            }
+
             candidates.Add((region.Id, hold, directory));
         }
 
@@ -138,17 +194,21 @@ public static partial class HoldExporter
             progress.Report("export", (double)(index - 1) / candidates.Count, $"Esportazione della presa {id}");
             var mesh = PlyReader.Read(Path.Combine(directory, HoldDocument.FileNames.Recon));
             var metrics = JsonFiles.ReadIfExists<ReconstructionMetrics>(Path.Combine(directory, HoldDocument.FileNames.Metrics));
-            var color = metrics?.MeanColorLinear is { Length: 3 } linear
-                ? new Vector4((float)linear[0], (float)linear[1], (float)linear[2], 1)
-                : new Vector4(
-                    ColorSpace.SrgbByteToLinear((byte)hold.MeanColorSrgb[0]),
-                    ColorSpace.SrgbByteToLinear((byte)hold.MeanColorSrgb[1]),
-                    ColorSpace.SrgbByteToLinear((byte)hold.MeanColorSrgb[2]),
-                    1);
+            var meanColor = HoldZones.MeanColorLinear(metrics, hold);
+
+            // Zone: solo con le prese lucide attive e zone valide per questa ricostruzione (le non valide sono escluse sopra).
+            var zones = useZones ? HoldZones.Read(directory) : null;
+            var labels = zones?.State == ZonesState.Valid ? zones.Document!.Labels : null;
+            var materials = HoldZones.Materials(mesh, labels, meanColor);
+            var zonesKey = labels is not null ? $"zone:{zones!.Document!.Revision}" : string.Empty;
+
+            // Levigatura della zona lucida (solo con le zone in uso): mesh derivata da recon.ply, che resta com'è. Le
+            // verifiche sotto si applicano alla mesh levigata.
+            var finalMesh = labels is not null ? HoldZones.FinalMesh(mesh, zones!.Document!) : mesh;
 
             // Scrittura in sessione, verifica, poi copia in una cartella nuova della destinazione.
             var staging = Path.Combine(directory, "export.glb");
-            WriteGlb(staging, mesh, color, hold.Name);
+            var primitives = WriteGlb(staging, finalMesh, materials, labels, hold.Name);
             var (errors, warnings, size, triangles) = Verify(staging, maxTriangles);
             if (errors.Count > 0)
             {
@@ -169,7 +229,7 @@ public static partial class HoldExporter
 
             // Anteprima generata dal browser (§6.10): solo se corrisponde alla ricostruzione esportata.
             string? previewName = null;
-            if (hold.HasCurrentPreview(directory))
+            if (hold.HasCurrentPreview(directory, zonesKey))
             {
                 previewName = $"PREV_hold{number}.png";
                 File.Copy(Path.Combine(directory, HoldDocument.FileNames.Preview), Path.Combine(folder, previewName), overwrite: false);
@@ -186,11 +246,21 @@ public static partial class HoldExporter
                 Number = number,
                 Folder = folder,
                 Triangles = triangles,
-                BaseColorLinear = [color.X, color.Y, color.Z],
+                BaseColorLinear = [Math.Round(materials[0].BaseColorLinear.X, 5), Math.Round(materials[0].BaseColorLinear.Y, 5), Math.Round(materials[0].BaseColorLinear.Z, 5)],
                 SizeMeters = size,
                 ExportedAt = DateTimeOffset.UtcNow,
                 Preview = previewName,
                 Warnings = warnings,
+                Finish = labels is not null ? Finishes.Zones : Finishes.Single,
+                GlossySmoothingIterations = labels is not null ? zones!.Document!.GlossySmoothingIterations : 0,
+                GlossySmoothingStrength = labels is not null && zones!.Document!.GlossySmoothingIterations > 0 ? zones.Document.GlossySmoothingStrength : null,
+                Materials = materials.Zip(primitives).Select(pair => new ExportMaterialEntry
+                {
+                    Name = pair.First.Name,
+                    BaseColorLinear = [Math.Round(pair.First.BaseColorLinear.X, 5), Math.Round(pair.First.BaseColorLinear.Y, 5), Math.Round(pair.First.BaseColorLinear.Z, 5)],
+                    Roughness = Math.Round(pair.First.Roughness, 3),
+                    Triangles = pair.Second,
+                }).ToList(),
             };
             exported.Add(entry);
             document.Entries.Add(entry);
@@ -226,11 +296,64 @@ public static partial class HoldExporter
     /// Scrive il GLB della presa: millimetri convertiti in metri, normali per vertice, <c>COLOR_0</c> bianco,
     /// un materiale con il colore medio lineare, <c>metallicFactor</c> 0 e <c>roughnessFactor</c> 0,9.
     /// </summary>
-    public static void WriteGlb(string path, PlyMesh mesh, Vector4 baseColorLinear, string name)
+    public static void WriteGlb(string path, PlyMesh mesh, Vector4 baseColorLinear, string name) =>
+        WriteGlb(path, mesh, [new ZoneMaterial(0, "grip", baseColorLinear, GripRoughness)], null, name);
+
+    /// <summary>
+    /// Scrive il GLB della presa con i materiali indicati (§5.3): senza etichette una primitiva con il primo materiale;
+    /// con le etichette per triangolo (0 = grip, 1 = lucido) una primitiva per ogni zona presente, nell'ordine dei
+    /// materiali, nella stessa mesh. I vertici lungo il confine tra le zone sono duplicati nelle due primitive con la
+    /// stessa posizione e la stessa normale (calcolata sulla mesh intera), così la superficie resta continua e chiusa.
+    /// </summary>
+    /// <returns>Triangoli di ciascuna primitiva, nell'ordine dei materiali.</returns>
+    public static IReadOnlyList<int> WriteGlb(string path, PlyMesh mesh, IReadOnlyList<ZoneMaterial> materials, IReadOnlyList<int>? labels, string name)
     {
+        if (materials.Count == 0)
+        {
+            throw new ArgumentException("Serve almeno un materiale.", nameof(materials));
+        }
+
         var colors = new float[mesh.VertexCount * 4];
         Array.Fill(colors, 1f);
-        BuildModel(mesh, colors, baseColorLinear, string.IsNullOrWhiteSpace(name) ? "hold" : name, "grip", null).SaveGLB(path);
+        var parts = new List<(ZoneMaterial Material, int[] Triangles)>();
+        if (labels is null)
+        {
+            parts.Add((materials[0], mesh.Triangles));
+        }
+        else
+        {
+            if (labels.Count != mesh.TriangleCount)
+            {
+                throw new ArgumentException("Serve un'etichetta di zona per ogni triangolo.", nameof(labels));
+            }
+
+            foreach (var material in materials)
+            {
+                var triangles = new List<int>();
+                for (var t = 0; t < mesh.TriangleCount; t++)
+                {
+                    if (labels[t] == material.Zone)
+                    {
+                        triangles.Add(mesh.Triangles[t * 3]);
+                        triangles.Add(mesh.Triangles[t * 3 + 1]);
+                        triangles.Add(mesh.Triangles[t * 3 + 2]);
+                    }
+                }
+
+                if (triangles.Count > 0)
+                {
+                    parts.Add((material, triangles.ToArray()));
+                }
+            }
+
+            if (parts.Sum(part => part.Triangles.Length) != mesh.Triangles.Length)
+            {
+                throw new ArgumentException("Alcune etichette di zona non hanno un materiale.", nameof(labels));
+            }
+        }
+
+        BuildModel(mesh, colors, parts, string.IsNullOrWhiteSpace(name) ? "hold" : name, null).SaveGLB(path);
+        return parts.Select(part => part.Triangles.Length / 3).ToList();
     }
 
     /// <summary>
@@ -262,7 +385,9 @@ public static partial class HoldExporter
         var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            BuildModel(mesh, colors, Vector4.One, "view", "scansione", reconstructed).SaveGLB(temporary);
+            // Una sola primitiva con gli indici di recon.ply nello stesso ordine: il triangolo i del visualizzatore è il
+            // triangolo i di recon.ply, cioè l'etichetta i di zones.json.
+            BuildModel(mesh, colors, [(new ZoneMaterial(0, "scansione", Vector4.One, GripRoughness), mesh.Triangles)], "view", reconstructed).SaveGLB(temporary);
             SafeFile.Replace(temporary, path);
         }
         finally
@@ -271,7 +396,12 @@ public static partial class HoldExporter
         }
     }
 
-    private static ModelRoot BuildModel(PlyMesh mesh, float[] colors, Vector4 baseColorLinear, string name, string materialName, float[]? reconstructed)
+    /// <summary>
+    /// Costruisce il modello: una mesh con una primitiva per parte. Le normali sono calcolate sulla mesh intera, poi
+    /// ogni primitiva riceve i soli vertici che usa (in ordine crescente di indice originale: con una sola parte che li
+    /// usa tutti, gli indici restano quelli di <c>recon.ply</c>).
+    /// </summary>
+    private static ModelRoot BuildModel(PlyMesh mesh, float[] colors, IReadOnlyList<(ZoneMaterial Material, int[] Triangles)> parts, string name, float[]? reconstructed)
     {
         var count = mesh.VertexCount;
         var positions = new float[count * 3];
@@ -281,34 +411,76 @@ public static partial class HoldExporter
         }
 
         var normals = MeshChecks.VertexNormals(positions, mesh.Triangles);
-        var indices = mesh.Triangles.Select(index => (uint)index).ToArray();
 
         var model = ModelRoot.CreateModel();
         model.Asset.Generator = "HoldsSplitter";
-        var material = model.CreateMaterial(materialName);
-        material.InitializePBRMetallicRoughness();
-        var baseColor = material.FindChannel("BaseColor")!.Value;
-        baseColor.Color = baseColorLinear;
-        var metallicRoughness = material.FindChannel("MetallicRoughness")!.Value;
-        metallicRoughness.SetFactor("MetallicFactor", 0f);
-        metallicRoughness.SetFactor("RoughnessFactor", GripRoughness);
-
         var gltfMesh = model.CreateMesh(name);
-        var primitive = gltfMesh.CreatePrimitive();
-        primitive.DrawPrimitiveType = PrimitiveType.TRIANGLES;
-        primitive.SetVertexAccessor("POSITION", CreateVertexAccessor(model, positions, count, DimensionType.VEC3));
-        primitive.SetVertexAccessor("NORMAL", CreateVertexAccessor(model, normals, count, DimensionType.VEC3));
-        primitive.SetVertexAccessor("COLOR_0", CreateVertexAccessor(model, colors, count, DimensionType.VEC4));
-        if (reconstructed is not null)
+        var remap = new int[count];
+        foreach (var (zoneMaterial, triangles) in parts)
         {
-            primitive.SetVertexAccessor("_RECONSTRUCTED", CreateVertexAccessor(model, reconstructed, count, DimensionType.SCALAR));
+            var material = model.CreateMaterial(zoneMaterial.Name);
+            material.InitializePBRMetallicRoughness();
+            var baseColor = material.FindChannel("BaseColor")!.Value;
+            baseColor.Color = zoneMaterial.BaseColorLinear;
+            var metallicRoughness = material.FindChannel("MetallicRoughness")!.Value;
+            metallicRoughness.SetFactor("MetallicFactor", 0f);
+            metallicRoughness.SetFactor("RoughnessFactor", zoneMaterial.Roughness);
+
+            // Vertici usati da questa primitiva, rinumerati.
+            Array.Fill(remap, -1);
+            foreach (var index in triangles)
+            {
+                remap[index] = 0;
+            }
+
+            var used = 0;
+            for (var v = 0; v < count; v++)
+            {
+                if (remap[v] == 0)
+                {
+                    remap[v] = used++;
+                }
+            }
+
+            var partPositions = new float[used * 3];
+            var partNormals = new float[used * 3];
+            var partColors = new float[used * 4];
+            var partReconstructed = reconstructed is null ? null : new float[used];
+            for (var v = 0; v < count; v++)
+            {
+                var target = remap[v];
+                if (target < 0)
+                {
+                    continue;
+                }
+
+                Array.Copy(positions, v * 3, partPositions, target * 3, 3);
+                Array.Copy(normals, v * 3, partNormals, target * 3, 3);
+                Array.Copy(colors, v * 4, partColors, target * 4, 4);
+                if (partReconstructed is not null)
+                {
+                    partReconstructed[target] = reconstructed![v];
+                }
+            }
+
+            var indices = triangles.Select(index => (uint)remap[index]).ToArray();
+            var primitive = gltfMesh.CreatePrimitive();
+            primitive.DrawPrimitiveType = PrimitiveType.TRIANGLES;
+            primitive.SetVertexAccessor("POSITION", CreateVertexAccessor(model, partPositions, used, DimensionType.VEC3));
+            primitive.SetVertexAccessor("NORMAL", CreateVertexAccessor(model, partNormals, used, DimensionType.VEC3));
+            primitive.SetVertexAccessor("COLOR_0", CreateVertexAccessor(model, partColors, used, DimensionType.VEC4));
+            if (partReconstructed is not null)
+            {
+                primitive.SetVertexAccessor("_RECONSTRUCTED", CreateVertexAccessor(model, partReconstructed, used, DimensionType.SCALAR));
+            }
+
+            var indexView = model.UseBufferView(MemoryMarshal.AsBytes(indices.AsSpan()).ToArray(), 0, null, 0, BufferMode.ELEMENT_ARRAY_BUFFER);
+            var indexAccessor = model.CreateAccessor("indices");
+            indexAccessor.SetIndexData(indexView, 0, indices.Length, IndexEncodingType.UNSIGNED_INT);
+            primitive.SetIndexAccessor(indexAccessor);
+            primitive.Material = material;
         }
 
-        var indexView = model.UseBufferView(MemoryMarshal.AsBytes(indices.AsSpan()).ToArray(), 0, null, 0, BufferMode.ELEMENT_ARRAY_BUFFER);
-        var indexAccessor = model.CreateAccessor("indices");
-        indexAccessor.SetIndexData(indexView, 0, indices.Length, IndexEncodingType.UNSIGNED_INT);
-        primitive.SetIndexAccessor(indexAccessor);
-        primitive.Material = material;
         model.UseScene("scene").CreateNode("hold").Mesh = gltfMesh;
         return model;
     }

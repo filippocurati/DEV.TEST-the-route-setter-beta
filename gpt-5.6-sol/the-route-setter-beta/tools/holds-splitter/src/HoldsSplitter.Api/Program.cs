@@ -86,6 +86,7 @@ SessionEndpoints.Map(app);
 AnalysisEndpoints.Map(app);
 JobEndpoints.Map(app);
 HoldEndpoints.Map(app);
+ZoneEndpoints.Map(app);
 
 // Percorsi /api sconosciuti: 404 in JSON, non la pagina dell'interfaccia.
 app.Map("/api/{**rest}", () => Results.Json(new ApiError("Risorsa non trovata."), statusCode: StatusCodes.Status404NotFound));

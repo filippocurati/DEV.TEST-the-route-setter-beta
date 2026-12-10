@@ -242,6 +242,72 @@ export interface HoldSummary {
   version: string;
   lastReconstruction?: { finishedAt?: string; durationSeconds?: number; peakMemoryMb?: number; exitCode?: number; timedOut?: boolean; message?: string | null } | null;
   exportable: boolean;
+  /** Zone grip e lucido salvate (assenti se la presa non ha zone). */
+  zones?: ZoneSummary | null;
+}
+
+/** Stato delle zone: nessuna, valide, non più valide (presa ricostruita dopo il salvataggio). */
+export type ZonesState = 'none' | 'valid' | 'stale';
+
+/** Riepilogo delle zone di una presa. */
+export interface ZoneSummary {
+  state: ZonesState;
+  /** Vero se anteprima ed export usano le zone (prese lucide attive e zone valide). */
+  used: boolean;
+  glossyFraction: number;
+  source: string;
+  updatedAt: string;
+  /** Passate di levigatura della zona lucida. */
+  glossySmoothingIterations?: number;
+  glossySmoothingStrength?: 'normale' | 'forte';
+}
+
+/** Materiale di una zona come nell'export (§5.3). */
+export interface ZoneMaterialInfo {
+  zone: 0 | 1;
+  name: string;
+  baseColorLinear: number[];
+  roughness: number;
+}
+
+/** Risposta di <code>GET/PUT/DELETE …/zones</code>. */
+export interface ZonesInfo {
+  enabled: boolean;
+  state: ZonesState;
+  used: boolean;
+  reconFingerprint?: string | null;
+  triangleCount: number;
+  labels?: number[] | null;
+  source?: string | null;
+  updatedAt?: string | null;
+  glossyFraction?: number | null;
+  revision?: string | null;
+  materials: ZoneMaterialInfo[];
+  /** Passate di levigatura della zona lucida salvate con le zone (0 = nessuna). */
+  glossySmoothingIterations?: number;
+  /** Intensità della levigatura: normale (Taubin) o forte (laplaciano). */
+  glossySmoothingStrength?: 'normale' | 'forte';
+}
+
+/** Proposta automatica delle zone (non salvata). */
+export interface ZoneProposal {
+  proposed: boolean;
+  message: string;
+  separation: number;
+  separationThreshold: number;
+  centerDistance: number;
+  valleyRatio: number;
+  valleyThreshold: number;
+  sampleFractions: number[];
+  areaFractions: number[];
+  centersLab: number[][];
+  labels?: number[] | null;
+  samples: number;
+}
+
+export interface ZoneProposalResponse {
+  reconFingerprint: string;
+  proposal: ZoneProposal;
 }
 
 export interface HoldList {
@@ -279,6 +345,9 @@ export interface ExportEntry {
   preview?: string | null;
   triangles: number;
   warnings: string[];
+  /** <code>unica</code> (un materiale) o <code>zone</code> (grip e lucido). */
+  finish?: 'unica' | 'zone';
+  materials?: { name: string; baseColorLinear: number[]; roughness: number; triangles: number }[];
 }
 
 export interface ExportJobResult {

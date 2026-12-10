@@ -199,6 +199,14 @@ export function describeCorrection(correction: LocalCorrection): string {
   return `${correction.mode === 'fill' ? 'Riempi' : 'Liscia'} in (${x}; ${y}; ${z}) mm, raggio ${formatNumber(correction.radiusMm, 1)} mm`;
 }
 
+/**
+ * Chiave dell'anteprima per l'indirizzo della miniatura: cambia con la ricostruzione e con l'aspetto (zone in uso e loro
+ * data di salvataggio), così il browser non mostra un'anteprima vecchia dalla sua cache.
+ */
+export function previewKey(hold: Pick<HoldSummary, 'version' | 'zones'>): string {
+  return hold.zones?.used ? `${hold.version}-z${hold.zones.updatedAt}-l${hold.zones.glossySmoothingIterations ?? 0}${hold.zones.glossySmoothingStrength === 'forte' ? 'f' : ''}` : hold.version;
+}
+
 /** Prese esportabili senza anteprima aggiornata: l'interfaccia le genera prima dell'export. */
 export function missingPreviews(holds: readonly HoldSummary[]): HoldSummary[] {
   return holds.filter((hold) => hold.exportable && !hold.hasPreview);

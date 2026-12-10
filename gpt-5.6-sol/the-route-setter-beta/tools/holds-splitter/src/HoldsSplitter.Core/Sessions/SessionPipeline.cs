@@ -321,7 +321,9 @@ public static class SessionPipeline
         try
         {
             var regions = JsonFiles.Read<RegionsDocument>(Path.Combine(session.AnalysisDirectory, RegionWorkspace.RegionsFile));
-            var result = HoldExporter.Export(session.Directory, regions, targetDirectory, includeToReview, progress: progress, cancellationToken: cancellationToken);
+            var result = HoldExporter.Export(
+                session.Directory, regions, targetDirectory, includeToReview, progress: progress, cancellationToken: cancellationToken,
+                useZones: session.Document.User.HasGlossyHolds);
             var message = $"{result.Exported.Count} prese esportate in {Path.GetFullPath(targetDirectory)}";
             session.MarkCompleted(Stages.Export, message, stopwatch.Elapsed);
             AppendLog(session, $"export completato in {stopwatch.Elapsed.TotalSeconds:0.0} s: {message}");

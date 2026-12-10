@@ -81,6 +81,17 @@ public sealed record SyntheticPanelOptions
 
     /// <summary>Passo delle colonne della griglia nella fascia rada, in millimetri.</summary>
     public double SparseStripStepMm { get; init; } = 40;
+
+    /// <summary>
+    /// Aggiunge un "lingotto" (prisma 50×76 mm alto 18 mm, in X 340–390 e Y 105–181, tra la forma a L e la coppia) giallo con una fascia
+    /// centrale blu scuro (Y 128–158) che imita una parte lucida: superficie con forte rumore (±<see cref="NoisyBandNoiseMm"/>)
+    /// e, sul ripiano, un buco senza dati di scansione (X 352–378, Y 134–152). Serve a provare le zone e la levigatura
+    /// della zona lucida. Spento per impostazione predefinita: il modello di base non cambia.
+    /// </summary>
+    public bool IncludeNoisyBandHold { get; init; }
+
+    /// <summary>Ampiezza del rumore di quota della fascia del lingotto, in millimetri.</summary>
+    public double NoisyBandNoiseMm { get; init; } = 1.5;
 }
 
 /// <summary>
@@ -167,6 +178,11 @@ public static class SyntheticPanelGenerator
     private static readonly float[] FeatureColor = [0.20f, 0.20f, 0.20f];
     private static readonly float[] BoxTopColor = [0.70f, 0.05f, 0.05f];
     private static readonly float[] BoxSideColor = [0.12f, 0.02f, 0.02f];
+    private static readonly float[] IngotColor = [0.80f, 0.65f, 0.05f];
+    private static readonly float[] IngotBandColor = [0.03f, 0.05f, 0.30f];
+
+    /// <summary>Vero se la Y è nella fascia centrale del lingotto.</summary>
+    private static bool IsIngotBand(double y) => y >= 128 && y <= 158;
 
     /// <summary>
     /// Genera il modello e lo scrive in <paramref name="path"/>.
@@ -199,6 +215,23 @@ public static class SyntheticPanelGenerator
             holds.Add(protruding);
         }
 
+        SyntheticHold? ingot = null;
+        if (options.IncludeNoisyBandHold)
+        {
+            ingot = new SyntheticHold(
+                "lingotto con fascia lucida",
+                (x, y) =>
+                {
+                    var d = Inside(x, y, 340, 105, 390, 181);
+                    return d < 0 ? 0 : Math.Min(WallSlope * d, 18);
+                },
+                h => (340 + h / WallSlope, 105 + h / WallSlope, 390 - h / WallSlope, 181 - h / WallSlope),
+                IngotColor);
+            holds.Add(ingot);
+        }
+
+        var bandRandom = new Random(options.Seed + 1);
+
         double Surface(double x, double y)
         {
             var u = (x - longMm / 2) / (longMm / 2);
@@ -214,6 +247,7 @@ public static class SyntheticPanelGenerator
         }
 
         var fineY = new List<(double, double)> { (0, 8), (shortMm - 8, shortMm), (100, 186) };
+
         foreach (var hold in holds)
         {
             var b = hold.BoundsAtHeight(0);
@@ -270,7 +304,17 @@ public static class SyntheticPanelGenerator
                         {
                             color = x < 435 ? [0.10f, 0.60f, 0.10f] : [0.80f, 0.30f, 0.02f];
                         }
+                        else if (ReferenceEquals(holds[h], ingot) && IsIngotBand(y))
+                        {
+                            color = IngotBandColor;
+                        }
                     }
+                }
+
+                // Fascia "lucida" del lingotto: quota molto rumorosa (la fotogrammetria sbaglia sulle superfici lucide).
+                if (ingot is not null && IsIngotBand(y) && ingot.Height(x, y) > 0)
+                {
+                    height += (bandRandom.NextDouble() * 2 - 1) * options.NoisyBandNoiseMm;
                 }
 
                 foreach (var feature in features)
@@ -291,6 +335,12 @@ public static class SyntheticPanelGenerator
                 colors[k * 3 + 1] = color[1];
                 colors[k * 3 + 2] = color[2];
                 keep[k] = !(options.IncludeMissingZone && Math.Sqrt((x - 540) * (x - 540) + (y - 150) * (y - 150)) < 7);
+                if (ingot is not null && x > 352 && x < 378 && y > 134 && y < 152)
+                {
+                    // Buco senza dati sul ripiano della fascia, come una parte lucida non ricostruita dalla fotogrammetria.
+                    keep[k] = false;
+                }
+
                 if (options.CropMaxXMm is { } cropX && x > cropX + 1e-9)
                 {
                     keep[k] = false;

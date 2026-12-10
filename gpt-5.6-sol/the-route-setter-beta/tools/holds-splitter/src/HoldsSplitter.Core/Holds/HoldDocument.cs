@@ -194,9 +194,20 @@ public sealed class HoldDocument
     /// </summary>
     public DateTimeOffset? PreviewOfReconstruction { get; set; }
 
-    /// <summary>Vero se c'è un'anteprima della ricostruzione attuale.</summary>
-    public bool HasCurrentPreview(string holdDirectory) =>
+    /// <summary>
+    /// Zone con cui è stata disegnata <c>preview.png</c> (<see cref="Zones.HoldZones.AppearanceKey"/>): vuota o assente
+    /// per la finitura unica. Se le zone usate cambiano (salvataggio, rimozione, prese lucide attivate o disattivate),
+    /// l'anteprima non è più aggiornata.
+    /// </summary>
+    public string? PreviewZonesKey { get; set; }
+
+    /// <summary>Vero se c'è un'anteprima della ricostruzione attuale, disegnata a finitura unica.</summary>
+    public bool HasCurrentPreview(string holdDirectory) => HasCurrentPreview(holdDirectory, string.Empty);
+
+    /// <summary>Vero se c'è un'anteprima della ricostruzione attuale disegnata con le zone indicate dalla chiave.</summary>
+    public bool HasCurrentPreview(string holdDirectory, string zonesKey) =>
         LastReconstruction is not null && PreviewOfReconstruction == LastReconstruction.FinishedAt &&
+        (PreviewZonesKey ?? string.Empty) == zonesKey &&
         File.Exists(Path.Combine(holdDirectory, FileNames.Preview));
 
     /// <summary>Nomi dei file nella cartella della presa.</summary>
@@ -222,5 +233,8 @@ public sealed class HoldDocument
 
         /// <summary>Anteprima PNG 1280×720 con fondo trasparente, generata dal browser.</summary>
         public const string Preview = "preview.png";
+
+        /// <summary>Zone grip e lucido (§6.9).</summary>
+        public const string Zones = Core.Zones.HoldZones.FileName;
     }
 }

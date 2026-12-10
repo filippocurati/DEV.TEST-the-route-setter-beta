@@ -2,8 +2,7 @@
 
 Strumento locale che divide un modello GLB di fotogrammetria, con molte prese montate su un pannello, in modelli GLB di singole prese per TheRouteSetter. Il piano di sviluppo è in [`PIANO_IMPLEMENTAZIONE.md`](PIANO_IMPLEMENTAZIONE.md).
 
-Stato: **fase 3 (revisione delle prese, ritocco, export)**. Il nucleo C# e il worker Python della fase 1 implementano tutti gli stadi della pipeline per prese a finitura unica (lettura a flusso del GLB, pannello e scala, raster, regioni, estrazione, ricostruzione, export, sessioni, riga di comando). In fase 2 si aggiungono l'API delle sessioni, dell'analisi e delle regioni con un lavoro lungo alla volta, e le schermate Sessioni, Nuova sessione e Identificazione. In fase 3 si aggiungono "conferma e dividi" (estrazione e ricostruzione come lavoro), le schermate Prese (griglia, visualizzatore 3D, ritocchi, correzioni locali con un clic sul modello) ed Esporta, le anteprime senza sfondo generate nel browser e le relative API. Mancano le zone grip e lucido (fase 4).
-
+Stato: **fase 4 (zone grip e lucido)**. In fase 4 si aggiungono la proposta automatica delle zone grip e lucido, gli strumenti per correggerle nel visualizzatore, la loro conservazione in `zones.json` e l'export a due materiali; l'impostazione "prese lucide" si cambia in qualsiasi momento senza rifare l'elaborazione. Riepilogo delle fasi precedenti: **fase 3 (revisione delle prese, ritocco, export)**. Il nucleo C# e il worker Python della fase 1 implementano tutti gli stadi della pipeline per prese a finitura unica (lettura a flusso del GLB, pannello e scala, raster, regioni, estrazione, ricostruzione, export, sessioni, riga di comando). In fase 2 si aggiungono l'API delle sessioni, dell'analisi e delle regioni con un lavoro lungo alla volta, e le schermate Sessioni, Nuova sessione e Identificazione. In fase 3 si aggiungono "conferma e dividi" (estrazione e ricostruzione come lavoro), le schermate Prese (griglia, visualizzatore 3D, ritocchi, correzioni locali con un clic sul modello) ed Esporta, le anteprime senza sfondo generate nel browser e le relative API.
 ## Struttura
 
 ```
@@ -15,7 +14,9 @@ src/HoldsSplitter.Core/        libreria del nucleo (nessuna dipendenza da ASP.NE
   Holds/                       estrazione delle prese (raw.ply), elenco e ritocchi (HoldCatalog),
                                riferimento del visualizzatore (HoldViewFrame)
   Reconstruction/              lanciatore del worker Python e stato automatico
-  Export/                      scrittura e verifica dei GLB Hold<n>
+  Zones/                       zone grip e lucido: proposta (Lab, 2-medie), adiacenza e voto di maggioranza,
+                               zones.json con l'impronta di recon.ply, materiali dell'export
+  Export/                      scrittura e verifica dei GLB Hold<n> (una o due primitive)
   Sessions/                    sessioni su disco e pipeline
   Ply/ Geometry/ Synthetic/    PLY, geometria, generatore del modello sintetico
 src/HoldsSplitter.Cli/         riga di comando (eseguibile holds-splitter)
@@ -32,7 +33,7 @@ worker/requirements.txt        versioni Python fissate
 web/                           interfaccia: Vite, TypeScript, three.js, vitest; porta 5174
   src/screens/                 Sessioni, Nuova sessione, Identificazione, Prese, Esporta
   src/holds/                   riferimento del visualizzatore e clic, logica della revisione, visualizzatore three.js,
-                               anteprime
+                               anteprime, logica pura delle zone (zones.ts)
   src/identify/                conversioni schermo ↔ raster ↔ pannello, sovrapposizione, vista dall'alto, richieste
   src/api/ src/jobBar.ts       client dell'API, barra del lavoro in corso
 ```
@@ -115,6 +116,18 @@ Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta 
 - **Nuova sessione**: scelta del GLB sfogliando le cartelle del PC o incollando il percorso, riepilogo del file (vertici, triangoli, ingombro), lati del pannello, prese attese, prese lucide, scala dal lato lungo o corto e, nelle opzioni avanzate, il lato della cella. "Crea e analizza" avvia l'analisi come lavoro in corso.
 - **Identificazione**: vista dall'alto del pannello (foto, rilievo e regioni, con zoom con la rotella, spostamento trascinando e "Adatta"). Strumenti: seleziona (clic, Maiusc o Ctrl per più regioni), unisci, dividi con una spezzata, elimina, aggiungi con un poligono, ricalcola con nuovi parametri (con conferma), annulla (Ctrl+Z). Ogni modifica è salvata subito sul server. Correzioni del pannello: quattro angoli del rettangolo e misura di scala tra due punti; entrambe rieseguono l'analisi (con conferma, perché le modifiche manuali alle regioni vengono sostituite). Gli avvisi mostrano la scala usata e l'alternativa, i dati fuori dal rettangolo e il confronto con le prese attese. Le impostazioni della sessione (nome, prese lucide, prese attese, lato della scala) si modificano dal pannello laterale. "Conferma e dividi" avvia estrazione e ricostruzione delle regioni nuove o cambiate e apre la schermata Prese.
 - **Prese** (`#/sessione/<id>/prese`): griglia con miniatura (l'anteprima, oppure il colore), misure, stato e indicatori di qualità (superficie ricostruita, controlli non superati, celle senza dati, contatto con il bordo, bordi aperti, ritocchi non applicati); filtro per stato. Un clic su una presa apre il dettaglio: visualizzatore 3D (trascina per ruotare, rotella per lo zoom; colori di scansione, colore finale o parti ricostruite), misure e metriche, nome e stato (automatico, valida, da rivedere, scartata), ritocco (altezza del taglio, levigatura, triangoli), correzioni locali "riempi qui" e "liscia qui" con il raggio, indicate con un clic sul modello, e "Ricostruisci". Aprendo una presa ricostruita senza anteprima, l'anteprima viene generata e inviata al server; "Genera anteprime mancanti" lo fa per tutte. "Torna all'identificazione" porta a correggere i contorni: alla nuova "conferma e dividi" si estraggono e ricostruiscono solo le regioni cambiate, mentre nome, stato e parametri delle altre restano.
+- **Zone grip e lucido** (solo con "Prese lucide" attivo; la casella è nell'intestazione della schermata Prese e nelle impostazioni dell'Identificazione, e si cambia in qualsiasi momento senza rifare l'elaborazione). Nel dettaglio di una presa ricostruita compaiono la modalità di colore "Zone" (grip in azzurro, lucido in arancio, mescolati al colore di scansione) e il riquadro "Zone grip e lucido":
+  - "Proponi zone" calcola la proposta automatica e la applica **senza salvarla**; se il colore non si divide in due insiemi netti dice perché (con la separazione misurata e la soglia).
+  - "Lucido dove manca la scansione": per le prese in cui la scansione manca proprio sulla parte lucida (la proposta dai colori lì non può funzionare). Assegna a lucido i triangoli con la maggioranza dei vertici ricostruiti (proprietà `reconstructed` di `recon.ply`, attributo `_RECONSTRUCTED` di `view.glb`, gli stessi della modalità "Parti ricostruite"), a grip gli altri; la base a Z = 0 resta grip. Poi toglie le isole con lo stesso voto di maggioranza della proposta (5 passate). È una modifica **non salvata** e annullabile, da rifinire con pennello e riempimento.
+  - Strumenti: "Riempi" (clic: riempie l'area fino agli spigoli vivi oltre 25° o ai salti di colore oltre la tolleranza ΔE indicata), "Pennello" (tasto sinistro dipinge, destro ruota; raggio in mm), valore da assegnare lucido o grip; "Tutta grip", "Tutta lucida", "Inverti le zone", "Annulla" (anche Ctrl+Z) per le modifiche non salvate.
+  - "Salva le zone" le scrive in `zones.json` e rigenera subito l'anteprima con le due finiture; "Scarta le modifiche" torna alle zone salvate; "Rimuovi le zone" torna alla finitura unica. Lasciando la presa con modifiche non salvate viene chiesta conferma.
+  - **Levigatura della zona lucida** (passate da 0 a 100, 0 = nessuna; intensità "normale" o "forte"): toglie la ruvidità della sola zona lucida **senza rifare la ricostruzione**, quindi le zone restano valide. Cambiando il valore il visualizzatore passa al "Colore finale" e mostra subito la forma levigata (anche la modalità "Zone" la mostra); "Colori di scansione" e "Parti ricostruite" mostrano sempre la forma di `recon.ply`. Il valore si salva con "Salva le zone" (insieme alle etichette; "Scarta le modifiche" torna al valore salvato) e da lì vale per l'anteprima, rigenerata subito, e per l'export, anche da riga di comando.
+    - Si muovono solo i vertici interni alla zona lucida: i vertici del grip, quelli sul confine tra le zone e quelli della base restano fermi, quindi il grip resta identico al bit e la base su Z = 0; nessun vertice scende sotto Z = 0. Stessi triangoli nello stesso ordine.
+    - "Normale" (filtro di Taubin, λ 0,5 e μ −0,53 per passata): toglie la ruvidità fine e conserva il volume, ma lascia quasi intatte le ondulazioni larghe (bozzi di qualche millimetro). "Forte" (solo il passo λ, laplaciano): appiattisce anche quelle e tende alla superficie più tesa tra i bordi fermi, ma arrotonda gli spigoli e sgonfia le parti bombate della zona lucida; va scelta guardando l'anteprima dal vivo. Per il lingotto con la fascia lucida a bozzi in genere serve "forte" con 20–60 passate.
+    - La levigatura toglie la ruvidità ma **non ricrea facce piane né spigoli vivi**: per quelli serve una ricostruzione migliore o un ritocco esterno.
+    - Mentre il visualizzatore mostra la forma levigata le correzioni locali "riempi qui" e "liscia qui" non si indicano: scegliendole il visualizzatore torna ai colori di scansione, perché si riferiscono alla forma di `recon.ply`.
+  - Il colore finale e l'anteprima mostrano grip e lucido come l'export. Se la presa viene ricostruita dopo il salvataggio, le zone non valgono più: il dettaglio lo segnala, la griglia mostra "Zone da rifare" e la presa è esclusa dall'export finché le zone non vengono rifatte o rimosse.
+  - Con "Prese lucide" disattivo le funzioni delle zone spariscono, anteprime ed export tornano a una sola finitura; i file `zones.json` restano e tornano in uso riattivando l'impostazione (le anteprime delle prese con zone vanno rigenerate: lo fa "Genera anteprime mancanti" o l'export).
 - **Esporta** (`#/sessione/<id>/esporta`): cartella di destinazione (sfogliando le cartelle o incollando il percorso), riepilogo delle prese valide, generazione delle anteprime mancanti, avanzamento, esito con le cartelle `Hold<n>` create e l'avviso di riavviare il backend dell'applicazione principale.
 - La barra in alto mostra il lavoro in corso con avanzamento e "Annulla lavoro", su ogni schermata.
 
@@ -142,7 +155,11 @@ Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta 
 | `PATCH /api/sessions/{id}/holds/{hid}` | `name`, `status` (`valid`, `toReview`, `discarded`, `auto`), `cutHeightMm`, `smoothingIterations`, `targetTriangles`, `corrections` (422 se fuori dai limiti) |
 | `POST /api/sessions/{id}/holds/{hid}/rebuild` | ricostruisce una presa con i parametri salvati (202; 409 se la regione è cambiata o la presa è scartata) |
 | `GET`/`PUT /api/sessions/{id}/holds/{hid}/preview` | anteprima PNG 1280×720 con alfa e fondo trasparente (422 se non lo è) |
-| `POST /api/sessions/{id}/export` | `{ targetDirectory }` (percorso assoluto); esporta le prese valide (202); l'esito del lavoro elenca le cartelle create |
+| `GET /api/sessions/{id}/holds/{hid}/zones` | stato delle zone (`none`, `valid`, `stale`), `used`, impronta di `recon.ply` attuale, numero di triangoli, etichette (solo se valide), materiali che l'export scriverebbe ora, `glossySmoothingIterations` e `glossySmoothingStrength` salvate |
+| `PUT /api/sessions/{id}/holds/{hid}/zones` | `{ reconFingerprint, labels, source?, glossySmoothingIterations?, glossySmoothingStrength? }`: salva un'etichetta per triangolo (0 grip, 1 lucido) e la levigatura della zona lucida (passate 0–100, predefinito 0; intensità `normale`, predefinita, o `forte`); 422 se numero o valori sono sbagliati, 409 se la presa è stata ricostruita nel frattempo o le prese lucide non sono attive |
+| `DELETE /api/sessions/{id}/holds/{hid}/zones` | rimuove `zones.json` (409 se le prese lucide non sono attive) |
+| `POST /api/sessions/{id}/holds/{hid}/zones/propose` | proposta automatica, non salvata: `{ reconFingerprint, proposal }` con esito, messaggio, separazione, rapporto di valle, quote ed etichette (409 se le prese lucide non sono attive o la presa non è ricostruita) |
+| `POST /api/sessions/{id}/export` | `{ targetDirectory }` (percorso assoluto); esporta le prese valide (202); l'esito del lavoro elenca le cartelle create, con la finitura (`unica` o `zone`) e i materiali |
 | `GET /api/sessions/{id}/export` | `export.json` |
 | `GET /api/jobs/current` | lavoro corrente o ultimo terminato (con `result` per estrazione, ricostruzione ed export) |
 | `POST /api/jobs/current/cancel` | chiede l'annullamento (409 se nessun lavoro è in corso) |
@@ -162,15 +179,17 @@ $cli = ".\src\HoldsSplitter.Cli\bin\Debug\net8.0\holds-splitter.exe"   # oppure:
 & $cli extract <sessione> [--only <id,id,...>] [--force]
 & $cli reconstruct <sessione> [--only <id,id,...>] [--parallel <n>] [--timeout-min <minuti>]
 & $cli export <sessione> --target <cartella holds> [--include-review]
-& $cli synthetic <file.glb>        # modello sintetico di prova (§10.1)
+& $cli synthetic <file.glb> [--noisy-band]   # modello sintetico di prova (§10.1)
 ```
+
+- `synthetic --noisy-band` aggiunge al modello sintetico una sesta presa, il "lingotto con fascia lucida" (prisma 50 × 76 × 18 mm tra la forma a L e la coppia): giallo con una fascia centrale blu scuro con forte rumore di quota (±1,5 mm) e un buco senza dati sul ripiano, per provare "Lucido dove manca la scansione" e la levigatura della zona lucida. Senza l'opzione il modello è quello di sempre.
 
 - `analyze` crea la sessione in `sessions\<aaaaMMgg-HHmmss>-<nome>` (oppure nella cartella di `--session`), stima pannello e scala, costruisce il raster, identifica le regioni e scrive `analysis\labels-preview.png` (pannello visto di fronte, regioni colorate con il loro numero). Stampa scala, rotazione, avvisi e la tabella delle regioni.
 - Scala (§6.3): predefinita dal lato lungo (`--scale-from long`). Con `--scale-from short` è lato corto dichiarato diviso lato corto misurato: utile quando la scansione è tagliata lungo un lato corto o il rettangolo stimato è stretto, cioè quando il lato lungo misurato è più corto del vero. Il riepilogo stampa sempre anche la scala alternativa (mm per unità dall'altro lato e differenza percentuale): le misure delle prese cambierebbero nella stessa proporzione. La scelta è salvata in `panel.json` (`scaleSource`: `latoLungoDichiarato` o `latoCortoDichiarato`, più `alternativeMmPerUnit` e `alternativeScaleDifferencePercent`) e nei parametri della sessione (`scaleFrom`).
 - Dati fuori dal rettangolo: durante la passata del raster vengono contati, per ciascun lato, i vertici più alti della soglia delle regioni (`--min-height`, predefinita 4 mm) che cadono fuori dal rettangolo del pannello, con la sporgenza massima in mm (`panel.json`, `outsideData`). Se oltre 2 mm dal bordo ci sono almeno 50 vertici che coprono almeno 25 mm² (circa 500 vertici con la densità dei modelli reali), compare l'avviso "Ci sono dati di prese oltre il bordo <lato> del rettangolo…". Il raster non viene allargato. In questo caso conviene confrontare la proporzione misurata e la scala alternativa, e provare `--scale-from short`.
 - `extract` estrae solo le regioni nuove o cambiate (impronta della maschera diversa); `--only` limita alle regioni indicate, `--force` ripete anche quelle aggiornate.
 - `reconstruct` lancia il worker Python per ogni presa estratta e aggiornata (non scartata), al massimo `--parallel` (predefinito 2) alla volta, ciascuno con il tempo massimo `--timeout-min` (predefinito 10). Stampa stato, codice di uscita, durata, memoria del worker e metriche.
-- `export` esporta le prese **valide** (con `--include-review` anche quelle da rivedere) in nuove cartelle `Hold<n>\hold<n>.glb`, con `n` successivo al più alto esistente: non sovrascrive mai. Le anteprime `PREV_hold<n>.png` non vengono generate dalla riga di comando (§6.10).
+- `export` esporta le prese **valide** (con `--include-review` anche quelle da rivedere) in nuove cartelle `Hold<n>\hold<n>.glb`, con `n` successivo al più alto esistente: non sovrascrive mai. Le anteprime `PREV_hold<n>.png` non vengono generate dalla riga di comando (§6.10). Se la sessione ha le prese lucide attive (`--glossy` in `analyze`, o la casella dell'interfaccia), usa le zone salvate come l'interfaccia: due materiali per le prese con zone valide (con la levigatura della zona lucida salvata), esclusione (con il motivo) per quelle con zone non più valide.
 - Ogni comando stampa l'avanzamento, il tempo trascorso e la memoria di picco del processo. Codici di uscita: 0 riuscito, 1 errore, 2 argomenti non validi.
 - I comandi funzionano da qualsiasi cartella di lavoro: i percorsi relativi delle impostazioni sono risolti rispetto alla cartella dello strumento.
 
@@ -207,6 +226,11 @@ sessions/<aaaaMMgg-HHmmss>-<nome>/
     metrics.json          metriche e verifiche del worker
     view.glb              modello del visualizzatore (rigenerato dalla ricostruzione, non versionato)
     preview.png           anteprima della ricostruzione attuale, generata dal browser
+    zones.json            zone grip e lucido: un'etichetta per triangolo di recon.ply (0 grip, 1 lucido),
+                          impronta SHA-256 di recon.ply, origine (proposta o manuale), revisione,
+                          levigatura della zona lucida (glossySmoothingIterations 0–100,
+                          glossySmoothingStrength normale|forte); recon.ply non viene mai riscritto:
+                          la forma levigata si ricalcola da recon.ply + zone + levigatura
   export.json             registro degli export
   logs/pipeline.log
 ```
@@ -330,6 +354,60 @@ L'API è sufficiente per l'export del §6.10: lo scrittore GLB scritto a mano no
 
 ## Scostamenti dal piano
 
+### Fase 4
+
+Proposta automatica (`Zones/ZoneProposer.cs`):
+
+- Campioni: i vertici non ricostruiti, pesati con un terzo dell'area dei triangoli incidenti **interamente misurati** (tre vertici non ricostruiti). Così la base e le pareti ricostruite non pesano, anche quando un vertice misurato del bordo tocca triangoli ricostruiti. Colori convertiti in Lab (D65).
+- Raggruppamento: 2-medie pesate con tre avvii (divisione alla mediana pesata lungo ciascun asse principale), si tiene la divisione migliore.
+- "Ben separati" è misurato con due numeri, perché uno solo non distingueva le sfumature graduali dai due colori:
+  - **separazione**: distanza tra i centri in unità della deviazione standard media dei due insiemi (distanza di Mahalanobis con la media non pesata delle due covarianze, più 0,25 sulla diagonale per i colori quasi uniformi; un'estensione in 3D dell'indice D di Ashman). Soglia **5,0**;
+  - **rapporto di valle**: istogramma pesato per area (48 classi, lisciato 1-2-1) lungo la retta che unisce i centri; il minimo tra i due picchi diviso il picco più basso. Soglia **0,5**: due colori hanno una valle vuota, una sfumatura no;
+  - inoltre ΔE tra i centri almeno 6 e ciascun insieme almeno il 10% dell'area misurata.
+- Taratura sui sintetici (`ZoneProposalTests`): due toni di rosa separati da uno spigolo, con ombreggiatura, separazione 10,0, proposta corretta al 98,9% dell'area; stesso chiaroscuro e tinta diversa 30,6; cinque casi di sola variazione graduale di luminosità (occlusione 0,45→1, luce di lato, grigio con entrambe, blu con ombra 0,15→1, rosa con ombra solo nella fascia bassa) tutti tra 3,07 e 3,73, senza proposta. La soglia 5 sta circa a metà; va rivista al checkpoint 3 sui modelli reali.
+- Candidato lucido: l'insieme più scuro se la differenza di luminosità L* è almeno 5, altrimenti il più saturo (croma).
+- Regolarizzazione: etichetta del triangolo per maggioranza dei tre vertici, poi 5 passate sincrone di voto di maggioranza tra i tre vicini per lato (a parità resta l'etichetta attuale). I triangoli senza vertici misurati prendono l'etichetta dei vicini.
+- **La proposta non viene salvata dal server**: `POST …/zones/propose` restituisce le etichette e l'interfaccia le applica come modifica non salvata, da correggere e poi salvare con `PUT`. Così una proposta non sovrascrive mai zone già corrette a mano. Nessuna proposta automatica all'attivazione delle prese lucide: ogni presa parte come finitura unica (§6.9).
+
+Conservazione e validità:
+
+- `zones.json` contiene anche il numero di triangoli, l'origine (`proposta` o `manuale`), una revisione (hash di impronta ed etichette) e la quota lucida. L'impronta è lo SHA-256 di `recon.ply` (in memoria per dimensione e data di modifica).
+- **Zone non più valide ed export (decisione)**: con le prese lucide attive, una presa le cui zone non corrispondono più a `recon.ply` viene **esclusa** dall'export, con il motivo "Zone grip e lucido non più valide…" tra le escluse, ed è segnata non esportabile in griglia e nella schermata Esporta, finché le zone non vengono rifatte o rimosse. Esportarla a finitura unica in silenzio avrebbe perso la scelta dell'utente; usare le vecchie etichette su una mesh diversa è impossibile. Con le prese lucide disattive le zone sono ignorate e la presa si esporta normalmente.
+- In più rispetto al piano: `DELETE …/zones` (torna alla finitura unica). Salvataggio, rimozione e proposta rispondono 409 con le prese lucide disattive; la lettura funziona sempre.
+- Cambiare "prese lucide" (o salvare e rimuovere zone) segna da rieseguire lo stadio di export, non ricostruzione ed estrazione.
+- L'anteprima vale per la ricostruzione **e** per l'aspetto: `hold.json` ha in più `previewZonesKey` (vuoto per la finitura unica, `zone:<revisione>` con le zone in uso). Salvare o rimuovere zone, o cambiare "prese lucide" su una presa con zone, rende l'anteprima da rigenerare; l'interfaccia la rigenera subito dopo il salvataggio. Le anteprime a finitura unica della fase 3 restano valide.
+
+Export e visualizzatore:
+
+- Le due primitive hanno ciascuna i soli vertici che usano (duplicati lungo il confine), con le normali calcolate sulla mesh intera: sul confine le normali coincidono. Con una sola primitiva che usa tutti i vertici gli indici restano quelli di `recon.ply`, per cui `view.glb` conserva ordine e numero dei triangoli (test `ViewModelKeepsTriangleOrderAndCount` in C# e "il caricatore conserva ordine e numero dei triangoli" in vitest, che passa da `GLTFLoader`).
+- Colore del materiale grip: media della zona grip; lucido: media della zona lucida × 0,85; entrambe con la regola del colore medio del worker (vertici non ricostruiti, escluso il 10% più scuro). Una presa tutta in una zona usa il colore medio della presa (§6.8), con il materiale di quella zona. Una zona senza vertici misurati usa il colore medio della presa.
+- L'indirizzo della miniatura cambia anche con le zone in uso (`previewKey`): prima la griglia mostrava dalla cache del browser l'anteprima a finitura unica anche dopo il salvataggio delle zone (difetto trovato nella prova nel browser).
+- `export.json` e l'esito del lavoro hanno in più `finish` (`unica` o `zone`) e `materials` (nome, colore, ruvidità, triangoli).
+- Il colore finale del visualizzatore e l'anteprima usano ora ruvidità 0,9 anche per la finitura unica (in fase 3 era 0,75), come l'export. Le anteprime già fatte non vengono rigenerate per questo.
+- Modalità "zone": grip in azzurro e lucido in arancio, mescolati all'80% con il colore di scansione (al 60% le tinte si confondevano con i colori della presa: sulla coppia verde e arancio del sintetico il grip appariva viola), su una copia non indicizzata della geometria (un colore per triangolo). Il colore finale con le zone usa una copia con gli indici raggruppati per materiale e due materiali, come le due primitive dell'export.
+- Riempimento: il salto di colore si misura tra **triangoli vicini** (ΔE del colore medio dei tre vertici), non rispetto al triangolo cliccato: una sfumatura non ferma il riempimento, un bordo netto sì. Tolleranza predefinita 8, regolabile da 0,5 a 100. Pennello: triangoli connessi a quello sotto il cursore con il baricentro entro il raggio (predefinito 4 mm, da 0,5 a 50 mm); la connessione evita di dipingere l'altra faccia di una parete sottile. Un tratto di pennello è un solo passo di "annulla".
+- La casella "prese lucide" è anche nell'intestazione della schermata Prese, oltre che nelle impostazioni della sessione dell'Identificazione.
+- La riga di comando non ha un comando per le zone: l'export usa quelle salvate dall'interfaccia (sopra).
+
+Test:
+
+- Il finto worker ha `TransferScanColors`: il prisma prende il colore del vertice scansionato più vicino in pianta e la base è marcata `reconstructed`, così la presa a due colori del modello sintetico resta a due colori. Sul prisma del finto worker le pareti verticali (fuori dalla superficie misurata) seguono le etichette vicine: le quote d'area della proposta sono riferite alla superficie misurata.
+- `PlyWriter` scrive anche le proprietà di vertice aggiuntive (`reconstructed`), che servono ai test delle zone.
+
+### Fase 4, aggiunte richieste dall'utente: levigatura della zona lucida e "Lucido dove manca la scansione"
+
+- **Levigatura della zona lucida senza nuova ricostruzione (scostamento voluto dall'utente dalla riga "Ritocco delle prese" del §3, dove ogni ritocco rifà la ricostruzione).** Rifare la ricostruzione con più levigatura cambierebbe `recon.ply`, e quindi l'impronta, e renderebbe non valide le zone. La levigatura è invece un parametro per presa salvato in `zones.json` (`glossySmoothingIterations`, `glossySmoothingStrength`) e la forma levigata è **derivata**: si ricalcola in modo deterministico da `recon.ply` + etichette + parametro, che non viene mai riscritto. La usano l'export (anche da riga di comando, `HoldZones.FinalMesh` in `HoldExporter`) e l'anteprima; le verifiche dell'export (mesh chiusa, quota minima 0, ingombro, volume positivo) si applicano alla mesh levigata e un errore esclude la presa come le altre verifiche.
+- `view.glb` resta la forma di `recon.ply`: il triangolo t resta l'etichetta t e le correzioni locali restano riferite alla ricostruzione. La forma levigata del visualizzatore e dell'anteprima è calcolata nel browser dalla stessa funzione portata in TypeScript (`taubinSmooth` in `web/src/holds/zones.ts`, stesse operazioni in doppia precisione nello stesso ordine di `ZoneSmoothing.SmoothPositions`; i test C# e vitest controllano gli stessi valori di riferimento sul lingotto sintetico). Così l'anteprima dal vivo non richiede il server e corrisponde all'export (nel browser le posizioni partono dai metri di `view.glb`, nell'export dai millimetri di `recon.ply`: differenze sotto il micrometro).
+- Viste: "Colore finale" e "Zone" mostrano la forma levigata, "Colori di scansione" e "Parti ricostruite" quella di `recon.ply` (le prime due sono l'aspetto finale, le altre servono a controllare la ricostruzione). Le correzioni locali si indicano solo sulla forma della ricostruzione: sceglierle con la forma levigata visibile riporta ai colori di scansione, e un clic con la forma levigata visibile viene rifiutato con un messaggio. Gli strumenti delle zone (pennello, riempimento) funzionano anche sulla forma levigata, perché lavorano per indice di triangolo.
+- Confine: i vertici sul confine tra grip e lucido restano **fermi**, come quelli della base. Muoverli deformerebbe i triangoli grip che li usano; tenendoli fermi la zona grip resta identica al bit (verificato nei test e sull'export della prova nel browser) e non serve alcun vincolo in più. Effetto: la fascia lucida resta "cucita" al grip lungo il confine, anche dove il confine stesso è ruvido.
+- Base: i vertici con Z ≤ 0,001 mm restano fermi e la Z dei vertici mobili non scende mai sotto 0 (limitata dopo ogni passo), quindi la base resta piana a Z = 0.
+- **Intensità, secondo valore oltre le passate (valutato come richiesto)**: con il solo filtro di Taubin, sulla prova nel browser 60 passate lasciavano ben visibili i bozzi del lingotto (Taubin per costruzione non attenua le ondulazioni larghe e non sgonfia), mentre il laplaciano semplice li appiattisce ma su una fascia stretta che scavalca uno spigolo abbassa il ripiano (test `StrongSmoothingFlattensMoreAndKeepsTheRules`: ruvidità 0,912 → 0,540 mm con "normale", 0,320 mm con "forte"; scarto dal piano vero 0,921 → 0,367 mm con "normale", 0,845 mm con "forte"). Le due cose non si ottengono con lo stesso filtro, quindi l'intensità è un secondo valore: `normale` (predefinita, Taubin λ 0,5 e μ −0,53) o `forte` (solo λ 0,5). Le passate restano da 0 a 100.
+- La revisione delle zone include la levigatura solo se le passate sono più di 0 (e l'intensità solo se è "forte"): le revisioni, e quindi le anteprime, delle zone salvate prima di questa aggiunta restano valide. La chiave della miniatura (`previewKey`) include passate e intensità. `export.json` ha in più `glossySmoothingIterations` e `glossySmoothingStrength`.
+- Con "Prese lucide" disattivo la levigatura non si applica (le zone non si usano): l'export usa `recon.ply` com'è.
+- **"Lucido dove manca la scansione"**: funzione pura `labelsFromReconstructed` in `zones.ts`. Triangolo lucido se almeno 2 dei 3 vertici sono ricostruiti (attributo `_RECONSTRUCTED` di `view.glb`, cioè la proprietà `reconstructed` di `recon.ply`); i triangoli con tutti e tre i vertici a Z ≤ 0,001 mm sono la base e restano grip, anche durante il voto. Poi 5 passate di voto di maggioranza come la proposta (`majoritySmooth`, porting di `ZoneMeshTools.MajoritySmooth`). È lato browser perché lavora su dati già nel visualizzatore e produce una modifica non salvata, come la proposta.
+- Nota della proposta: il testo "separazione …, soglia …" si aggiunge solo se il messaggio del server non riporta già la separazione (`describeProposal`, con test), così non compare due volte.
+- Modello sintetico: l'opzione `IncludeNoisyBandHold` (`synthetic --noisy-band`) aggiunge il lingotto con la fascia lucida rumorosa e il buco senza dati. È spenta per impostazione predefinita: il modello e i test esistenti non cambiano. Il test `NoisyBandHoldAddsOneRegionOnly` controlla che con l'opzione ci sia una regione in più e meno di 150.000 triangoli. I test del nucleo usano anche un lingotto più piccolo costruito direttamente (`ZoneTestMeshes.NoisyBandIngot`, lo stesso in vitest).
+
 ### Fase 3
 
 Nucleo e API:
@@ -421,7 +499,7 @@ Riga di comando e configurazione:
 Test:
 
 - Il test di collegamento è escluso tramite un file `.runsettings` collegato al progetto di test (vedi "Avvio e verifiche").
-- Il test "export: due primitive e due materiali con le zone" del §10.2 non c'è: le zone sono della fase 4.
+- Il test "export: due primitive e due materiali con le zone" del §10.2 non c'era: le zone sono della fase 4 (aggiunto in fase 4, `ZoneExportTests`).
 
 ### Fase 0
 

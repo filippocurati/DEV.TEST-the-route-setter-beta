@@ -73,6 +73,50 @@ public static class LinearAlgebra
     }
 
     /// <summary>
+    /// Autovalori e autovettori di una matrice simmetrica 3×3 (metodo di Jacobi), in ordine crescente di autovalore.
+    /// </summary>
+    /// <param name="m">Matrice simmetrica 3×3 per righe (9 valori).</param>
+    /// <returns>Autovalori e versori degli autovettori corrispondenti.</returns>
+    public static (double[] Values, double[][] Vectors) SymmetricEigen3(IReadOnlyList<double> m)
+    {
+        var a = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                a[i, j] = m[i * 3 + j];
+            }
+        }
+
+        var v = JacobiRotations(a);
+        var order = Enumerable.Range(0, 3).OrderBy(i => a[i, i]).ToArray();
+        var values = order.Select(i => a[i, i]).ToArray();
+        var vectors = order.Select(i =>
+        {
+            var vector = new Vec3d(v[0, i], v[1, i], v[2, i]).Normalized();
+            return new[] { vector.X, vector.Y, vector.Z };
+        }).ToArray();
+        return (values, vectors);
+    }
+
+    /// <summary>
+    /// Risolve un sistema 3×3 (matrice per righe, 9 valori); restituisce il vettore nullo se la matrice è singolare.
+    /// </summary>
+    public static double[] Solve3(IReadOnlyList<double> m, IReadOnlyList<double> b)
+    {
+        var a = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                a[i, j] = m[i * 3 + j];
+            }
+        }
+
+        return Solve(a, [b[0], b[1], b[2]]) ?? new double[3];
+    }
+
+    /// <summary>
     /// Autovettore associato al minimo autovalore di una matrice simmetrica 3×3 (metodo di Jacobi).
     /// </summary>
     /// <param name="m">Matrice simmetrica 3×3.</param>
@@ -80,6 +124,22 @@ public static class LinearAlgebra
     public static Vec3d SmallestEigenvector(double[,] m)
     {
         var a = (double[,])m.Clone();
+        var v = JacobiRotations(a);
+        var min = 0;
+        for (var i = 1; i < 3; i++)
+        {
+            if (a[i, i] < a[min, min])
+            {
+                min = i;
+            }
+        }
+
+        return new Vec3d(v[0, min], v[1, min], v[2, min]).Normalized();
+    }
+
+    /// <summary>Diagonalizza sul posto <paramref name="a"/> con rotazioni di Jacobi; restituisce gli autovettori per colonne.</summary>
+    private static double[,] JacobiRotations(double[,] a)
+    {
         var v = new double[3, 3] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
         for (var sweep = 0; sweep < 50; sweep++)
         {
@@ -134,16 +194,7 @@ public static class LinearAlgebra
             }
         }
 
-        var min = 0;
-        for (var i = 1; i < 3; i++)
-        {
-            if (a[i, i] < a[min, min])
-            {
-                min = i;
-            }
-        }
-
-        return new Vec3d(v[0, min], v[1, min], v[2, min]).Normalized();
+        return v;
     }
 
     /// <summary>

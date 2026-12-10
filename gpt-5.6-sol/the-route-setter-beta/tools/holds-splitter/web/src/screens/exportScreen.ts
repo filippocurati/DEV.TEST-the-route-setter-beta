@@ -76,12 +76,14 @@ export function showExportScreen(root: HTMLElement, sessionId: string, onJobStar
   let holds: HoldList | null = null;
   let running = false;
   let disposed = false;
+  let glossy = false;
 
   async function load(): Promise<void> {
     try {
       const [session, list] = await Promise.all([api.getSession(sessionId), api.holds(sessionId)]);
       if (disposed) return;
       holds = list;
+      glossy = session.session.user.hasGlossyHolds;
       title.textContent = `Esporta «${session.session.name}»`;
       renderSummary();
     } catch (error) {
@@ -94,11 +96,16 @@ export function showExportScreen(root: HTMLElement, sessionId: string, onJobStar
     const exportable = holds.holds.filter((hold) => hold.exportable);
     const missing = missingPreviews(holds.holds).length;
     const excluded = holds.holds.length - exportable.length;
+    const staleZones = glossy ? holds.holds.filter((hold) => hold.zones?.state === 'stale' && hold.status === 'valid') : [];
+    const finish = (hold: (typeof exportable)[number]) =>
+      glossy ? (hold.zones?.used ? ` · grip e lucido (lucido ${formatNumber(hold.zones.glossyFraction * 100, 0)}%)` : ' · finitura unica') : '';
     summary.innerHTML = `
-      <p><strong>${exportable.length}</strong> prese valide da esportare${excluded ? `; ${excluded} escluse (da rivedere, scartate o da ricostruire)` : ''}.
+      <p><strong>${exportable.length}</strong> prese valide da esportare${excluded ? `; ${excluded} escluse (da rivedere, scartate, da ricostruire o con zone da rifare)` : ''}.
       ${missing ? `${missing} senza anteprima: verranno generate prima dell'export.` : ''}</p>
       ${holds.toExtract + holds.toReconstruct > 0 ? `<p class="hint warning">${holds.toExtract + holds.toReconstruct} regioni sono da estrarre o ricostruire: non verranno esportate finché non usi "Conferma e dividi".</p>` : ''}
-      <ul class="plain">${exportable.map((hold) => `<li>${escapeHtml(hold.name)} · ${describeSize(hold.sizeMm)}${hold.hasPreview ? '' : ' · <em>senza anteprima</em>'}</li>`).join('')}</ul>`;
+      ${staleZones.length ? `<p class="hint warning" data-stale-zones>Zone non più valide (presa ricostruita dopo il salvataggio), escluse finché non rifai o rimuovi le zone: ${staleZones.map((hold) => escapeHtml(hold.name)).join(', ')}.</p>` : ''}
+      <p class="hint">${glossy ? 'Prese lucide attive: le prese con zone salvate si esportano con due materiali (grip e lucido).' : 'Prese lucide non attive: tutte le prese si esportano con una sola finitura.'}</p>
+      <ul class="plain">${exportable.map((hold) => `<li>${escapeHtml(hold.name)} · ${describeSize(hold.sizeMm)}${finish(hold)}${hold.hasPreview ? '' : ' · <em>senza anteprima</em>'}</li>`).join('')}</ul>`;
     start.disabled = running || exportable.length === 0;
   }
 
@@ -157,7 +164,7 @@ export function showExportScreen(root: HTMLElement, sessionId: string, onJobStar
       <p>Cartella: <code>${escapeHtml(result.targetDirectory)}</code></p>
       <ul class="plain" data-exported>${result.exported
         .map(
-          (entry) => `<li><strong>Hold${entry.number}</strong> ← ${escapeHtml(entry.name)} · ${formatNumber(entry.triangles)} triangoli${entry.preview ? ` · ${escapeHtml(entry.preview)}` : ''}
+          (entry) => `<li><strong>Hold${entry.number}</strong> ← ${escapeHtml(entry.name)} · ${formatNumber(entry.triangles)} triangoli${entry.finish === 'zone' ? ` · materiali ${escapeHtml((entry.materials ?? []).map((material) => material.name).join(' e '))}` : ''}${entry.preview ? ` · ${escapeHtml(entry.preview)}` : ''}
           ${entry.warnings.length ? `<br /><span class="hint warning">${escapeHtml(entry.warnings.join('; '))}</span>` : ''}</li>`,
         )
         .join('')}</ul>

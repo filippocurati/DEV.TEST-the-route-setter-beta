@@ -5,11 +5,14 @@ import {
   DirectionalLight,
   HemisphereLight,
   LinearSRGBColorSpace,
+  MOUSE,
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
+  Raycaster,
   Scene,
   SphereGeometry,
+  Vector2,
   WebGLRenderer,
   type BufferGeometry,
   type Object3D,
@@ -18,9 +21,29 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { LocalCorrection } from '../api/types';
 import { clickToNdc, fitCamera, holdMmToView, pickHoldPoint, type CameraFit } from './viewFrame';
+import { BASE_EPSILON_M, GLOSSY, GRIP_ROUGHNESS, buildZoneMesh, groupedIndex, taubinSmooth, type SmoothingStrength, type ZoneMaterialSpec, type ZoneMesh } from './zones';
 
-/** Modalità di colore del visualizzatore. Le zone grip e lucido (fase 4) si aggiungeranno qui. */
-export type ColorMode = 'scan' | 'final' | 'reconstructed';
+/** Modalità di colore del visualizzatore: scansione, colore finale (con le zone, se usate), parti ricostruite, zone. */
+export type ColorMode = 'scan' | 'final' | 'reconstructed' | 'zones';
+
+/**
+ * Zone da mostrare: etichette per triangolo, per il colore finale i materiali come nell'export e le passate di
+ * levigatura della zona lucida (0 o assenti: forma di <code>recon.ply</code>). Con la levigatura, "Colore finale" e
+ * "Zone" mostrano la forma levigata; scansione e parti ricostruite restano sulla forma di <code>recon.ply</code>.
+ */
+export interface ZoneAppearance {
+  labels: ArrayLike<number>;
+  materials: readonly ZoneMaterialSpec[];
+  smoothing?: number;
+  /** Intensità: "normale" (Taubin, predefinita) o "forte" (laplaciano). */
+  strength?: SmoothingStrength;
+}
+
+/** Triangolo sotto il cursore: indice (come in <code>zones.json</code>) e punto in metri della vista. */
+export interface TriangleHit {
+  triangle: number;
+  point: [number, number, number];
+}
 
 /** Campo di vista delle camere, in gradi. */
 export const FOV_DEG = 30;
@@ -35,6 +58,195 @@ export interface LoadedHold {
   meshes: Mesh[];
   min: { x: number; y: number; z: number };
   max: { x: number; y: number; z: number };
+  /** Dati delle zone, preparati alla prima richiesta (<code>zoneData</code>). */
+  zones?: ZoneModelState;
+}
+
+/** Stato delle zone di un modello: geometria originale, copie per le zone e per i due materiali. */
+export interface ZoneModelState {
+  mesh: Mesh;
+  original: BufferGeometry;
+  baseMaterial: MeshStandardMaterial;
+  index: Uint32Array;
+  /** Colori di scansione lineari, 3 per vertice. */
+  colors: Float32Array | null;
+  /** 1 per i vertici ricostruiti. */
+  reconstructed: Float32Array | null;
+  data: ZoneMesh;
+  /** Posizioni originali (metri), 3 per vertice. */
+  positions: Float32Array;
+  painted: BufferGeometry | null;
+  grouped: BufferGeometry | null;
+  groupedLabels: Uint8Array | null;
+  materials: MeshStandardMaterial[];
+  /** Forma mostrata da "Colore finale" e "Zone": null = forma di recon.ply. */
+  shape: Float32Array | null;
+  /** Geometria della forma levigata (indici e attributi dell'originale, posizioni e normali nuove). */
+  shaped: BufferGeometry | null;
+  shapedFrom: Float32Array | null;
+  /** Forma con cui sono state costruite le geometrie "zone" e "colore finale". */
+  paintedShape: Float32Array | null;
+  groupedShape: Float32Array | null;
+  /** Ultima levigatura calcolata: chiave (passate ed etichette) e posizioni. */
+  smoothCache: { key: string; positions: Float32Array | null } | null;
+}
+
+/** Chiave di una levigatura: passate e impronta FNV-1a delle etichette. */
+function smoothingKey(labels: ArrayLike<number>, iterations: number, strong: boolean): string {
+  let hash = 0x811c9dc5;
+  for (let t = 0; t < labels.length; t++) {
+    hash ^= labels[t] === GLOSSY ? 1 : 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${iterations}:${strong ? 'forte' : 'normale'}:${labels.length}:${hash}`;
+}
+
+/**
+ * Posizioni levigate (metri) per le etichette e le passate indicate, con la stessa funzione dell'export
+ * (<code>taubinSmooth</code>); null senza levigatura. Il risultato dell'ultima richiesta resta in memoria.
+ */
+export function smoothedPositions(model: LoadedHold, labels: ArrayLike<number>, iterations: number, strong = false): Float32Array | null {
+  const state = zoneData(model);
+  if (!state || !(iterations > 0) || labels.length !== state.data.triangleCount) return null;
+  const key = smoothingKey(labels, iterations, strong);
+  if (state.smoothCache?.key !== key) {
+    state.smoothCache = { key, positions: taubinSmooth(state.positions, state.index, labels, iterations, BASE_EPSILON_M, strong) };
+  }
+  return state.smoothCache.positions;
+}
+
+/** Geometria con la forma indicata: l'originale, oppure una copia con le posizioni levigate e le normali ricalcolate. */
+function shapedGeometry(state: ZoneModelState, shape: Float32Array | null): BufferGeometry {
+  if (!shape) return state.original;
+  if (state.shaped && state.shapedFrom === shape) return state.shaped;
+  state.shaped?.dispose();
+  const geometry = state.original.clone();
+  geometry.setAttribute('position', new BufferAttribute(shape, 3));
+  geometry.deleteAttribute('normal');
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  state.shaped = geometry;
+  state.shapedFrom = shape;
+  return geometry;
+}
+
+/**
+ * Prepara i dati delle zone del modello (una sola primitiva, come <code>view.glb</code>): adiacenza, normali e colori
+ * per triangolo. Il triangolo <code>t</code> è l'etichetta <code>t</code> di <code>zones.json</code>.
+ */
+export function zoneData(model: LoadedHold): ZoneModelState | null {
+  if (model.zones) return model.zones;
+  const mesh = model.meshes[0];
+  if (!mesh) return null;
+  const geometry = mesh.geometry as BufferGeometry;
+  const position = geometry.getAttribute('position');
+  const count = position.count;
+  const index = geometry.index ? Uint32Array.from(geometry.index.array as ArrayLike<number>) : Uint32Array.from({ length: count }, (_, v) => v);
+  const positions = new Float32Array(count * 3);
+  for (let v = 0; v < count; v++) positions.set([position.getX(v), position.getY(v), position.getZ(v)], v * 3);
+  const scan = geometry.userData.scanColor as BufferAttribute | undefined;
+  let colors: Float32Array | null = null;
+  if (scan) {
+    colors = new Float32Array(count * 3);
+    for (let v = 0; v < count; v++) colors.set([scan.getX(v), scan.getY(v), scan.getZ(v)], v * 3);
+  }
+  const flag = geometry.getAttribute('_reconstructed') ?? geometry.getAttribute('_RECONSTRUCTED');
+  const reconstructed = flag ? Float32Array.from({ length: count }, (_, v) => flag.getX(v)) : null;
+  model.zones = {
+    mesh,
+    original: geometry,
+    baseMaterial: mesh.material as MeshStandardMaterial,
+    index,
+    colors,
+    reconstructed,
+    data: buildZoneMesh(positions, index, colors, 3),
+    positions,
+    painted: null,
+    grouped: null,
+    groupedLabels: null,
+    materials: [],
+    shape: null,
+    shaped: null,
+    shapedFrom: null,
+    paintedShape: null,
+    groupedShape: null,
+    smoothCache: null,
+  };
+  return model.zones;
+}
+
+/** Tinte delle zone nella modalità "zone" (RGB lineare), mescolate al colore di scansione. */
+const GRIP_TINT = [0.05, 0.35, 0.95];
+const GLOSSY_TINT = [1.0, 0.5, 0.0];
+const TINT_WEIGHT = 0.8;
+
+/** Aggiorna i colori della modalità "zone" (tutti, o solo i triangoli indicati). */
+export function paintZoneColors(model: LoadedHold, labels: ArrayLike<number>, triangles?: Iterable<number>): void {
+  const state = zoneData(model);
+  if (!state) return;
+  if (!state.painted || state.paintedShape !== state.shape) {
+    // Prima volta o forma cambiata (levigatura): geometria rifatta e tutti i triangoli ridipinti.
+    state.painted?.dispose();
+    const painted = shapedGeometry(state, state.shape).toNonIndexed();
+    painted.setAttribute('color', new BufferAttribute(new Float32Array(state.data.triangleCount * 9), 3));
+    state.painted = painted;
+    state.paintedShape = state.shape;
+    triangles = undefined;
+  }
+  const attribute = state.painted.getAttribute('color') as BufferAttribute;
+  const target = attribute.array as Float32Array;
+  const paint = (t: number) => {
+    const tint = labels[t] === GLOSSY ? GLOSSY_TINT : GRIP_TINT;
+    for (let k = 0; k < 3; k++) {
+      const v = state.index[t * 3 + k];
+      for (let c = 0; c < 3; c++) {
+        const scan = state.colors ? state.colors[v * 3 + c] : 0.5;
+        target[(t * 3 + k) * 3 + c] = scan * (1 - TINT_WEIGHT) + tint[c] * TINT_WEIGHT;
+      }
+    }
+  };
+  if (triangles) for (const t of triangles) paint(t);
+  else for (let t = 0; t < state.data.triangleCount; t++) paint(t);
+  attribute.needsUpdate = true;
+}
+
+function disposeZoneMaterials(state: ZoneModelState): void {
+  for (const material of state.materials) material.dispose();
+  state.materials = [];
+}
+
+/** Materiale PBR di una zona come nell'export (§5.3). */
+function zoneMaterial(spec: ZoneMaterialSpec): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ roughness: spec.roughness, metalness: 0, vertexColors: false });
+  material.color = new Color().setRGB(spec.color[0], spec.color[1], spec.color[2], LinearSRGBColorSpace);
+  material.name = spec.name;
+  return material;
+}
+
+/** Colore finale con le zone: geometria con gli indici raggruppati per materiale, uno o due materiali come nell'export. */
+function showFinalZones(state: ZoneModelState, zones: ZoneAppearance): void {
+  disposeZoneMaterials(state);
+  const labels = Uint8Array.from(zones.labels, (value) => (value === GLOSSY ? 1 : 0));
+  const same = state.groupedLabels && state.groupedLabels.length === labels.length && state.groupedLabels.every((value, t) => value === labels[t]);
+  if (!state.grouped || !same || state.groupedShape !== state.shape) {
+    state.grouped?.dispose();
+    const grouped = shapedGeometry(state, state.shape).clone();
+    const { index, gripCount } = groupedIndex(state.index, labels);
+    grouped.setIndex(new BufferAttribute(index, 1));
+    grouped.clearGroups();
+    grouped.addGroup(0, gripCount * 3, 0);
+    grouped.addGroup(gripCount * 3, index.length - gripCount * 3, 1);
+    state.grouped = grouped;
+    state.groupedLabels = labels;
+    state.groupedShape = state.shape;
+  }
+  const grip = zones.materials.find((item) => item.zone === 0);
+  const glossy = zones.materials.find((item) => item.zone === 1);
+  // Un materiale per gruppo; un gruppo vuoto non disegna nulla.
+  state.materials = [zoneMaterial(grip ?? glossy!), zoneMaterial(glossy ?? grip!)];
+  state.mesh.geometry = state.grouped;
+  state.mesh.material = state.materials;
 }
 
 const loader = new GLTFLoader();
@@ -67,17 +279,59 @@ export async function loadHoldModel(url: string): Promise<LoadedHold> {
 const RECONSTRUCTED = [0.9, 0.35, 0.05];
 const MEASURED = [0.55, 0.55, 0.55];
 
-/** Applica una modalità di colore. <code>finalLinear</code> è il colore finale in RGB lineare. */
-export function applyColorMode(model: LoadedHold, mode: ColorMode, finalLinear: readonly number[] | null | undefined): void {
+/**
+ * Applica una modalità di colore. <code>finalLinear</code> è il colore finale in RGB lineare. <code>zones</code>, se
+ * presente, dà al colore finale i materiali grip e lucido come nell'export ed è richiesto dalla modalità "zone".
+ * Senza zone il colore finale ha la ruvidità del grip (0,9), come l'export a finitura unica.
+ */
+export function applyColorMode(
+  model: LoadedHold,
+  mode: ColorMode,
+  finalLinear: readonly number[] | null | undefined,
+  zones: ZoneAppearance | null = null,
+): void {
+  const state = model.zones;
+  if (state) {
+    // Torna alla geometria e al materiale originali; le modalità con le zone li sostituiscono sotto.
+    disposeZoneMaterials(state);
+    state.mesh.geometry = state.original;
+    state.mesh.material = state.baseMaterial;
+  }
+  if ((mode === 'zones' || mode === 'final') && zones) {
+    // Forma delle modalità con le zone: levigata se richiesto, altrimenti quella di recon.ply.
+    const zoneState = zoneData(model);
+    if (zoneState) zoneState.shape = smoothedPositions(model, zones.labels, zones.smoothing ?? 0, zones.strength === 'forte');
+  }
+  if (mode === 'zones' && zones) {
+    const zoneState = zoneData(model);
+    if (zoneState) {
+      paintZoneColors(model, zones.labels);
+      zoneState.mesh.geometry = zoneState.painted!;
+      const material = zoneState.baseMaterial;
+      material.vertexColors = true;
+      material.color = new Color(0xffffff);
+      material.roughness = 0.75;
+      material.needsUpdate = true;
+      return;
+    }
+  }
+  if (mode === 'final' && zones && zones.materials.length > 0) {
+    const zoneState = zoneData(model);
+    if (zoneState) {
+      showFinalZones(zoneState, zones);
+      return;
+    }
+  }
   for (const mesh of model.meshes) {
     const geometry = mesh.geometry as BufferGeometry;
     const material = mesh.material as MeshStandardMaterial;
     const scan = geometry.userData.scanColor as BufferAttribute | undefined;
-    if (mode === 'final' || !scan) {
+    material.roughness = mode === 'final' ? GRIP_ROUGHNESS : 0.75;
+    if (mode === 'final' || mode === 'zones' || !scan) {
       material.vertexColors = false;
       if (scan) geometry.setAttribute('color', scan);
       const [r, g, b] = finalLinear && finalLinear.length >= 3 ? finalLinear : [0.5, 0.5, 0.5];
-      material.color = mode === 'final' ? new Color().setRGB(r, g, b, LinearSRGBColorSpace) : new Color(0xbbbbbb);
+      material.color = mode === 'final' || mode === 'zones' ? new Color().setRGB(r, g, b, LinearSRGBColorSpace) : new Color(0xbbbbbb);
     } else if (mode === 'scan') {
       geometry.setAttribute('color', scan);
       material.vertexColors = true;
@@ -129,9 +383,17 @@ export class HoldViewer {
   private model: LoadedHold | null = null;
   private frame = 0;
   private downAt: { x: number; y: number } | null = null;
+  private painting = false;
+  private paintMode = false;
 
   /** Chiamata a ogni clic (non trascinamento): punto cliccato in mm della presa, oppure null fuori dal modello. */
   onPick: ((mm: [number, number, number] | null) => void) | null = null;
+
+  /** Chiamata a ogni clic (non trascinamento) con il triangolo sotto il cursore (strumenti delle zone). */
+  onTrianglePick: ((hit: TriangleHit | null) => void) | null = null;
+
+  /** Pennello: inizio, movimento e fine di un tratto con il tasto sinistro, quando il modo pennello è attivo. */
+  onStroke: ((phase: 'start' | 'move' | 'end', hit: TriangleHit | null) => void) | null = null;
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
@@ -146,12 +408,27 @@ export class HoldViewer {
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', (event) => {
       this.downAt = { x: event.clientX, y: event.clientY };
+      if (this.paintMode && event.button === 0 && this.onStroke) {
+        this.painting = true;
+        canvas.setPointerCapture(event.pointerId);
+        this.onStroke('start', this.pickTriangle(event.clientX, event.clientY));
+      }
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (this.painting && this.onStroke) this.onStroke('move', this.pickTriangle(event.clientX, event.clientY));
     });
     canvas.addEventListener('pointerup', (event) => {
       const start = this.downAt;
       this.downAt = null;
-      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4 || !this.model || !this.onPick) return;
-      this.onPick(pickHoldPoint(clickToNdc(event.clientX, event.clientY, canvas.getBoundingClientRect()), this.camera, this.model.root));
+      if (this.painting) {
+        this.painting = false;
+        if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+        this.onStroke?.('end', null);
+        return;
+      }
+      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4 || !this.model) return;
+      if (this.onPick) this.onPick(pickHoldPoint(clickToNdc(event.clientX, event.clientY, canvas.getBoundingClientRect()), this.camera, this.model.root));
+      if (this.onTrianglePick) this.onTrianglePick(this.pickTriangle(event.clientX, event.clientY));
     });
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -161,6 +438,33 @@ export class HoldViewer {
   /** Modello caricato. */
   get loaded(): LoadedHold | null {
     return this.model;
+  }
+
+  /**
+   * Modo pennello: il tasto sinistro dipinge (<code>onStroke</code>), il destro ruota la vista, la rotella fa lo zoom.
+   * Fuori dal modo pennello: sinistro ruota, destro sposta.
+   */
+  setPaintMode(enabled: boolean): void {
+    this.paintMode = enabled;
+    this.controls.mouseButtons = enabled
+      ? { LEFT: -1 as unknown as MOUSE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
+      : { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
+    this.renderer.domElement.classList.toggle('painting', enabled);
+  }
+
+  /**
+   * Triangolo del modello sotto un punto dello schermo. L'indice è quello di <code>view.glb</code> (e di
+   * <code>zones.json</code>) nelle modalità che usano la geometria originale o quella delle zone.
+   */
+  pickTriangle(clientX: number, clientY: number): TriangleHit | null {
+    if (!this.model) return null;
+    const ndc = clickToNdc(clientX, clientY, this.renderer.domElement.getBoundingClientRect());
+    const raycaster = new Raycaster();
+    raycaster.setFromCamera(new Vector2(ndc.x, ndc.y), this.camera);
+    this.model.root.updateMatrixWorld(true);
+    const hit = raycaster.intersectObject(this.model.root, true)[0];
+    if (!hit || hit.faceIndex == null) return null;
+    return { triangle: hit.faceIndex, point: [hit.point.x, hit.point.y, hit.point.z] };
   }
 
   /** Mostra un modello (sostituisce il precedente) e lo inquadra. */
@@ -237,10 +541,15 @@ export class HoldViewer {
 let previewRenderer: WebGLRenderer | null = null;
 
 /**
- * Anteprima della presa (§6.10): PNG 1280×720 con canale alfa e fondo trasparente, nel colore finale, senza piano
- * d'appoggio né colore di fondo. Usa un solo renderer fuori schermo per tutte le anteprime.
+ * Anteprima della presa (§6.10): PNG 1280×720 con canale alfa e fondo trasparente, nel colore finale (con le zone
+ * grip e lucido come nell'export, se usate), senza piano d'appoggio né colore di fondo. Usa un solo renderer fuori
+ * schermo per tutte le anteprime.
  */
-export async function renderPreview(model: LoadedHold, finalLinear: readonly number[] | null | undefined): Promise<Blob> {
+export async function renderPreview(
+  model: LoadedHold,
+  finalLinear: readonly number[] | null | undefined,
+  zones: ZoneAppearance | null = null,
+): Promise<Blob> {
   if (!previewRenderer) {
     previewRenderer = new WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, premultipliedAlpha: false });
     previewRenderer.setPixelRatio(1);
@@ -252,7 +561,7 @@ export async function renderPreview(model: LoadedHold, finalLinear: readonly num
   scene.background = null;
   const camera = new PerspectiveCamera(FOV_DEG, PREVIEW_WIDTH / PREVIEW_HEIGHT, 0.001, 10);
   addLights(scene, camera);
-  applyColorMode(model, 'final', finalLinear);
+  applyColorMode(model, 'final', finalLinear, zones);
   const parent = model.root.parent;
   scene.add(model.root);
   try {

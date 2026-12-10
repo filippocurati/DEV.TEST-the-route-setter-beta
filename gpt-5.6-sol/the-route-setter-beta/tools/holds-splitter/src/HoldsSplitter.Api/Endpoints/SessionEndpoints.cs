@@ -237,6 +237,7 @@ public static class SessionEndpoints
             var session = SessionStore.Open(directory, markInterrupted: false);
             var document = session.Document;
             var analysisChanged = false;
+            var glossyChanged = false;
             foreach (var (key, value) in body)
             {
                 switch (key)
@@ -252,7 +253,9 @@ public static class SessionEndpoints
                         break;
                     case "hasGlossyHolds":
                         // Modificabile in qualsiasi momento senza rifare l'elaborazione (§3).
-                        document.User.HasGlossyHolds = ReadBool(value, key);
+                        var glossy = ReadBool(value, key);
+                        glossyChanged |= glossy != document.User.HasGlossyHolds;
+                        document.User.HasGlossyHolds = glossy;
                         break;
                     case "expectedHolds":
                         var expected = value is null ? (int?)null : ReadInt(value, key);
@@ -291,6 +294,11 @@ public static class SessionEndpoints
             if (analysisChanged)
             {
                 session.MarkStale(Stages.Analysis, "Impostazioni del pannello cambiate: riesegui l'analisi.");
+            }
+            else if (glossyChanged)
+            {
+                // Le zone salvate restano su disco; cambia solo ciò che l'export scriverebbe (§3, §6.9).
+                session.InvalidateAfter(Stages.Reconstruction);
             }
 
             sessions.Forget(id);

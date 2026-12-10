@@ -5,6 +5,7 @@ using HoldsSplitter.Core.Raster;
 using HoldsSplitter.Core.Ply;
 using HoldsSplitter.Core.Reconstruction;
 using HoldsSplitter.Core.Regions;
+using HoldsSplitter.Core.Zones;
 using RegionInfo = HoldsSplitter.Core.Regions.RegionInfo;
 
 namespace HoldsSplitter.Core.Holds;
@@ -92,8 +93,38 @@ public sealed class HoldSummary
     /// <summary>Esito dell'ultima ricostruzione.</summary>
     public ReconstructionRun? LastReconstruction { get; init; }
 
-    /// <summary>Vero se l'export la include: valida, aggiornata, ricostruita.</summary>
+    /// <summary>Vero se l'export la include: valida, aggiornata, ricostruita e, con le prese lucide attive, senza zone non più valide.</summary>
     public bool Exportable { get; init; }
+
+    /// <summary>Zone grip e lucido salvate (§6.9), se ci sono; presenti anche con le prese lucide disattivate.</summary>
+    public ZoneSummary? Zones { get; init; }
+}
+
+/// <summary>
+/// Stato delle zone di una presa nell'elenco.
+/// </summary>
+public sealed class ZoneSummary
+{
+    /// <summary>Stato rispetto alla ricostruzione attuale.</summary>
+    public ZonesState State { get; init; }
+
+    /// <summary>Vero se l'aspetto finale e l'export usano le zone: prese lucide attive e zone valide.</summary>
+    public bool Used { get; init; }
+
+    /// <summary>Quota dell'area nella zona lucida.</summary>
+    public double GlossyFraction { get; init; }
+
+    /// <summary>Origine: proposta automatica o manuale.</summary>
+    public string Source { get; init; } = string.Empty;
+
+    /// <summary>Data del salvataggio.</summary>
+    public DateTimeOffset UpdatedAt { get; init; }
+
+    /// <summary>Passate di levigatura della zona lucida salvate con le zone.</summary>
+    public int GlossySmoothingIterations { get; init; }
+
+    /// <summary>Intensità della levigatura (<c>normale</c> o <c>forte</c>).</summary>
+    public string GlossySmoothingStrength { get; init; } = Zones.ZoneSmoothing.Strengths.Normal;
 }
 
 /// <summary>
@@ -169,10 +200,13 @@ public static class HoldCatalog
     public static string HoldDirectory(string sessionDirectory, int id) =>
         Path.Combine(sessionDirectory, "holds", id.ToString(CultureInfo.InvariantCulture));
 
-    /// <summary>Elenca le prese delle regioni attuali. Le cartelle di regioni eliminate non compaiono.</summary>
-    public static HoldList List(string sessionDirectory, RegionsDocument regions)
+    /// <summary>
+    /// Elenca le prese delle regioni attuali. Le cartelle di regioni eliminate non compaiono. <paramref name="glossyEnabled"/>
+    /// è l'impostazione "prese lucide" della sessione: decide se le zone salvate valgono per anteprime ed export.
+    /// </summary>
+    public static HoldList List(string sessionDirectory, RegionsDocument regions, bool glossyEnabled = false)
     {
-        var holds = regions.Regions.Select(region => Describe(sessionDirectory, region)).ToList();
+        var holds = regions.Regions.Select(region => Describe(sessionDirectory, region, glossyEnabled)).ToList();
         return new HoldList(
             holds,
             holds.Count(hold => hold.Exportable),
@@ -181,7 +215,7 @@ public static class HoldCatalog
     }
 
     /// <summary>Riepilogo di una presa a partire dalla regione attuale.</summary>
-    public static HoldSummary Describe(string sessionDirectory, RegionInfo region)
+    public static HoldSummary Describe(string sessionDirectory, RegionInfo region, bool glossyEnabled = false)
     {
         var directory = HoldDirectory(sessionDirectory, region.Id);
         var hold = JsonFiles.ReadIfExists<HoldDocument>(Path.Combine(directory, HoldDocument.FileNames.Hold));
@@ -206,6 +240,10 @@ public static class HoldCatalog
             : hold.VertexCount > 0
                 ? [Math.Round(hold.RawBoundsMm[3] - hold.RawBoundsMm[0], 2), Math.Round(hold.RawBoundsMm[4] - hold.RawBoundsMm[1], 2), Math.Round(hold.RawBoundsMm[5], 2)]
                 : null;
+        var zones = hasRecon || File.Exists(Path.Combine(directory, HoldZones.FileName)) ? HoldZones.Read(directory) : null;
+        var zonesUsed = glossyEnabled && zones?.State == ZonesState.Valid;
+        var zonesBlockExport = glossyEnabled && zones?.State == ZonesState.Stale;
+        var appearanceKey = zonesUsed ? $"zone:{zones!.Document!.Revision}" : string.Empty;
         return new HoldSummary
         {
             Id = region.Id,
@@ -231,10 +269,22 @@ public static class HoldCatalog
             FinalColorLinear = metrics?.MeanColorLinear,
             Settings = hold.Reconstruction,
             PendingChanges = hold.LastReconstruction is not null && !hold.Reconstruction.SameAs(hold.ReconstructedWith),
-            HasPreview = hold.HasCurrentPreview(directory),
+            HasPreview = hold.HasCurrentPreview(directory, appearanceKey),
             Version = hold.LastReconstruction is { } run ? run.FinishedAt.UtcTicks.ToString(CultureInfo.InvariantCulture) : "0",
             LastReconstruction = hold.LastReconstruction,
-            Exportable = upToDate && hasRecon && hold.Status == HoldStatus.Valid,
+            Exportable = upToDate && hasRecon && hold.Status == HoldStatus.Valid && !zonesBlockExport,
+            Zones = zones is { Document: { } document }
+                ? new ZoneSummary
+                {
+                    State = zones.State,
+                    Used = zonesUsed,
+                    GlossyFraction = document.GlossyFraction,
+                    Source = document.Source,
+                    UpdatedAt = document.UpdatedAt,
+                    GlossySmoothingIterations = document.GlossySmoothingIterations,
+                    GlossySmoothingStrength = document.GlossySmoothingStrength,
+                }
+                : null,
         };
     }
 
@@ -394,9 +444,10 @@ public static class HoldCatalog
     /// <summary>
     /// Salva l'anteprima generata dal browser dopo averla controllata (§6.10). Solleva <see cref="ArgumentException"/>
     /// se non è un PNG 1280×720 con canale alfa e fondo trasparente, <see cref="InvalidOperationException"/> se la presa
-    /// non è ricostruita.
+    /// non è ricostruita. L'anteprima viene registrata come disegnata con le zone attuali, se <paramref name="glossyEnabled"/>
+    /// e le zone sono valide, altrimenti a finitura unica: il browser la disegna con lo stesso criterio.
     /// </summary>
-    public static PreviewCheck SavePreview(string holdDirectory, byte[] png)
+    public static PreviewCheck SavePreview(string holdDirectory, byte[] png, bool glossyEnabled = false)
     {
         var path = Path.Combine(holdDirectory, HoldDocument.FileNames.Hold);
         var hold = JsonFiles.Read<HoldDocument>(path);
@@ -424,6 +475,8 @@ public static class HoldCatalog
         }
 
         hold.PreviewOfReconstruction = hold.LastReconstruction.FinishedAt;
+        var key = HoldZones.AppearanceKey(holdDirectory, glossyEnabled);
+        hold.PreviewZonesKey = key.Length > 0 ? key : null;
         JsonFiles.WriteAtomic(path, hold);
         return check;
     }

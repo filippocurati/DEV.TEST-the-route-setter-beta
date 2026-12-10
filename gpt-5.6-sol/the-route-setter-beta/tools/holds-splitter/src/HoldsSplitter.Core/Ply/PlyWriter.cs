@@ -53,11 +53,40 @@ public static class PlyWriter
         BinaryPrimitives.WriteInt32LittleEndian(destination[9..], c);
     }
 
-    /// <summary>Scrive una mesh completa.</summary>
+    /// <summary>
+    /// Scrive una mesh completa. Le proprietà di vertice aggiuntive (<see cref="PlyMesh.ExtraByteProperties"/>, ad esempio
+    /// <c>reconstructed</c> come in <c>recon.ply</c>) vengono scritte come <c>uchar</c> dopo il colore.
+    /// </summary>
     public static void Write(string path, PlyMesh mesh, string? comment = null)
     {
         using var stream = new BufferedStream(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None), 1 << 16);
-        WriteHeader(stream, mesh.VertexCount, mesh.TriangleCount, comment);
+        var extras = mesh.ExtraByteProperties.Where(pair => pair.Value.Length == mesh.VertexCount).OrderBy(pair => pair.Key, StringComparer.Ordinal).ToList();
+        if (extras.Count == 0)
+        {
+            WriteHeader(stream, mesh.VertexCount, mesh.TriangleCount, comment);
+        }
+        else
+        {
+            var header = new StringBuilder();
+            header.Append("ply\nformat binary_little_endian 1.0\n");
+            if (comment is not null)
+            {
+                header.Append("comment ").Append(comment.Replace('\n', ' ')).Append('\n');
+            }
+
+            header.Append("element vertex ").Append(mesh.VertexCount).Append('\n');
+            header.Append("property float x\nproperty float y\nproperty float z\n");
+            header.Append("property uchar red\nproperty uchar green\nproperty uchar blue\n");
+            foreach (var (name, _) in extras)
+            {
+                header.Append("property uchar ").Append(name).Append('\n');
+            }
+
+            header.Append("element face ").Append(mesh.TriangleCount).Append('\n');
+            header.Append("property list uchar int vertex_indices\nend_header\n");
+            stream.Write(Encoding.ASCII.GetBytes(header.ToString()));
+        }
+
         Span<byte> vertex = stackalloc byte[VertexBytes];
         for (var v = 0; v < mesh.VertexCount; v++)
         {
@@ -67,6 +96,10 @@ public static class PlyWriter
                 mesh.Positions[v * 3], mesh.Positions[v * 3 + 1], mesh.Positions[v * 3 + 2],
                 colors?[v * 3] ?? 200, colors?[v * 3 + 1] ?? 200, colors?[v * 3 + 2] ?? 200);
             stream.Write(vertex);
+            foreach (var (_, values) in extras)
+            {
+                stream.WriteByte(values[v]);
+            }
         }
 
         Span<byte> face = stackalloc byte[FaceBytes];

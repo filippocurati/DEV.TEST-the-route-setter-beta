@@ -1,4 +1,5 @@
 using HoldsSplitter.Core.Panel;
+using HoldsSplitter.Core.Regions;
 using HoldsSplitter.Core.Sessions;
 using HoldsSplitter.Core.Synthetic;
 using Xunit.Abstractions;
@@ -65,6 +66,24 @@ public sealed class ScaleAndOutsideTests(ITestOutputHelper output) : IDisposable
         var shortWarning = Assert.Single(fromShort.Warnings, warning => warning.Contains("proporzione"));
         Assert.Contains("Dal lato lungo la scala sarebbe", shortWarning);
         Assert.Contains("il lato lungo risulterebbe", shortWarning);
+    }
+
+    [Fact]
+    public void NoisyBandHoldAddsOneRegionOnly()
+    {
+        // Opzione del lingotto con fascia lucida rumorosa e buco senza dati: una regione in più, il resto invariato.
+        int CountRegions(SyntheticPanelOptions options, string name)
+        {
+            var glb = _directory.File(name + ".glb");
+            var synthetic = SyntheticPanelGenerator.Generate(glb, options);
+            Assert.True(synthetic.TriangleCount < 150_000, $"{synthetic.TriangleCount} triangoli");
+            var session = SessionPipeline.Analyze(AnalyzedSyntheticFixture.Request(glb, _directory.File(name)), _directory.Path);
+            var regions = JsonFiles.Read<RegionsDocument>(Path.Combine(session.AnalysisDirectory, RegionWorkspace.RegionsFile));
+            output.WriteLine($"{name}: {synthetic.TriangleCount} triangoli, {regions.Regions.Count} regioni");
+            return regions.Regions.Count;
+        }
+
+        Assert.Equal(CountRegions(new SyntheticPanelOptions(), "senza-fascia") + 1, CountRegions(new SyntheticPanelOptions { IncludeNoisyBandHold = true }, "con-fascia"));
     }
 
     [Fact]

@@ -833,6 +833,99 @@ Problemi aperti, da riferire all'utente:
 
 Esito dell'utente: quanto implementato finora va bene. Decisioni dell'utente: gli angoli del pannello restano limitati all'immagine del modello, per ora non serve allargare il rettangolo oltre; l'inquadratura delle anteprime va bene così. Le alette spurie della ricostruzione restano tra le messe a punto di fine implementazione.
 
-Prossimo passo: commit della fase 3, poi fase 4.
+Commit della fase 3: `239289d`.
+
+### 2026-12-09 — Fase 4: avviata e sospesa su richiesta dell'utente
+
+L'utente ha chiesto di sospendere perché la quota di utilizzo è quasi finita. All'agente della fase 4 è stato chiesto di fermarsi in modo ordinato e di riferire lo stato. Le modifiche della fase 4 sono sul disco, non versionate.
+
+Stato riferito dall'agente al momento della sospensione, non ancora verificato dal coordinatore. Agente fermo, nessun processo attivo, porta 5090 libera, nessun commit.
+
+Completato, con test verdi in una sola esecuzione (build senza avvisi, 116 Core + 21 Api, 59 vitest):
+
+- nucleo `src/HoldsSplitter.Core/Zones/` (`LabColor`, `ZoneProposer`, `ZoneMeshTools`, `HoldZones` con `zones.json` e impronta SHA-256 di `recon.ply`); export a due primitive e due materiali in `HoldExporter`; l'export dalla riga di comando usa le zone;
+- API `Endpoints/ZoneEndpoints.cs`: GET, PUT, DELETE `.../zones` e POST `.../zones/propose`; la PATCH di `hasGlossyHolds` invalida solo lo stadio di export;
+- web: `holds/zones.ts` (logica pura), modalità "Zone" nel visualizzatore con pennello e riempimento, anteprima con le zone, riquadro zone e casella "Prese lucide" nella schermata Prese, schermata Esporta aggiornata.
+
+Scritto ma non verificato: README della fase 4; l'interfaccia delle zone non è mai stata provata in un browser.
+
+Resta, in ordine: (1) prova nel browser sul sintetico con il vero worker (sessione senza prese lucide, attivazione senza rielaborare, proposta sì e no, riempimento, pennello, scambio, salvataggio, ricostruzione con un parametro diverso e avviso di zone non più valide, export, controllo strumentale del GLB a due materiali e dell'anteprima); la cartella `scratchpad\fase4\` con `sintetico.glb` è già pronta, lo script Playwright va scritto partendo da `scratchpad\fase3\drive.cjs`; (2) `dotnet test` altre due volte, test di collegamento, pytest; (3) prova leggera sui tre modelli reali, Multicolor con prese lucide e proposta delle zone; (4) lettura di `../../source/` per la compatibilità con le prese a due materiali; (5) resoconto finale. Il comando `zones` per la riga di comando non è stato fatto.
+
+### 2026-12-09 — Fase 4: implementata, in attesa dell'esito del checkpoint utente 3
+
+Ripresa su comando dell'utente con lo stesso agente, che ha completato la fase. Le modifiche sono sul disco, non ancora versionate: il commit si fa dopo l'esito dell'utente.
+
+Esito verificato dal coordinatore: `dotnet build` senza avvisi; `dotnet test` 137 superati (116 Core, 21 Api) in due esecuzioni; test di collegamento 3 superati; `pytest` 20 superati; in `web/` build riuscita e 60 test vitest superati; `../../source/` non modificata; porta 5090 libera. Viste le schermate della modalità zone sul sintetico e della presa 26 di Multicolor. Durante la fase sulla macchina girava un'altra sessione di lavoro su un'altra copia del repository (backend sulla porta 5091, Vite, Chromium): spiega i tempi più lunghi misurati dall'agente (worker fino a 350 s per presa sul sintetico, pytest 279 s); a macchina meno carica il coordinatore ha misurato pytest in 45 s.
+
+Prova nel browser sul sintetico con il vero worker (agente, Playwright): sessione creata senza prese lucide, attivazione senza rielaborare, nessuna proposta sulla presa a colore unico, proposta sulle prese a due colori (separazione 19,8 e 14,4), riempimento, pennello, inversione, annulla, salvataggio, zone non più valide dopo una nuova ricostruzione ed esclusione dall'export, zone rifatte, export. GLB esportato controllato con uno strumento: una mesh, due primitive, due materiali con ruvidità 0,9 e 0,25 e `metallicFactor` 0; anteprima 1280×720 trasparente con i due colori. Due difetti dell'interfaccia trovati e corretti dall'agente (miniatura non aggiornata per la cache del browser; tinte poco leggibili in modalità zone).
+
+Prova leggera del §1.2 (agente, una regione per modello, pannello 1200×560):
+
+| | Red | Multicolor (prese lucide) | Black |
+|---|---|---|---|
+| Sessione in `sessions/` | `20261209-151909-red-prova-leggera-f4` | `20261209-152007-multicolor-prova-leggera-f4` | `20261209-152059-black-prova-leggera-f4` |
+| Seme / regione | 78499801 / 14 | 165579696 / 26 | 1325167102 / 17 |
+| Regioni | 31 | 35 | 39 |
+| analyze | 20 s, 295 MB | 25,6 s, 322 MB | 27,5 s, 302 MB |
+| extract | 4,5 s, 181 MB | 10,3 s, 251 MB | 16 s, 298 MB |
+| reconstruct (worker) | 31,4 s, 424 MB | 15,9 s, 278 MB | 21,0 s, 494 MB |
+| Presa | valida, 76×155×30 mm, ricostruito 2,4% | valida, 90×58×45 mm, 0,6% | valida, 84×102×38 mm, 3,8% |
+
+Proposta delle zone sulla presa 26 di Multicolor (rosa): nessuna proposta, separazione 4,28 contro soglia 5; rapporto di valle 0,19 (criterio superato), ΔE tra i centri 28,5, quote 62% / 38%. La soglia è tarata solo sui sintetici e va rivista con l'utente.
+
+Come è stata implementata:
+
+- proposta (`Core/Zones/ZoneProposer`): due insiemi in Lab pesati per area; accettata se separazione ≥ 5, rapporto di valle ≤ 0,5, ΔE tra i centri ≥ 6 e ciascun insieme ≥ 10% della superficie; 5 passate di voto di maggioranza; lucido = insieme più scuro se la differenza di luminosità è almeno 5, altrimenti il più saturo;
+- la proposta non viene salvata dal server: l'interfaccia la applica come modifica da salvare;
+- `zones.json` porta l'impronta SHA-256 di `recon.ply`; con le prese lucide attive una presa con zone non più valide è esclusa dall'export finché le zone non vengono rifatte o rimosse (`DELETE .../zones`);
+- cambiare "prese lucide" invalida solo lo stadio di export; con l'impostazione disattivata le API delle zone rispondono 409 e i `zones.json` restano sul disco;
+- il colore finale a finitura unica nel visualizzatore e nell'anteprima usa ruvidità 0,9 come l'export (in fase 3 era 0,75): le anteprime fatte prima restano com'erano finché non vengono rigenerate.
+
+Compatibilità con l'applicazione principale (sola lettura di `../../source/`, nessun GLB caricato nell'applicazione): caricamento, evidenziazione della selezione, shadow, picking e collider scorrono tutte le mesh e i materiali, quindi non sono attese incompatibilità bloccanti. L'illuminazione dell'applicazione non ha mappa d'ambiente, quindi la differenza di ruvidità si vedrà poco: la distinzione verrà soprattutto dal colore moltiplicato per 0,85.
+
+Problemi aperti e limiti:
+
+- soglia di separazione da rivedere sui modelli reali (presa rosa 26 a 4,28);
+- nella prova su Multicolor il messaggio "nessuna proposta" riporta due volte la separazione nel riquadro delle zone: difetto di testo da correggere;
+- non provati dal browser: disattivazione delle prese lucide con zone salvate e rimozione delle zone (coperti dai test);
+- fluidità del pennello non misurata sulle prese reali;
+- alette spurie della ricostruzione: invariate, messa a punto rimandata dall'utente.
+
+Decisioni chieste all'utente al checkpoint 3: esclusione dall'export delle prese con zone non più valide (alternativa: finitura unica con avviso); soglia di separazione; ruvidità 0,9 nel colore finale; regola di attribuzione del lucido.
+
+### 2026-12-10 — Fase 4: aggiunte chieste dall'utente durante il checkpoint 3
+
+Caso sollevato dall'utente: presa 42 di Multicolor (lingotto azzurro, facce grandi con grip e fascia centrale lucida), sessione `20261209-152007-multicolor-prova-leggera-f4`. La scansione manca sulla parte lucida (62% dell'impronta senza dati, 65% di superficie ricostruita): la fascia esce grumosa e la proposta automatica dai colori non può scattare.
+
+Aggiunte implementate dall'agente della fase 4 e verificate dal coordinatore (build senza avvisi, 144 test .NET, 68 vitest, viste le schermate prima/dopo sul sintetico):
+
+- **Levigatura della zona lucida**: `glossySmoothingIterations` (0–100) e `glossySmoothingStrength` (`normale` = Taubin, `forte` = solo passo λ, che appiattisce ma arrotonda) in `zones.json`. La forma levigata è derivata e mai salvata: `recon.ply` non cambia e le zone restano valide. La calcolano `Core/Zones/ZoneSmoothing` per export e anteprima, e la stessa funzione in TypeScript per il visualizzatore ("Colore finale" e "Zone" mostrano la forma levigata, le altre viste quella di `recon.ply`). Vertici del confine tra le zone e della base fermi: la zona grip resta identica. Con le prese lucide disattivate non si applica.
+- **"Lucido dove manca la scansione"**: pulsante che marca lucidi i triangoli ricostruiti (base esclusa), come modifica non salvata e annullabile.
+- Corretto il testo duplicato della separazione; comando `synthetic --noisy-band` per il lingotto di prova.
+
+Scostamento da una decisione fissa, voluto dall'utente: la levigatura della zona lucida è un ritocco che non rilancia la ricostruzione, diversamente dalla riga "Ritocco delle prese" del §3.
+
+Limite: la levigatura toglie la ruvidità ma non ricrea facce piane né spigoli vivi. Proposta discussa con l'utente e non avviata: correzione "spiana qui" (piano indicato dall'utente, punti sul piano inseriti prima della ricostruzione).
+
+### 2026-12-10 — Commit della fase 4 su richiesta dell'utente, checkpoint 3 ancora aperto
+
+L'utente ha chiesto di versionare la fase 4 con le aggiunte mentre sta ancora valutando le modifiche: il commit non equivale al superamento del checkpoint 3.
+
+In sospeso, in attesa dell'utente:
+
+- esito del checkpoint 3 (§12.3): proposta automatica sulle prese rosa e arancioni, tempo di correzione manuale, prese a due materiali nell'applicazione principale;
+- esito della levigatura della zona lucida e di "Lucido dove manca la scansione" sulla presa 42 di Multicolor;
+- quattro decisioni: esclusione dall'export delle prese con zone non più valide (oggi escluse; alternativa finitura unica con avviso); soglia di separazione della proposta (oggi 5; presa rosa 26 a 4,28); regola di attribuzione del lucido (zona più scura); ruvidità 0,9 nel colore finale a finitura unica;
+- vulnerabilità di `npm audit` in dipendenze di vite 5.2.0 e vitest 1.6.0: domanda posta al checkpoint 1, senza risposta.
+
+Rimandato dall'utente a fine implementazione: messe a punto di qualità della ricostruzione, tra cui le alette sottili spurie sul fianco di alcune prese e la base circa 1,5 mm per lato più larga sui sintetici.
+
+Non avviato, solo su richiesta dell'utente: correzione "spiana qui"; fase 5 (foro del bullone, reimportazione da Blender o MeshLab, suggerimento per le prese a contatto, marker per la scala).
+
+Limiti noti non pianificati: non provati dal browser la disattivazione delle prese lucide con zone salvate, la rimozione delle zone e l'annullamento di un lavoro in corso (coperti dai test); fluidità del pennello non misurata sulle prese reali; miniature della griglia presenti solo dopo aver generato le anteprime; indicatore "bordi aperti" solo informativo; il riepilogo della riga di comando usa ancora il punto decimale.
+
+Prossimo passo: attendere l'esito dell'utente. La fase 5 non va avviata senza richiesta dell'utente.
+
+Nota precedente, superata. Per riprendere, su comando dell'utente: controllare che non ci siano processi rimasti (porta 5090), eseguire `dotnet build`, `dotnet test` e in `web/` `npm run build` e `npm test` per conoscere lo stato reale; poi rimandare lo stesso agente, o un agente nuovo con l'incarico della fase 4 (proposta automatica delle zone, strumenti di correzione nel visualizzatore, export con due materiali, impostazione "prese lucide", prova nel browser sul sintetico, prova leggera sui tre modelli reali con proposta delle zone). Poi verifica del coordinatore, checkpoint utente 3 (§12.3) e commit della fase 4 dopo l'esito dell'utente. La fase 5 non va avviata.
 
 Nota precedente, superata. Per riprendere: su comando dell'utente, rimandare lo stesso agente (se ancora raggiungibile) o un agente nuovo, con questo elenco e l'incarico originale della fase 3; primo passo, controllare che `web/` compili (`npm run build`). Poi verifica del coordinatore, checkpoint utente 2, e commit della fase 3 dopo l'esito dell'utente. Se segnala problemi di qualità, correggerli prima di avviare la fase 2.

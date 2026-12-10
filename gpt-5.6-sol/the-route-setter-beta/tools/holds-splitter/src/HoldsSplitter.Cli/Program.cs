@@ -30,7 +30,8 @@ public static class Program
           holds-splitter extract <cartella> [--only <id,id,...>] [--force]
           holds-splitter reconstruct <cartella> [--only <id,id,...>] [--parallel <n>] [--timeout-min <minuti>]
           holds-splitter export <cartella> --target <cartella> [--include-review]
-          holds-splitter synthetic <file.glb>     (modello sintetico di prova, §10.1)
+          holds-splitter synthetic <file.glb> [--noisy-band]   (modello sintetico di prova, §10.1; --noisy-band
+                                 aggiunge il lingotto con la fascia lucida rumorosa)
 
         <cartella> è la cartella della sessione. Senza --session, analyze crea la sessione in
         <radice delle sessioni>/<aaaaMMgg-HHmmss>-<nome>. Con --session usa (o crea) la cartella indicata.
@@ -328,11 +329,14 @@ public static class Program
     private static int Synthetic(CommandLine line)
     {
         var path = SinglePositional(line, "<file.glb>");
+        var band = line.Flag("--noisy-band");
         line.RejectUnknown();
         var progress = new ConsoleProgress();
-        var synthetic = SyntheticPanelGenerator.Generate(Path.GetFullPath(path));
+        var synthetic = SyntheticPanelGenerator.Generate(Path.GetFullPath(path), new SyntheticPanelOptions { IncludeNoisyBandHold = band });
         Console.WriteLine($"Modello sintetico scritto in {Path.GetFullPath(path)}: {synthetic.VertexCount:N0} vertici, {synthetic.TriangleCount:N0} triangoli.");
-        Console.WriteLine("Pannello 600 × 300 mm; prese attese: 5 regioni (la coppia a contatto risulta fusa). Per l'analisi usa --cell 1.2.");
+        Console.WriteLine(band
+            ? "Pannello 600 × 300 mm; prese attese: 6 regioni (la coppia a contatto risulta fusa; in più il lingotto con la fascia lucida rumorosa). Per l'analisi usa --cell 1.2."
+            : "Pannello 600 × 300 mm; prese attese: 5 regioni (la coppia a contatto risulta fusa). Per l'analisi usa --cell 1.2.");
         progress.Done("synthetic");
         return 0;
     }

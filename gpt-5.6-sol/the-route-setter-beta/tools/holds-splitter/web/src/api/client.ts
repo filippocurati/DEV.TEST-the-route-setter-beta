@@ -10,6 +10,8 @@ import type {
   RegionOperationResponse,
   SessionDetail,
   SessionSummary,
+  ZoneProposalResponse,
+  ZonesInfo,
 } from './types';
 import type { PanelCorrectionBody, RegionOperationBody } from '../identify/requests';
 
@@ -74,6 +76,11 @@ export const api = {
   hold: (id: string, hid: number) => request<HoldDetail>('GET', `/api/sessions/${enc(id)}/holds/${hid}`),
   patchHold: (id: string, hid: number, body: HoldPatch) => request<HoldSummary | null>('PATCH', `/api/sessions/${enc(id)}/holds/${hid}`, body),
   rebuild: (id: string, hid: number) => request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/holds/${hid}/rebuild`, {}),
+  zones: (id: string, hid: number) => request<ZonesInfo>('GET', `/api/sessions/${enc(id)}/holds/${hid}/zones`),
+  saveZones: (id: string, hid: number, body: { reconFingerprint: string; labels: number[]; source?: string; glossySmoothingIterations?: number; glossySmoothingStrength?: 'normale' | 'forte' }) =>
+    request<ZonesInfo>('PUT', `/api/sessions/${enc(id)}/holds/${hid}/zones`, body),
+  deleteZones: (id: string, hid: number) => request<ZonesInfo>('DELETE', `/api/sessions/${enc(id)}/holds/${hid}/zones`),
+  proposeZones: (id: string, hid: number) => request<ZoneProposalResponse>('POST', `/api/sessions/${enc(id)}/holds/${hid}/zones/propose`, {}),
   startExport: (id: string, body: { targetDirectory: string; includeToReview?: boolean }) =>
     request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/export`, body),
   /** Indirizzo del modello del visualizzatore (metri, riferimento della presa); <code>version</code> cambia a ogni ricostruzione. */
