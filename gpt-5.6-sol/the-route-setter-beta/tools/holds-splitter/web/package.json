@@ -1,0 +1,26 @@
+{
+  "name": "holds-splitter-web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@10.9.3",
+  "engines": {
+    "node": "22.18.0",
+    "npm": "10.9.3"
+  },
+  "scripts": {
+    "dev": "vite",
+    "preview": "vite preview",
+    "build": "tsc && vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "0.161.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.161.0",
+    "typescript": "5.4.5",
+    "vite": "5.2.0",
+    "vitest": "1.6.0"
+  }
+}

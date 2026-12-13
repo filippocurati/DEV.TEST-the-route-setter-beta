@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js" } }</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from '/three/examples/jsm/loaders/GLTFLoader.js';
+
+const W = 1280, H = 720;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+// stesse impostazioni della scena dell'applicazione (wallScene.ts)
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+const key = new THREE.DirectionalLight(0xfff3df, 3.2); key.position.set(1, 2, 4); scene.add(key);
+const fill = new THREE.DirectionalLight(0xb9d8ff, 1.6); fill.position.set(-3, 1, -2); scene.add(fill);
+const camera = new THREE.PerspectiveCamera(30, W / H, 0.001, 100);
+
+let current = null;
+window.loadModel = async (url) => {
+  if (current) { scene.remove(current); }
+  const gltf = await new GLTFLoader().loadAsync(url);
+  current = gltf.scene;
+  scene.add(current);
+  return true;
+};
+
+// Vista: azimut attorno all'asse verticale della parete (Y), elevazione verso +Y, rollio
+// attorno all'asse di vista. Con azimut = elevazione = 0 si guarda la presa di fronte (da +Z).
+window.renderView = (view) => {
+  const box = new THREE.Box3().setFromObject(current);
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  const az = THREE.MathUtils.degToRad(view.azimuth || 0), el = THREE.MathUtils.degToRad(view.elevation || 0);
+  const dir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+  const up = new THREE.Vector3(-Math.sin(el) * Math.sin(az), Math.cos(el), -Math.sin(el) * Math.cos(az));
+  up.applyAxisAngle(dir, THREE.MathUtils.degToRad(-(view.roll || 0)));
+  camera.fov = view.fov || 30;
+  const dist = (sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2)) * (view.margin || 1.12);
+  camera.position.copy(sphere.center).addScaledVector(dir, dist);
+  camera.up.copy(up);
+  camera.near = dist / 100; camera.far = dist * 10;
+  camera.lookAt(sphere.center);
+  camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+  return renderer.domElement.toDataURL('image/png');
+};
+window.ready = true;
+</script>
+</body>
+</html>

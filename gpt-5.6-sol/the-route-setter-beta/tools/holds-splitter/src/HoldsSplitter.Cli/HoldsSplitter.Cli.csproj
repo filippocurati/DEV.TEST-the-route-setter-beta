@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>holds-splitter</AssemblyName>
+    <RootNamespace>HoldsSplitter.Cli</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HoldsSplitter.Core\HoldsSplitter.Core.csproj" />
+  </ItemGroup>
+</Project>

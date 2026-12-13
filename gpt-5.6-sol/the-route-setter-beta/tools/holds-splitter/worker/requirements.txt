@@ -1,0 +1,13 @@
+# Dipendenze del worker, versioni esatte installate in ../.venv (Python 3.11.9).
+# Installazione: ..\.venv\Scripts\python.exe -m pip install -r requirements.txt
+pymeshlab==2025.7.post1
+numpy==2.4.6
+scipy==1.17.1
+pytest==9.2.0
+# Dipendenze transitive, fissate per riproducibilità.
+msvc-runtime==14.44.35112
+colorama==0.4.6
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0

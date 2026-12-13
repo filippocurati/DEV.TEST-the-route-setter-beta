@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Libreria del nucleo: non deve dipendere da ASP.NET (§8 del piano). -->
+  <PropertyGroup>
+    <RootNamespace>HoldsSplitter.Core</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SharpGLTF.Core" Version="[1.0.0]" />
+  </ItemGroup>
+</Project>
