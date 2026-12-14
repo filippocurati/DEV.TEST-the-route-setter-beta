@@ -20,7 +20,7 @@ node src/cli.js ../../holds/test-new-holds/output/green_hold/green_hold.spec.jso
 Per ogni `<nome>.spec.json` lo script scrive nella stessa cartella:
 
 - `<nome>.glb`: il modello, in metri, con l'origine al centro della base;
-- `PREV_<nome>.png`: l'anteprima 1280×720 su fondo bianco;
+- `PREV_<nome>.png`: l'anteprima 1280×720 con sfondo trasparente (PNG con canale alfa), come le anteprime delle prese Hold1 e Hold2;
 - `VIEW_<nome>_<vista>.png`: una vista in più per ogni voce di `views` (per esempio `foto`, cioè l'angolazione della foto).
 
 Se gli passi una cartella, cerca i file `*.spec.json` anche nelle sottocartelle. Con `--only-missing` salta le spec che hanno già il GLB.

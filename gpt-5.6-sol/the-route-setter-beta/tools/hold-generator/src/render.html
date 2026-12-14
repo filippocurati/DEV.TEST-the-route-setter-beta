@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<style>html,body{margin:0;background:transparent}canvas{display:block}</style>
 <script type="importmap">{ "imports": { "three": "/three/build/three.module.js" } }</script>
 </head>
 <body>
@@ -11,7 +11,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from '/three/examples/jsm/loaders/GLTFLoader.js';
 
 const W = 1280, H = 720;
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+// alpha: le anteprime hanno lo sfondo trasparente, cosi il catalogo dell'applicazione mostra il proprio fondo
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(1);
 renderer.setSize(W, H);
 // stesse impostazioni della scena dell'applicazione (wallScene.ts)
@@ -21,7 +23,6 @@ renderer.toneMappingExposure = 1.05;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xffffff);
 scene.add(new THREE.AmbientLight(0xffffff, 1.4));
 const key = new THREE.DirectionalLight(0xfff3df, 3.2); key.position.set(1, 2, 4); scene.add(key);
 const fill = new THREE.DirectionalLight(0xb9d8ff, 1.6); fill.position.set(-3, 1, -2); scene.add(fill);

@@ -1,4 +1,4 @@
-// Anteprime PNG 1280x720 su fondo bianco, renderizzate con three.js in Chromium headless.
+// Anteprime PNG 1280x720 con sfondo trasparente, renderizzate con three.js in Chromium headless.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
