@@ -162,6 +162,7 @@ Il dettaglio tecnico resta nei log, correlato da ErrorId.
 ### Convenzione spaziale degli asset
 
 Il frontend assume che i modelli GLB rispettino la convenzione `Y-up`, con il fronte arrampicabile della parete rivolto verso `+Z`.
+Il piano `y = 0` e il suolo: la base della parete giace su `y = 0` (`DEC-032`). Parete e prese sono in metri reali, quindi la loro proporzione e quella fisica; nessun componente legge la quota del suolo ne ricava un fattore di scala fra parete e prese.
 La camera iniziale viene posizionata sul semiasse `+Z` e orientata verso il centro geometrico della parete.
 
 Il frontend non applica euristiche per determinare automaticamente il fronte.

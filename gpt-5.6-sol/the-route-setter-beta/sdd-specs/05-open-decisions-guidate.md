@@ -4,7 +4,7 @@ Baseline v0.0.1: sviluppo CHIUSO e ACCETTATO dall'utente con limiti noti (`DEC-0
 
 Costituzione e requisiti correnti restano normativi con le revisioni e le eccezioni di release approvate esplicitamente. Le decisioni non certificano automaticamente implementazione o copertura universali. [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md) e l'unica fonte di stato, rischi, eccezioni ed evidenze con provenienza; i report originali di fase restano storici.
 
-Prevalenza: `DEC-028` approva prefisso dei click senza sliding e indici hull obbligatori; `DEC-029` sostituisce lo stato bloccante della release descritto in precedenza da `DEC-027/028`. Le decisioni precedenti conservano l'evoluzione tecnica rilevante, non elenchi di attivita ancora necessarie per chiudere v0.0.1. Dopo la chiusura, `DEC-030` (2026-12-09) registra le correzioni di robustezza e usabilita su prese e pareti eterogenee e la rimozione del codice legacy, `DEC-031` le scelte dell'utente su istanza unica e asset non conformi; dove indicato prevalgono sulle decisioni precedenti, senza riscriverne il contenuto storico.
+Prevalenza: `DEC-028` approva prefisso dei click senza sliding e indici hull obbligatori; `DEC-029` sostituisce lo stato bloccante della release descritto in precedenza da `DEC-027/028`. Le decisioni precedenti conservano l'evoluzione tecnica rilevante, non elenchi di attivita ancora necessarie per chiudere v0.0.1. Dopo la chiusura, `DEC-030` (2026-12-09) registra le correzioni di robustezza e usabilita su prese e pareti eterogenee e la rimozione del codice legacy, `DEC-031` le scelte dell'utente su istanza unica e asset non conformi, `DEC-032` (2026-12-14) la convenzione del suolo a `y = 0` e delle dimensioni reali degli asset; dove indicato prevalgono sulle decisioni precedenti, senza riscriverne il contenuto storico.
 
 ## DEC-001 - Shortcut tastiera trasformazioni
 
@@ -378,3 +378,15 @@ Stato: APPROVATA esplicitamente dall'utente il 2026-12-09.
 Decisione:
 - resta **una sola istanza per modello di presa**: `REQ-CAT-007` e confermato senza modifiche;
 - prese con pivot non sul retro o scala non plausibile ricevono **solo un messaggio d'errore chiaro**, senza alcuna correzione automatica lato applicazione (ricentraggio, scala, rotazione). Prima dell'inserimento il frontend rifiuta un hull la cui diagonale del bounding box e fuori da `5 mm`..`3 m` o la cui base dista piu di `2 mm` dal piano locale `z = 0`; la presa torna nel catalogo con la misura rilevata nel messaggio. La correzione resta a carico di chi prepara gli asset (`REQ-MOD-005`, `REQ-FIS-005`).
+
+## DEC-032 - Suolo a y = 0 e dimensioni reali degli asset
+
+Stato: APPROVATA esplicitamente dall'utente il 2026-12-14.
+
+Decisione:
+- convenzione degli asset (`REQ-MOD-005`): il piano `y = 0` e il suolo, la base della parete giace su `y = 0` e le quote della parete sono altezze da terra;
+- parete e prese sono modellate alle dimensioni reali in metri (`C9`): la proporzione fra parete e prese e quella fisica, senza alcun fattore di scala relativo;
+- l'applicazione non verifica ne corregge la quota del suolo, coerentemente con `DEC-031`; i controlli esistenti sulle prese (diagonale `5 mm`..`3 m`, pivot entro `2 mm`) restano invariati;
+- nessuna modifica di comportamento o di codice dell'applicazione.
+
+Applicazione sugli asset (2026-12-14): parete `main-wall` portata a `15 m` di altezza con la base su `y = 0` (scala uniforme `0.75` applicata ai vertici); prese `Hold1`..`Hold8` alle dimensioni reali (`Hold1`/`Hold2` misurate sui fori di fissaggio, `Hold3`..`Hold8` rigenerate dalle spec di `tools/hold-generator` con `scale = 1`); pareti del kit `test-walls` estese a `15 m` di altezza conservando in basso pannelli e volumi originali.

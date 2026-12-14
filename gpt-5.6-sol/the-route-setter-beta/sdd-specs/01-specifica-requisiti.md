@@ -74,6 +74,7 @@ GLB obbligatorio; texture/asset opzionali.
 - Il lato frontale arrampicabile della parete deve essere orientato verso `+Z`.
 - I modelli devono essere espressi in metri, con `1 unita = 1 metro`.
 - Rotazione e scala devono essere applicate prima dell'esportazione GLB.
+- Il piano `y = 0` rappresenta il suolo: la base della parete giace su `y = 0` e le quote della parete sono altezze da terra (`DEC-032`). Le prese hanno le loro dimensioni reali, nello stesso sistema in metri: fra parete e prese non esiste un fattore di scala relativo. Convenzione degli asset, non verificata ne corretta dall'applicazione.
 - Criteri: la camera iniziale posta sul semiasse `+Z` visualizza il fronte arrampicabile senza correzioni automatiche lato applicazione.
 - Per le prese valgono anche pivot sul retro (`REQ-FIS-005`) e asse `+Z` uscente dal lato arrampicabile. L'applicazione non corregge scala, origine o orientamento (`DEC-031`); controlla soltanto, prima dell'inserimento in scena, che la diagonale del bounding box dell'hull sia compresa fra `5 mm` e `3 m` (modello plausibilmente in metri) e che la base dell'hull disti al massimo `2 mm` dal piano locale `z = 0`. Fuori soglia la presa non viene inserita, torna nel catalogo e il messaggio riporta la misura rilevata (`Dimensione della presa non plausibile...`, `Il pivot della presa non e sul retro...`). Orientamento di parete e prese, `Y-up` e fronte `+Z` non sono verificati automaticamente.
 

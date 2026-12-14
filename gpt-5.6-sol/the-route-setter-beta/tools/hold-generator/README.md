@@ -48,7 +48,7 @@ Se cambi `size`, la forma si allarga o si restringe di conseguenza, mentre i dia
 | campo | significato |
 |---|---|
 | `size` `{x, y, z}` | ingombro reale in mm (a `scale` = 1) |
-| `scale` | fattore di scala uniforme, predefinito 1 (scala anche i fori) |
+| `scale` | fattore di scala uniforme, predefinito 1 (scala anche i fori). Per TheRouteSetter lascialo a 1: parete e prese sono in metri reali (`DEC-032`) e una presa ingrandita non e realistica e oltre 3 m di diagonale viene rifiutata |
 | `color` | `#RRGGBB` sRGB, il colore della plastica; nel GLB viene convertito in lineare in `baseColorFactor` |
 | `roughness` | predefinito 0,85 |
 | `targetTriangles` / `maxTriangles` | predefiniti 22000 / 30000 |
