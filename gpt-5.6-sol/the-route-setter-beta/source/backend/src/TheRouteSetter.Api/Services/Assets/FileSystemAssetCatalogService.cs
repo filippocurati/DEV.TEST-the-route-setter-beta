@@ -325,7 +325,7 @@ public sealed partial class FileSystemAssetCatalogService : IAssetCatalogService
     /// Restituisce l'espressione regolare compilata per il naming delle prese.
     /// </summary>
     [GeneratedRegex(@"\AHold([0-9]+)\z", RegexOptions.CultureInvariant)]
-    private static partial Regex HoldDirectoryName();
+    internal static partial Regex HoldDirectoryName();
 
     /// <summary>
     /// Conserva i dati interni necessari a ordinamento e accesso controllato degli asset.

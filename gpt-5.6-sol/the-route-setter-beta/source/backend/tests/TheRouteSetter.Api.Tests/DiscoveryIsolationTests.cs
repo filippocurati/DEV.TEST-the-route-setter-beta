@@ -57,7 +57,14 @@ public sealed class DiscoveryIsolationTests
         using var worker = new ColliderGenerationWorker(Create(data, new AssetDirectoryReader(), new CapturingLogger()),
             jobs, new FailingProcessor(), logger);
         await worker.StartAsync(CancellationToken.None);
-        await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
+        // Il worker resta in attesa di nuovi lavori (prese caricate a runtime): si attende l'esaurimento del backlog, non la fine del task.
+        for (var attempt = 0; attempt < 500 && (jobs.GetStatus("Hold1", true) == ColliderProcessingStatus.Pending
+                 || jobs.GetStatus("Hold2", false) == ColliderProcessingStatus.Pending); attempt++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.False(worker.ExecuteTask!.IsCompleted);
         Assert.Equal(ColliderProcessingStatus.Failed, jobs.GetStatus("Hold1", true));
         Assert.Equal(ColliderFailureReasons.Internal, jobs.GetFailureReason("Hold1"));
         Assert.Equal(ColliderProcessingStatus.Ready, jobs.GetStatus("Hold2", false));

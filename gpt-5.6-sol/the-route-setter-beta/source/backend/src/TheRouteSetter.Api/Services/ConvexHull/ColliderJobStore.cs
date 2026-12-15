@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 
 namespace TheRouteSetter.Api.Services.ConvexHull;
 
@@ -7,8 +8,9 @@ namespace TheRouteSetter.Api.Services.ConvexHull;
 /// </summary>
 public sealed class ColliderJobStore : IColliderJobStore
 {
-    private readonly ConcurrentQueue<ColliderJob> jobs = new();
+    private readonly Channel<ColliderJob> jobs = Channel.CreateUnbounded<ColliderJob>();
     private readonly ConcurrentDictionary<string, JobState> states = new(StringComparer.Ordinal);
+    private long lastSequence;
     private bool initialDiscoveryCompleted;
 
     /// <inheritdoc />
@@ -41,25 +43,56 @@ public sealed class ColliderJobStore : IColliderJobStore
     /// <inheritdoc />
     public void SetStatus(string holdId, ColliderProcessingStatus status)
     {
-        states[holdId] = new JobState(status, null);
+        states[holdId] = new JobState(status, null, 0);
     }
 
     /// <inheritdoc />
     public void SetFailed(string holdId, string reason)
     {
-        states[holdId] = new JobState(ColliderProcessingStatus.Failed, reason);
+        states[holdId] = new JobState(ColliderProcessingStatus.Failed, reason, 0);
     }
 
     /// <inheritdoc />
     public void SetPending(string holdId, string modelPath)
     {
-        states[holdId] = new JobState(ColliderProcessingStatus.Pending, null);
-        jobs.Enqueue(new ColliderJob(holdId, modelPath));
+        var job = new ColliderJob(holdId, modelPath) { Sequence = Interlocked.Increment(ref lastSequence) };
+        states[holdId] = new JobState(ColliderProcessingStatus.Pending, null, job.Sequence);
+        jobs.Writer.TryWrite(job);
     }
 
     /// <inheritdoc />
-    public bool TryDequeue(out ColliderJob? job) => jobs.TryDequeue(out job);
+    public bool TryDequeue(out ColliderJob? job) => jobs.Reader.TryRead(out job);
 
-    /// <summary>Stato e motivo sostituiti insieme, cosi la lettura resta coerente.</summary>
-    private sealed record JobState(ColliderProcessingStatus Status, string? FailureReason);
+    /// <inheritdoc />
+    public async Task WaitForJobAsync(CancellationToken cancellationToken) =>
+        await jobs.Reader.WaitToReadAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public bool IsCurrent(ColliderJob job) =>
+        states.TryGetValue(job.HoldId, out var state) && IsPendingFor(state, job);
+
+    /// <inheritdoc />
+    public bool TryComplete(ColliderJob job, ColliderProcessingStatus status, string? failureReason = null)
+    {
+        // Confronto e sostituzione atomici: un nuovo accodamento o una rimozione concorrente prevalgono.
+        while (states.TryGetValue(job.HoldId, out var current) && IsPendingFor(current, job))
+        {
+            if (states.TryUpdate(job.HoldId, new JobState(status, failureReason, job.Sequence), current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    public void Remove(string holdId) => states.TryRemove(holdId, out _);
+
+    /// <summary>Uno stato appartiene al lavoro solo se e ancora in attesa con lo stesso progressivo.</summary>
+    private static bool IsPendingFor(JobState state, ColliderJob job) =>
+        job.Sequence != 0 && state.Sequence == job.Sequence && state.Status == ColliderProcessingStatus.Pending;
+
+    /// <summary>Stato, motivo e progressivo del lavoro sostituiti insieme, cosi la lettura resta coerente.</summary>
+    private sealed record JobState(ColliderProcessingStatus Status, string? FailureReason, long Sequence);
 }

@@ -110,6 +110,10 @@ public sealed class ColliderGenerationException : Exception
 /// <summary>
 /// Rappresenta un modello accodato per l'elaborazione.
 /// </summary>
-/// <param name="HoldId">Identificativo della presa.</param>
+/// <param name="HoldId">Chiave della presa: Hold&lt;n&gt; per il catalogo legacy, {setId}/Hold&lt;n&gt; per i set.</param>
 /// <param name="ModelPath">Percorso assoluto del GLB.</param>
-public sealed record ColliderJob(string HoldId, string ModelPath);
+public sealed record ColliderJob(string HoldId, string ModelPath)
+{
+    /// <summary>Progressivo assegnato all'accodamento, usato per riconoscere i lavori obsoleti.</summary>
+    public long Sequence { get; init; }
+}

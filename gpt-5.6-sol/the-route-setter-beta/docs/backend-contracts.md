@@ -48,6 +48,45 @@ Motivi di fallimento esposti in `colliderFailureReason`:
 - Manifest e download di modello e preview usano lo stesso file risolto dalla discovery. I temporanei `collider.json.*.tmp` non sono asset opzionali.
 - Parete, modello, preview, collider e asset opzionali sono serviti con `Cache-Control: no-cache`, `Last-Modified` ed `ETag` derivato da data di modifica e dimensione: il browser rivalida a ogni uso (HTTP 304 se invariato) e un GLB sostituito non resta abbinato a un collider nuovo. Range, 206 e 416 sono invariati.
 
+## Set Prese
+
+Gruppi di prese con descrizione e colore comune, creati da UI e popolati caricando GLB dal client. Servizio `IHoldSetService` (`FileSystemHoldSetService`), controller `HoldSetsController`. L'API legacy `api/holds` e invariata.
+
+**Storage.** Opzione `AssetStorage:HoldSetsDirectory` (default `hold-sets`, relativa alla radice asset oppure assoluta):
+
+```
+hold-sets/<setId>/set.json                      { "id", "description", "color": "#RRGGBB", "createdAt": "<ISO 8601 UTC>" }
+hold-sets/<setId>/holds/Hold<n>/<nome>.glb      modello (primo .glb in ordine alfabetico)
+hold-sets/<setId>/holds/Hold<n>/PREV_<nome>.png anteprima opzionale
+hold-sets/<setId>/holds/Hold<n>/collider.json   generato dal worker
+```
+
+- `setId`: `^[a-z0-9][a-z0-9-]{0,62}$`; i set creati via API ricevono `set-` + 12 caratteri esadecimali. I set gia su disco (es. creati da script) sono scoperti leggendo `set.json`; cartelle con nome non valido, senza `set.json`, con JSON illeggibile, descrizione vuota o colore non valido sono ignorate con un solo `Warning` per cartella. Se `id` nel file differisce dal nome cartella fa fede la cartella. `createdAt` mancante: data di creazione della cartella.
+- Cartella `hold-sets` assente: lista vuota, creata alla prima scrittura. Le cartelle che iniziano con `.` (`.staging`, `.deleting-*`) sono escluse dalla discovery.
+- Scritture atomiche: set e prese vengono composti in `hold-sets/.staging/<guid>` e rinominati a contenuto completo; `set.json` e anteprime passano da un temporaneo sostituito con rename. Le eliminazioni rinominano prima la cartella in `.deleting-*`, poi la cancellano (ritentando se un file e aperto dal worker).
+
+**Endpoint.** Errori sempre con `ErrorResponse`. `setId` e `id` malformati sono trattati come inesistenti (404), mai usati per comporre percorsi.
+
+| Metodo e route | Esito |
+|---|---|
+| `GET /api/hold-sets` | 200 `[{ id, description, color, holdCount, createdAt }]` ordinati per `createdAt` poi `id`; `no-store`. |
+| `POST /api/hold-sets` `{ description, color }` | 201 con il set e `Location`; 400 se `description` (trim) non e 1..200 caratteri o `color` non e `#RRGGBB` (salvato maiuscolo). |
+| `GET /api/hold-sets/{setId}` | 200 set; 404. |
+| `PUT /api/hold-sets/{setId}` `{ description, color }` | 200 set aggiornato (`id` e `createdAt` invariati); 400; 404. |
+| `DELETE /api/hold-sets/{setId}` | 204, rimuove cartella e stati collider delle prese; 404. |
+| `GET /api/hold-sets/{setId}/holds` | 200 manifest legacy piu `name` (nome GLB senza estensione), ordinati per numero; `optionalAssetUrls` sempre `[]`; URL `/api/hold-sets/{setId}/holds/{id}/model\|preview\|collider`; 404. |
+| `GET /api/hold-sets/{setId}/holds/status` | 200 `[{ id, colliderStatus, colliderUrl, colliderFailureReason }]`; `no-store`; 404. |
+| `POST /api/hold-sets/{setId}/holds` multipart `model` (+ `preview`) | 201 manifest (tipicamente `Pending`); 400; 404; 415 se il body non e un form. |
+| `PUT /api/hold-sets/{setId}/holds/{id}/preview` multipart `preview` | 204; 400; 404. |
+| `DELETE /api/hold-sets/{setId}/holds/{id}` | 204; 404. |
+| `GET /api/hold-sets/{setId}/holds/{id}/model\|preview\|collider` | Come il legacy: range, `ETag`, `no-cache`; collider solo con stato `Ready`. |
+
+Le GET JSON per singolo set e lista prese sono anch'esse `no-store`, perche i set cambiano a runtime.
+
+**Upload.** Una presa per richiesta. Validazioni (400): `model` mancante o vuoto, oltre 50 MB, senza magic `glTF` o con versione diversa da 2; `preview` vuota, oltre 5 MB o senza firma PNG. Limiti di richiesta: 56 MB per l'upload, 6 MB per la sostituzione anteprima; i superamenti a livello di form/Kestrel producono 400 (o 413) con `ErrorResponse`, mai errori non gestiti. Il nome file e ridotto al solo nome base con caratteri `[A-Za-z0-9._-]` (altri caratteri diventano `_`, fallback `model`; un nome che inizia con `PREV_` riceve il prefisso `hold-`); l'anteprima e salvata come `PREV_<nome>.png`. Il numero e `Hold<max+1>` sulle cartelle `Hold<n>` esistenti, assegnato sotto un lock per set: upload concorrenti non collidono. La sostituzione anteprima scrive `PREV_<nome>.png` e rimuove eventuali altri file `PREV_*`.
+
+**Collider e worker.** All'avvio il worker accoda le prese legacy (chiave `Hold<n>`) e quelle di tutti i set (chiave `{setId}/Hold<n>`, senza collisioni). Il worker non termina a coda vuota: attende nuovi lavori (canale in memoria) fino all'arresto, quindi una presa caricata a runtime passa `Pending` -> `Ready`/`Failed` senza riavvio. Ogni accodamento ha un progressivo: l'esito di un lavoro obsoleto (presa eliminata, set eliminato o numero riutilizzato e riaccodato) viene scartato senza log di errore, e un numero riutilizzato riparte da `Pending`. Le eliminazioni rimuovono gli stati dal job store. Restano valide le regole del job store: un set copiato su disco dopo l'avvio, senza passare dall'API, risulta `Failed` con `Presa non rilevata all'avvio: riavviare il backend.`
+
 ## Log Frontend
 
 `POST /api/logs` accetta un singolo evento JSON:

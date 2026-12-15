@@ -5,6 +5,7 @@ using Serilog;
 using TheRouteSetter.Api.Middleware;
 using TheRouteSetter.Api.Services.Assets;
 using TheRouteSetter.Api.Services.ConvexHull;
+using TheRouteSetter.Api.Services.HoldSets;
 using TheRouteSetter.Api.Services.Logging;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -40,6 +41,7 @@ builder.Services.AddSingleton<IConvexHullBuilder, MiConvexHullBuilder>();
 builder.Services.AddSingleton<IColliderProcessor, FileSystemColliderProcessor>();
 builder.Services.AddSingleton<AssetDirectoryReader>();
 builder.Services.AddSingleton<IAssetCatalogService, FileSystemAssetCatalogService>();
+builder.Services.AddSingleton<IHoldSetService, FileSystemHoldSetService>();
 builder.Services.AddSingleton<ISensitiveDataSanitizer, SensitiveDataSanitizer>();
 builder.Services.AddSingleton<IFrontendLogService, FrontendLogService>();
 builder.Services.AddHostedService<ColliderGenerationWorker>();
