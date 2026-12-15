@@ -2,4 +2,5 @@
 */logs/
 */runtime/
 *.timestamp-*.mjs
-# GLB, collider.json, PREV_*.png, wall-meta.json, holds-meta.json, results.json, REPORT.md e screenshots restano versionabili.
+# collider.json, wall-meta.json, holds-meta.json, results.json e REPORT.md restano versionabili.
+# GLB, PNG e screenshots sono esclusi dal .gitignore della radice (quelli gia tracciati restano tracciati).

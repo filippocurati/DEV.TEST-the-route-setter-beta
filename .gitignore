@@ -402,3 +402,59 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# ---------------------------------------------------------------------------
+# Modelli 3D, immagini e file pesanti generati: mai versionati, ovunque siano.
+# I file gia' tracciati restano tracciati finche' non si esegue "git rm --cached".
+# Per versionarne uno di proposito: git add -f <file>
+# ---------------------------------------------------------------------------
+
+# Modelli 3D e nuvole di punti
+*.glb
+*.gltf
+*.ply
+*.stl
+*.fbx
+*.usdz
+*.blend
+
+# Immagini, foto e video
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.bmp
+*.tif
+*.tiff
+*.heic
+*.mp4
+*.mov
+*.webm
+
+# Archivi e dati numerici di lavoro
+*.zip
+*.7z
+*.rar
+*.npy
+*.npz
+
+# Ambienti e cache Python
+.venv/
+venv/
+.pytest_cache/
+
+# Build dell'interfaccia e cache degli strumenti web
+dist/
+.vite/
+*.tsbuildinfo
+
+# Segreti e impostazioni locali
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# File di sistema
+Thumbs.db
+Desktop.ini
+.DS_Store
