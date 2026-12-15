@@ -1,19 +1,19 @@
 // Geometria della parete "prua a piu facce con macro-volumi".
-// Tre facce (L sinistra, F frontale, R destra) x due bande, definite con `panels` a vertici espliciti:
+// Tre facce (L sinistra, F frontale, R destra) x tre bande (le prime due sono la prua, la terza sale fino a 15 m), definite con `panels` a vertici espliciti:
 // a ogni quota i quattro punti A (esterno sx), B (spigolo sx), C (spigolo dx), D (esterno dx) stanno su tre
 // rette orizzontali con direzione fissa per faccia, quindi ogni quad e planare e gli spigoli combaciano esattamente.
 const rad = (deg) => (deg * Math.PI) / 180;
 
 export const PROW = {
-  levels: [0, 1.7, 3.7],          // quote (m): pavimento, cambio pendenza, sommita
+  levels: [0, 1.7, 3.7, 15],      // quote (m): pavimento, cambio pendenza, fine prua, sommita della parete
   planL: 45,                      // gradi di cui la faccia sinistra arretra in pianta (spigolo convesso)
   planR: 35,                      // idem per la faccia destra
-  tiltF: [15, 25],                // frontale: strapiombo, due bande
-  tiltL: [-6, 12],                // sinistra: banda bassa appoggiata, alta leggermente strapiombante
-  tiltR: [28, 28],                // destra: strapiombo ~30 su entrambe le bande
+  tiltF: [15, 25, 5],             // frontale: strapiombo, due bande; sopra la prua 5 gradi fino alla sommita
+  tiltL: [-6, 12, 0],             // sinistra: banda bassa appoggiata, alta leggermente strapiombante, poi verticale
+  tiltR: [28, 28, 5],             // destra: strapiombo ~30 sulle due bande, poi 5 gradi
   frontWidth: 1.3,                // larghezza frontale alla base
-  widthL: [1.15, 1.15, 1.05],     // larghezza faccia sinistra alle tre quote
-  widthR: [1.0, 1.0, 0.9],
+  widthL: [1.15, 1.15, 1.05, 1.05], // larghezza faccia sinistra alle quattro quote
+  widthR: [1.0, 1.0, 0.9, 0.9],
 };
 
 export function prowSpec() {
@@ -45,6 +45,7 @@ export function prowSpec() {
       quad('L/0', 'A', 'B', 0, '#7f9c8a'), quad('L/1', 'A', 'B', 1, '#8fb09a'),
       quad('F/0', 'B', 'C', 0, '#8d99a6'), quad('F/1', 'B', 'C', 1, '#a3adb8'),
       quad('R/0', 'C', 'D', 0, '#a3927c'), quad('R/1', 'C', 'D', 1, '#b5a48e'),
+      quad('L/2', 'A', 'B', 2, '#9fb8a6'), quad('F/2', 'B', 'C', 2, '#b3bcc6'), quad('R/2', 'C', 'D', 2, '#c2b39e'),
     ],
     volumes: [
       // Cuneo grande in basso sulla frontale (rampa che sale verso l'alto).

@@ -1,0 +1,35 @@
+{
+  "description": "Volume in legno a facce piane: base esagonale, vertice spostato a sinistra del centro, tre facce principali (sinistra chiara, superiore, inferiore destra) con griglia di inserti filettati per montare altre prese. Logo non riprodotto.",
+  "holdType": "volume sfaccettato con inserti",
+  "units": "Dimensioni in mm. base: vertici [u, v] a quota 0; top: vertici [u, v, w] con w = frazione dell'altezza. u, v sono riscalati sull'ingombro size.x × size.y. Fori: at = [u, v] in pianta, proiettato sulla faccia superiore sottostante; il foro è perpendicolare alla faccia.",
+  "size": { "x": 800, "y": 580, "z": 280 },
+  "scale": 1,
+  "color": "#C0102A",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1.0, -0.043], [-0.163, -1.0], [1.0, -0.961], [0.551, -0.058], [-0.146, 1.0], [-0.584, 0.603]],
+    "top": [[-0.135, -0.152, 1]]
+  },
+  "holes": [
+    { "type": "insert", "at": [-0.191, 0.704] },
+    { "type": "insert", "at": [-0.331, 0.572] },
+    { "type": "insert", "at": [-0.107, 0.393] },
+    { "type": "insert", "at": [-0.022, 0.128] },
+    { "type": "insert", "at": [0.163, 0.144] },
+    { "type": "insert", "at": [-0.629, 0.261] },
+    { "type": "insert", "at": [-0.75, 0.06] },
+    { "type": "insert", "at": [-0.5, 0.03] },
+    { "type": "insert", "at": [-0.303, -0.222] },
+    { "type": "insert", "at": [-0.32, -0.455] },
+    { "type": "insert", "at": [-0.36, -0.712] },
+    { "type": "insert", "at": [0.062, -0.416] },
+    { "type": "insert", "at": [0.455, -0.37] },
+    { "type": "insert", "at": [0.135, -0.728] },
+    { "type": "insert", "at": [0.539, -0.673] },
+    { "type": "insert", "at": [0.062, -0.88] },
+    { "type": "insert", "at": [0.691, -0.86] }
+  ],
+  "views": {
+    "foto": { "azimuth": 0, "elevation": 0, "roll": 0, "fov": 30 }
+  }
+}

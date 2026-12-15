@@ -1,0 +1,28 @@
+{
+  "description": "Volume grande a facce piane (vetroresina), piramide asimmetrica: base pentagonale allungata, vertice alto vicino all'angolo superiore sinistro, grande faccia principale inclinata verso lo spigolo inferiore destro, facce strette e ripide in alto e a sinistra; viti di fissaggio vicino agli spigoli di base. Logo non riprodotto.",
+  "holdType": "volume sfaccettato",
+  "units": "Dimensioni in mm. base: vertici [u, v] a quota 0; top: vertici [u, v, w] con w = frazione dell'altezza. u, v sono riscalati sull'ingombro size.x × size.y. Fori: onEdge = [i, j] indici in base, t = posizione lungo lo spigolo (0..1), inset = distanza dallo spigolo in mm sulla faccia.",
+  "size": { "x": 1200, "y": 800, "z": 300 },
+  "scale": 1,
+  "color": "#6A2E8E",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1.0, -0.186], [-0.835, -1.0], [1.0, 0.834], [0.532, 1.0], [-0.514, 0.972]],
+    "top": [[-0.404, 0.834, 1]]
+  },
+  "holes": [
+    { "type": "blindScrew", "onEdge": [1, 2], "t": 0.12, "inset": 35 },
+    { "type": "blindScrew", "onEdge": [1, 2], "t": 0.4, "inset": 35 },
+    { "type": "blindScrew", "onEdge": [1, 2], "t": 0.65, "inset": 35 },
+    { "type": "blindScrew", "onEdge": [1, 2], "t": 0.88, "inset": 35 },
+    { "type": "blindScrew", "onEdge": [2, 3], "t": 0.35, "inset": 30 },
+    { "type": "blindScrew", "onEdge": [3, 4], "t": 0.2, "inset": 30 },
+    { "type": "blindScrew", "onEdge": [3, 4], "t": 0.75, "inset": 30 },
+    { "type": "blindScrew", "onEdge": [0, 1], "t": 0.2, "inset": 30 },
+    { "type": "blindScrew", "onEdge": [0, 1], "t": 0.75, "inset": 30 },
+    { "type": "blindScrew", "onEdge": [4, 0], "t": 0.5, "inset": 30 }
+  ],
+  "views": {
+    "foto": { "azimuth": 0, "elevation": 0, "roll": 0, "fov": 30 }
+  }
+}

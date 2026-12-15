@@ -1,0 +1,25 @@
+{
+  "description": "Presa piccola ovale a ciottolo, due sedi bullone allineate sull'asse lungo, tasca svasata e ruvida per le dita lungo un fianco.",
+  "holdType": "presa piccola (crimp/tacca svasata) con doppio bullone",
+  "units": "Dimensioni, profondità e diametri in mm. Posizioni [u, v] e raggi delle feature normalizzati: -1..1 sull'ingombro in pianta. amount = frazione dell'altezza size.z.",
+  "size": { "x": 110, "y": 72, "z": 26 },
+  "scale": 1,
+  "color": "#57AD2B",
+  "shape": {
+    "kind": "organic",
+    "outline": { "type": "ellipse" },
+    "apex": [0.05, 0.1],
+    "profile": { "a": 2.4, "b": 2.6 },
+    "edgeHeight": 3,
+    "features": [
+      { "type": "dent", "center": [-0.15, -0.46], "radius": [0.72, 0.4], "angle": -12, "amount": 0.42, "profile": "dish" }
+    ]
+  },
+  "holes": [
+    { "type": "bolt", "at": [-0.5, 0.3] },
+    { "type": "bolt", "at": [0.36, 0.12] }
+  ],
+  "views": {
+    "foto": { "azimuth": 0, "elevation": -22, "roll": -30, "fov": 30 }
+  }
+}

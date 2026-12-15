@@ -1,0 +1,111 @@
+{
+  "description": "Macro a cupola conica dual-texture: dorso centrale liscio e arrotondato che sale all'apice, due ali laterali ribassate e ruvide con labbro netto, quattro viti sulle ali. Logo sul fronte non riprodotto.",
+  "holdType": "macro (sloper/pinch dual-texture)",
+  "units": "Dimensioni, profondità e diametri in mm. Posizioni [u, v] e raggi delle feature normalizzati: -1..1 sull'ingombro in pianta (u lungo X, v lungo Y, Y = alto sulla parete). amount = frazione dell'altezza size.z.",
+  "size": {
+    "x": 380,
+    "y": 340,
+    "z": 165
+  },
+  "scale": 1,
+  "color": "#2A9AC0",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "ellipse"
+    },
+    "apex": [
+      0,
+      0.3
+    ],
+    "profile": {
+      "a": 2.3,
+      "b": 1.7
+    },
+    "edgeHeight": 8,
+    "features": [
+      {
+        "type": "dent",
+        "center": [
+          -0.58,
+          0.02
+        ],
+        "radius": [
+          0.42,
+          0.82
+        ],
+        "angle": -10,
+        "amount": 0.11,
+        "profile": "mesa"
+      },
+      {
+        "type": "dent",
+        "center": [
+          0.58,
+          0.02
+        ],
+        "radius": [
+          0.42,
+          0.82
+        ],
+        "angle": 10,
+        "amount": 0.11,
+        "profile": "mesa"
+      },
+      {
+        "type": "ridge",
+        "path": [
+          [
+            0,
+            -0.85
+          ],
+          [
+            0,
+            0.45
+          ]
+        ],
+        "width": 0.3,
+        "amount": 0.05,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {
+      "type": "blindScrew",
+      "at": [
+        -0.7,
+        0.38
+      ]
+    },
+    {
+      "type": "blindScrew",
+      "at": [
+        -0.84,
+        -0.12
+      ]
+    },
+    {
+      "type": "blindScrew",
+      "at": [
+        0.7,
+        0.38
+      ]
+    },
+    {
+      "type": "blindScrew",
+      "at": [
+        0.84,
+        -0.12
+      ]
+    }
+  ],
+  "views": {
+    "foto": {
+      "azimuth": 0,
+      "elevation": -55,
+      "roll": 0,
+      "fov": 30
+    }
+  }
+}
