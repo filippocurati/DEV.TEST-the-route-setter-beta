@@ -12,8 +12,64 @@ public static class RegionDetector
     /// Identifica le regioni: maschera per altezza, apertura, componenti a 4 vicini, area minima, chiusura dei buchi.
     /// Gli identificativi partono da <paramref name="nextId"/>, che viene aggiornato.
     /// </summary>
-    public static LabelMap Detect(AnalysisRaster raster, RegionParameters parameters, ref int nextId)
+    public static LabelMap Detect(AnalysisRaster raster, RegionParameters parameters, ref int nextId) =>
+        Detect(raster, parameters, ref nextId, mergeGlossyHoles: false, out _);
+
+    /// <summary>
+    /// Come <see cref="Detect(AnalysisRaster, RegionParameters, ref int)"/>; con <paramref name="mergeGlossyHoles"/>
+    /// (sessioni con prese lucide) i buchi senza dati racchiusi quasi solo da regioni vengono assorbiti e le regioni
+    /// che toccano unite (<see cref="GlossyHoleMerger"/>). Gli identificativi seguono comunque l'ordine di scansione.
+    /// </summary>
+    /// <param name="raster">Raster di analisi.</param>
+    /// <param name="parameters">Parametri.</param>
+    /// <param name="nextId">Primo identificativo libero, aggiornato.</param>
+    /// <param name="mergeGlossyHoles">Attiva l'identificazione consapevole dei buchi.</param>
+    /// <param name="merges">Unioni automatiche, con gli identificativi definitivi.</param>
+    public static LabelMap Detect(AnalysisRaster raster, RegionParameters parameters, ref int nextId, bool mergeGlossyHoles, out IReadOnlyList<HoleMerge> merges)
     {
+        var labels = DetectTemporary(raster, parameters);
+        merges = [];
+        if (mergeGlossyHoles)
+        {
+            merges = GlossyHoleMerger.Apply(raster, labels, parameters.MinHeightMm);
+            if (merges.Count > 0)
+            {
+                FillEnclosedBackground(labels);
+            }
+        }
+
+        // Identificativi definitivi in ordine di prima comparsa nella scansione (lo stesso delle componenti).
+        var map = new Dictionary<int, int>();
+        for (var cell = 0; cell < labels.Labels.Length; cell++)
+        {
+            int label = labels.Labels[cell];
+            if (label == 0)
+            {
+                continue;
+            }
+
+            if (!map.TryGetValue(label, out var final))
+            {
+                if (nextId > ushort.MaxValue)
+                {
+                    throw new InvalidOperationException("Identificativi delle regioni esauriti (massimo 65535).");
+                }
+
+                final = nextId++;
+                map[label] = final;
+            }
+
+            labels.Labels[cell] = (ushort)final;
+        }
+
+        merges = merges.Select(merge => merge with { Label = map[merge.Label] }).ToList();
+        return labels;
+    }
+
+    /// <summary>Identificazione con etichette provvisorie 1, 2, … in ordine di scansione.</summary>
+    private static LabelMap DetectTemporary(AnalysisRaster raster, RegionParameters parameters)
+    {
+        var nextId = 1;
         var w = raster.Width;
         var h = raster.Height;
         var mask = new bool[w * h];

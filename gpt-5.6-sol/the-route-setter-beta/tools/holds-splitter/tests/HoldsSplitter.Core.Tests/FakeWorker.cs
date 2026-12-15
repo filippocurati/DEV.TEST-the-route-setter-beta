@@ -5,7 +5,7 @@ using HoldsSplitter.Core.Reconstruction;
 namespace HoldsSplitter.Core.Tests;
 
 /// <summary>Comportamento del finto worker per una presa.</summary>
-public sealed record FakeBehavior(int ExitCode = 0, double ReconstructedAreaRatio = 0.02, bool WriteMesh = true, bool TimedOut = false, bool ChecksPassed = true);
+public sealed record FakeBehavior(int ExitCode = 0, double ReconstructedAreaRatio = 0.02, bool WriteMesh = true, bool TimedOut = false, bool ChecksPassed = true, double? ReconstructedAreaRatioOutsideFill = null);
 
 /// <summary>
 /// Finto worker di ricostruzione: al posto di Python estrude un prisma chiuso dalle celle alte della mesh grezza,
@@ -65,6 +65,28 @@ public sealed class FakeWorker : IReconstructionWorker
         {
             mesh = TransferColors(raw, mesh, 1.5f);
         }
+
+        // Zona lucida come superficie tesa (params.json, "glossyFill"): come il vero worker, proprietà "filled" in
+        // recon.ply e blocco "glossyFill" nelle metriche. Qui la "zona" è la fascia centrale del ripiano (terzo centrale in x).
+        var glossyParams = ReadGlossyFill(request.ParamsJson);
+        GlossyFillMetrics? glossyMetrics = null;
+        if (glossyParams is not null)
+        {
+            var filled = FilledBand(mesh, top);
+            var ratio = filled.Count(flag => flag != 0) / (double)Math.Max(1, filled.Length);
+            mesh.ExtraByteProperties["filled"] = filled;
+            LastGlossyFill = glossyParams;
+            glossyMetrics = new GlossyFillMetrics
+            {
+                Enabled = true,
+                Applied = ratio > 0,
+                AreaMm2 = Math.Round(ratio * 1000, 1),
+                FilledSurfaceAreaRatio = Math.Round(ratio, 5),
+                FilledVertexRatio = Math.Round(ratio, 5),
+                ReconstructedAreaRatioOutsideFill = behavior.ReconstructedAreaRatioOutsideFill ?? behavior.ReconstructedAreaRatio,
+            };
+        }
+
         if (behavior.WriteMesh)
         {
             PlyWriter.Write(request.OutputPly, mesh);
@@ -80,9 +102,56 @@ public sealed class FakeWorker : IReconstructionWorker
             VolumeMm3 = Geometry.MeshChecks.SignedVolume(mesh.Positions, mesh.Triangles),
             MeanColorLinear = [0.58, 0.02, 0.02],
             PeakMemoryMb = 42,
+            GlossyFill = glossyMetrics,
         };
         JsonFiles.WriteAtomic(request.MetricsJson, metrics);
         return new WorkerResult(behavior.ExitCode, false, TimeSpan.FromMilliseconds(5), 12, behavior.ExitCode == 0 ? string.Empty : "errore finto");
+    }
+
+    /// <summary>Oggetto <c>glossyFill</c> dell'ultima richiesta con il passo acceso (per i test).</summary>
+    public System.Text.Json.JsonElement? LastGlossyFill { get; private set; }
+
+    /// <summary>Oggetto <c>glossyFill</c> di <c>params.json</c> se il passo è acceso, altrimenti <c>null</c>.</summary>
+    private static System.Text.Json.JsonElement? ReadGlossyFill(string paramsPath)
+    {
+        if (!File.Exists(paramsPath))
+        {
+            return null;
+        }
+
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(paramsPath));
+        if (!document.RootElement.TryGetProperty("glossyFill", out var glossy) || glossy.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (glossy.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == System.Text.Json.JsonValueKind.False)
+        {
+            return null;
+        }
+
+        return glossy.Clone();
+    }
+
+    /// <summary>Vertici del ripiano del prisma nel terzo centrale in x: la finta "zona riempita".</summary>
+    private static byte[] FilledBand(PlyMesh mesh, float top)
+    {
+        float minX = float.MaxValue, maxX = float.MinValue;
+        for (var v = 0; v < mesh.VertexCount; v++)
+        {
+            minX = Math.Min(minX, mesh.Positions[v * 3]);
+            maxX = Math.Max(maxX, mesh.Positions[v * 3]);
+        }
+
+        var third = (maxX - minX) / 3;
+        var filled = new byte[mesh.VertexCount];
+        for (var v = 0; v < mesh.VertexCount; v++)
+        {
+            var x = mesh.Positions[v * 3];
+            filled[v] = mesh.Positions[v * 3 + 2] > top * 0.5f && x >= minX + third && x <= maxX - third ? (byte)1 : (byte)0;
+        }
+
+        return filled;
     }
 
     /// <summary>

@@ -643,6 +643,38 @@ export function labelsFromReconstructed(
   baseEpsilon: number,
   passes = MAJORITY_PASSES,
 ): Uint8Array {
+  return labelsFromVertexFlags(positions, index, reconstructed, adjacency, baseEpsilon, passes);
+}
+
+/**
+ * Zone dalla zona riempita ("Lucido dalla zona riempita"): lucido i triangoli con la maggioranza dei vertici sopra la
+ * zona lucida resa superficie tesa dalla ricostruzione (<code>filled</code> &gt; 0,5, dalla proprietà <code>filled</code>
+ * di <code>recon.ply</code> / attributo <code>_FILLED</code> di <code>view.glb</code>), grip gli altri; base esclusa e
+ * voto di maggioranza come <code>labelsFromReconstructed</code>.
+ */
+export function labelsFromFilled(
+  positions: ArrayLike<number>,
+  index: ArrayLike<number>,
+  filled: ArrayLike<number>,
+  adjacency: Int32Array,
+  baseEpsilon: number,
+  passes = MAJORITY_PASSES,
+): Uint8Array {
+  return labelsFromVertexFlags(positions, index, filled, adjacency, baseEpsilon, passes);
+}
+
+/**
+ * Lucido i triangoli con almeno 2 dei 3 vertici marcati (valore &gt; 0,5), grip gli altri; i triangoli con tutti i
+ * vertici a Z ≤ <code>baseEpsilon</code> sono la base e restano grip anche durante il voto di maggioranza.
+ */
+export function labelsFromVertexFlags(
+  positions: ArrayLike<number>,
+  index: ArrayLike<number>,
+  flags: ArrayLike<number>,
+  adjacency: Int32Array,
+  baseEpsilon: number,
+  passes = MAJORITY_PASSES,
+): Uint8Array {
   const triangleCount = Math.floor(index.length / 3);
   const labels = new Uint8Array(triangleCount);
   const base = new Uint8Array(triangleCount);
@@ -651,7 +683,7 @@ export function labelsFromReconstructed(
     let low = 0;
     for (let k = 0; k < 3; k++) {
       const v = index[t * 3 + k];
-      if (reconstructed[v] > 0.5) flagged++;
+      if (flags[v] > 0.5) flagged++;
       if (positions[v * 3 + 2] <= baseEpsilon) low++;
     }
     base[t] = low === 3 ? 1 : 0;
@@ -659,6 +691,13 @@ export function labelsFromReconstructed(
   }
   majoritySmooth(labels, adjacency, passes, base);
   return labels;
+}
+
+/** Vero se almeno un vertice è marcato (valore &gt; 0,5). */
+export function hasFlaggedVertex(flags: ArrayLike<number> | null | undefined): boolean {
+  if (!flags) return false;
+  for (let v = 0; v < flags.length; v++) if (flags[v] > 0.5) return true;
+  return false;
 }
 
 /** Nota della proposta automatica: il messaggio del server, con la separazione se il messaggio non la riporta già. */

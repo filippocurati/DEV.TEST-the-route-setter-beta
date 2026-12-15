@@ -150,7 +150,7 @@ describe('revisione delle prese', () => {
       'Controlli non superati: closedAndConsistent',
       'Senza dati 12,5%',
       'Tocca il bordo del pannello',
-      'Ritocchi non ancora applicati',
+      'Messe a punto da applicare: rigenera la presa',
     ]);
     expect(indicators.every((item) => item.level === 'warning')).toBe(true);
     expect(qualityIndicators(hold())).toEqual([{ level: 'info', text: 'Ricostruita 2,0%' }]);

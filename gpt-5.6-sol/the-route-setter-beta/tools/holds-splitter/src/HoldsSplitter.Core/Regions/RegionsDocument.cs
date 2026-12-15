@@ -58,6 +58,33 @@ public sealed class RegionInfo
 
     /// <summary>Cella interna dove scrivere il numero (i, j).</summary>
     public int[] LabelCellIj { get; set; } = new int[2];
+
+    /// <summary>
+    /// Presente se la regione è nata dall'unione automatica di più regioni attraverso un buco senza dati
+    /// (sessioni con prese lucide): da verificare. Resta finché la regione non cambia forma.
+    /// </summary>
+    public AutoMergeInfo? AutoMerge { get; set; }
+}
+
+/// <summary>
+/// Dati di un'unione automatica attraverso un buco senza dati (<see cref="GlossyHoleMerger"/>).
+/// </summary>
+public sealed class AutoMergeInfo
+{
+    /// <summary>Numero di regioni unite.</summary>
+    public int Parts { get; set; }
+
+    /// <summary>Area dei buchi assorbiti, mm².</summary>
+    public double HoleAreaMm2 { get; set; }
+
+    /// <summary>Quota del contorno dei buchi che confina con regioni.</summary>
+    public double RegionBoundaryFraction { get; set; }
+
+    /// <summary>Testo dell'avviso per la regione indicata.</summary>
+    public string Describe(int id) => string.Format(
+        ItalianNumbers.Format,
+        "Regione {0} unita automaticamente da {1} parti attraverso un buco senza dati di {2:#,0} mm² (presa lucida): da verificare; se non è una sola presa, dividila.",
+        id, Parts, HoleAreaMm2);
 }
 
 /// <summary>
@@ -79,6 +106,12 @@ public sealed class RegionsDocument
 
     /// <summary>Parametri dell'ultima identificazione automatica.</summary>
     public RegionParameters Parameters { get; set; } = new();
+
+    /// <summary>
+    /// Vero se l'ultima identificazione automatica ha unito le regioni separate da buchi senza dati
+    /// (attivo con le prese lucide della sessione).
+    /// </summary>
+    public bool MergeGlossyHoles { get; set; }
 
     /// <summary>Numero di prese atteso, se indicato.</summary>
     public int? ExpectedHolds { get; set; }

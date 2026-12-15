@@ -135,7 +135,8 @@ public static class SessionPipeline
 
             // panel.json per ultimo prima delle regioni: descrive il raster appena scritto.
             JsonFiles.WriteAtomic(Path.Combine(session.AnalysisDirectory, "panel.json"), panel);
-            var workspace = RegionWorkspace.Detect(session.AnalysisDirectory, raster, parameters.Regions, user.ExpectedHolds);
+            var workspace = RegionWorkspace.Detect(
+                session.AnalysisDirectory, raster, parameters.Regions, user.ExpectedHolds, mergeGlossyHoles: user.HasGlossyHolds);
             progress.Report("regioni", 1, "Regioni identificate");
             // Testo mostrato all'utente: decimali all'italiana e origine della scala leggibile.
             var scaleSource = panel.ScaleSource switch

@@ -278,6 +278,7 @@ public static class HoldExtractor
 
                 document.LastReconstruction = null;
                 document.ReconstructedWith = null;
+                document.StatusNotes = [];
                 document.AutoStatus = null;
                 document.PreviewOfReconstruction = null;
                 foreach (var stale in new[] { HoldDocument.FileNames.Recon, HoldDocument.FileNames.Metrics, HoldDocument.FileNames.View, HoldDocument.FileNames.Preview })

@@ -27,6 +27,9 @@ public static class Program
                                  [--session <cartella>] [--expected-holds <n>] [--min-height <mm>] [--min-area <mm2>]
                                  [--opening <mm>] [--cell <mm>] [--no-auto-cell] [--margin <mm>] [--glossy]
                                  [--scale-from long|short]
+          holds-splitter recompute <cartella> [--min-height <mm>] [--min-area <mm2>] [--opening <mm>]
+                                 (ricalcola le regioni dal raster salvato, annullabile; con le prese lucide
+                                 della sessione unisce le regioni separate da buchi senza dati)
           holds-splitter extract <cartella> [--only <id,id,...>] [--force]
           holds-splitter reconstruct <cartella> [--only <id,id,...>] [--parallel <n>] [--timeout-min <minuti>]
           holds-splitter export <cartella> --target <cartella> [--include-review]
@@ -71,6 +74,7 @@ public static class Program
             {
                 "inspect" => Inspect(line),
                 "analyze" => Analyze(line, options, cancellation.Token),
+                "recompute" => Recompute(line),
                 "extract" => Extract(line, cancellation.Token),
                 "reconstruct" => await ReconstructAsync(line, options, cancellation.Token).ConfigureAwait(false),
                 "export" => Export(line, cancellation.Token),
@@ -222,16 +226,71 @@ public static class Program
             Console.WriteLine($"AVVISO: {warning}");
         }
 
-        Console.WriteLine($"Regioni trovate: {regions.Regions.Count}{(regions.ExpectedComparison is null ? string.Empty : " — " + regions.ExpectedComparison)}");
-        Console.WriteLine("    id   larghezza×altezza mm   area mm²   h max mm   senza dati   note");
-        foreach (var region in regions.Regions)
-        {
-            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"  {region.Id,4}   {region.BoundsMm[2] - region.BoundsMm[0],8:0.0} × {region.BoundsMm[3] - region.BoundsMm[1],-8:0.0}   {region.AreaMm2,8:0}   {region.MaxHeightMm,8:0.0}   {region.NoDataFraction * 100,8:0.0}%   {(region.TouchesBorder ? "tocca il bordo" : string.Empty)}"));
-        }
-
+        PrintRegions(regions);
         Console.WriteLine($"Immagine delle regioni: {Path.Combine(result.AnalysisDirectory, RegionWorkspace.PreviewFile)}");
         progress.Done("analyze");
+        return 0;
+    }
+
+    private static void PrintRegions(RegionsDocument regions)
+    {
+        Console.WriteLine($"Regioni trovate: {regions.Regions.Count}{(regions.ExpectedComparison is null ? string.Empty : " — " + regions.ExpectedComparison)}");
+        Console.WriteLine("    id   x0–x1 mm        y0–y1 mm        area mm²   h max mm   senza dati   note");
+        foreach (var region in regions.Regions)
+        {
+            var notes = new List<string>();
+            if (region.TouchesBorder)
+            {
+                notes.Add("tocca il bordo");
+            }
+
+            if (region.AutoMerge is { } merge)
+            {
+                notes.Add(string.Create(CultureInfo.InvariantCulture,
+                    $"unita automaticamente da {merge.Parts} parti (buco {merge.HoleAreaMm2:0} mm², contorno su regioni {merge.RegionBoundaryFraction:0.000}): da verificare"));
+            }
+
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  {region.Id,4}   {region.BoundsMm[0],6:0.0}–{region.BoundsMm[2],-6:0.0}   {region.BoundsMm[1],6:0.0}–{region.BoundsMm[3],-6:0.0}   {region.AreaMm2,8:0}   {region.MaxHeightMm,8:0.0}   {region.NoDataFraction * 100,8:0.0}%   {string.Join("; ", notes)}"));
+        }
+    }
+
+    private static int Recompute(CommandLine line)
+    {
+        var directory = SinglePositional(line, "<cartella della sessione>");
+        var progress = new ConsoleProgress();
+        var session = OpenSession(directory, progress);
+        var current = session.Document.Parameters.Regions;
+        var parameters = new RegionParameters
+        {
+            MinHeightMm = line.Number("--min-height") ?? current.MinHeightMm,
+            MinAreaMm2 = line.Number("--min-area") ?? current.MinAreaMm2,
+            OpeningMm = line.Number("--opening") ?? current.OpeningMm,
+        };
+        line.RejectUnknown();
+        if (!(parameters.MinHeightMm > 0) || !(parameters.MinAreaMm2 > 0) || !(parameters.OpeningMm >= 0) || parameters.OpeningMm > 50)
+        {
+            throw new ArgumentException("Parametri non validi: sporgenza e area minime positive, apertura tra 0 e 50 mm.");
+        }
+
+        var glossy = session.Document.User.HasGlossyHolds;
+        progress.Info(glossy
+            ? "Prese lucide attive: le regioni separate da buchi senza dati vengono unite"
+            : "Prese lucide non attive: identificazione senza unione dei buchi");
+        var workspace = RegionWorkspace.Load(session.AnalysisDirectory);
+        var before = workspace.Document.Regions.Count;
+        workspace.Recompute(parameters, glossy);
+        session.Document.Parameters.Regions = parameters;
+        session.Save();
+        session.InvalidateAfter(Stages.Analysis);
+        Console.WriteLine($"Operazione: {workspace.Document.LastOperation} (regioni prima {before}, ora {workspace.Document.Regions.Count}; annullabile dall'interfaccia)");
+        PrintRegions(workspace.Document);
+        foreach (var notice in workspace.AutoMergeNotices())
+        {
+            Console.WriteLine($"AVVISO: {notice}");
+        }
+
+        progress.Done("recompute");
         return 0;
     }
 
@@ -288,6 +347,11 @@ public static class Program
             foreach (var reason in hold.StatusReasons)
             {
                 Console.WriteLine($"         {reason}");
+            }
+
+            foreach (var note in hold.StatusNotes)
+            {
+                Console.WriteLine($"         nota: {note}");
             }
 
             if (outcome.Status == HoldStatus.Failed && !string.IsNullOrWhiteSpace(outcome.Run.Message))

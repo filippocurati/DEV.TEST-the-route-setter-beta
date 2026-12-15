@@ -76,6 +76,39 @@ public sealed class HoldApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var patched = await patch.Json();
         Assert.Equal("Presa rivista", (string?)patched["name"]);
         Assert.True((bool)patched["pendingChanges"]!);
+        Assert.Equal(4, patched["pendingChangeList"]!.AsArray().Count);
+
+        // Zona lucida come superficie tesa: fuori dai limiti → 422; "annulla le modifiche" torna all'ultima ricostruzione.
+        foreach (var bad in new object[]
+        {
+            new { glossyFill = new { mode = "sempre" } },
+            new { glossyFill = new { islands = "tutte" } },
+            new { glossyFill = new { coverageThreshold = 0.99 } },
+            new { glossyFill = new { coverageWindowMm = 1.0 } },
+            new { glossyFill = new { surface = "sferica" } },
+        })
+        {
+            var rejected = await client.PatchAsJsonAsync($"/api/sessions/{id}/holds/{hid}", bad);
+            Assert.Equal((HttpStatusCode)422, rejected.StatusCode);
+            Assert.Contains("zona lucida", (string?)(await rejected.Json())["error"] ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var glossyPatch = await (await client.PatchAsJsonAsync($"/api/sessions/{id}/holds/{hid}", new { glossyFill = new { mode = "on", islands = "discard", surface = "biharmonic" } })).Json();
+        Assert.Equal("biharmonic", (string?)glossyPatch["settings"]!["glossyFill"]!["surface"]);
+        Assert.True((bool)glossyPatch["glossyFillActive"]!);
+        Assert.Equal("discard", (string?)glossyPatch["settings"]!["glossyFill"]!["islands"]);
+        Assert.Equal(5, glossyPatch["pendingChangeList"]!.AsArray().Count);
+        var reverted = await (await client.PatchAsJsonAsync($"/api/sessions/{id}/holds/{hid}", new { revertToLastReconstruction = true })).Json();
+        Assert.False((bool)reverted["pendingChanges"]!);
+        Assert.NotEqual(2.5, (double)reverted["settings"]!["cutHeightMm"]!);
+        patch = await client.PatchAsJsonAsync($"/api/sessions/{id}/holds/{hid}", new
+        {
+            cutHeightMm = 2.5,
+            smoothingIterations = 4,
+            targetTriangles = 16000,
+            corrections = new[] { new { mode = "fill", center = new[] { 1.0, 2.0, 10.0 }, radiusMm = 4.0 } },
+        });
+        Assert.True((bool)(await patch.Json())["pendingChanges"]!);
 
         // Ricostruzione singola: applica i parametri e i ritocchi.
         var requestsBefore = factory.Worker.Requests.Count;

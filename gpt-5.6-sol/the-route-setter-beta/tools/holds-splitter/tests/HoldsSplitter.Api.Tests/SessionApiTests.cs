@@ -17,6 +17,46 @@ public sealed class SessionApiTests(ApiFactory factory) : IClassFixture<ApiFacto
         await (await client.GetAsync($"/api/sessions/{id}/analysis/regions.json")).Json();
 
     [Fact]
+    public async Task GlossyRecomputeAndAddWithContainedRegions()
+    {
+        using var client = factory.CreateClient();
+        var id = await ApiCalls.CreateAnalyzedSession(client, factory.ModelPath, "Prese lucide e aggiungi");
+        Assert.False((bool)(await Regions(client, id))["mergeGlossyHoles"]!);
+
+        // "Ricalcola" usa l'impostazione "prese lucide" della sessione, non un parametro del client.
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/sessions/{id}", new { hasGlossyHolds = true })).StatusCode);
+        var recompute = await client.PostAsJsonAsync($"/api/sessions/{id}/regions/ops", new
+        {
+            op = "recompute",
+            parameters = new { minHeightMm = 4.0, minAreaMm2 = 300.0, openingMm = 1.0 },
+        });
+        Assert.Equal(HttpStatusCode.OK, recompute.StatusCode);
+        var recomputed = await recompute.Json();
+        Assert.True((bool)recomputed["regions"]!["mergeGlossyHoles"]!);
+        Assert.NotNull(recomputed["notices"]); // il modello sintetico non ha buchi da unire: nessun avviso
+
+        // "Aggiungi" attorno a una regione intera: la regione viene incorporata nella nuova.
+        var regions = recomputed["regions"]!["regions"]!.AsArray();
+        var target = regions[0]!;
+        var targetId = (int)target["id"]!;
+        var b = target["boundsMm"]!.AsArray().Select(value => (double)value!).ToArray();
+        var add = await client.PostAsJsonAsync($"/api/sessions/{id}/regions/ops", new
+        {
+            op = "add",
+            points = new[] { new { x = b[0] - 3, y = b[1] - 3 }, new { x = b[2] + 3, y = b[1] - 3 }, new { x = b[2] + 3, y = b[3] + 3 }, new { x = b[0] - 3, y = b[3] + 3 } },
+        });
+        Assert.Equal(HttpStatusCode.OK, add.StatusCode);
+        var added = await add.Json();
+        Assert.Contains("incorporat", (string?)added["operation"]);
+        Assert.DoesNotContain(added["regions"]!["regions"]!.AsArray(), region => (int)region!["id"]! == targetId);
+        Assert.Equal(regions.Count, added["regions"]!["regions"]!.AsArray().Count);
+
+        // Annulla: la regione incorporata torna com'era.
+        var undo = await (await client.PostAsync($"/api/sessions/{id}/regions/undo", null)).Json();
+        Assert.Contains(undo["regions"]!["regions"]!.AsArray(), region => (int)region!["id"]! == targetId);
+    }
+
+    [Fact]
     public async Task CreateAnalyzeEditUndoAndReopen()
     {
         using var client = factory.CreateClient();

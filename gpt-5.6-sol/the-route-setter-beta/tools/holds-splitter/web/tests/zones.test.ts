@@ -16,7 +16,10 @@ import {
   describeProposal,
   floodFill,
   groupedIndex,
+  hasFlaggedVertex,
+  labelsFromFilled,
   labelsFromReconstructed,
+  labelsFromVertexFlags,
   linearToLab,
   majoritySmooth,
   parseSmoothing,
@@ -511,6 +514,66 @@ describe('levigatura della zona lucida', () => {
     expect(appearanceFromInfo({ ...info, glossySmoothingIterations: undefined })!.smoothing).toBe(0);
     const zones = { state: 'valid' as const, used: true, glossyFraction: 0.4, source: 'manuale', updatedAt: '2026-12-10T10:00:00Z' };
     expect(previewKey({ version: 'v1', zones: { ...zones, glossySmoothingIterations: 8 } })).not.toBe(previewKey({ version: 'v1', zones }));
+  });
+});
+
+describe('lucido dalla zona riempita', () => {
+  it('lucido i triangoli sopra la zona resa superficie tesa, base esclusa, isole tolte; i vertici ricostruiti non contano', () => {
+    const { positions, index } = noisyBandIngot();
+    const mesh = buildZoneMesh(positions, index);
+    const vertexCount = positions.length / 3;
+    const filled = new Float32Array(vertexCount);
+    const reconstructed = new Float32Array(vertexCount).fill(1);
+    for (let v = 0; v < vertexCount - 1; v++) {
+      const i = v % 25;
+      const j = Math.floor(v / 25);
+      if (i >= 10 && i <= 14 && j >= 2 && j <= 10 && positions[v * 3 + 2] > 0) filled[v] = 1;
+    }
+    filled[4 * 25 + 4] = 1; // isola: un solo vertice nel grip
+    const labels = labelsFromFilled(positions, index, filled, mesh.adjacency, 1e-3);
+    // Stessa regola di "lucido dove manca la scansione", ma sulla proprietà "filled".
+    expect(Array.from(labels)).toEqual(Array.from(labelsFromVertexFlags(positions, index, filled, mesh.adjacency, 1e-3)));
+    expect(Array.from(labels)).not.toEqual(Array.from(labelsFromReconstructed(positions, index, reconstructed, mesh.adjacency, 1e-3)));
+    const triangleCount = index.length / 3;
+    const at = (t: number) => [0, 1, 2].map((k) => index[t * 3 + k]);
+    for (let t = 0; t < triangleCount; t++) {
+      const vertices = at(t);
+      if (vertices.every((v) => positions[v * 3 + 2] === 0)) expect(labels[t]).toBe(GRIP);
+      if (vertices.some((v) => v === 4 * 25 + 4)) expect(labels[t]).toBe(GRIP);
+      const inside = vertices.every((v) => v % 25 >= 11 && v % 25 <= 13 && Math.floor(v / 25) >= 3 && Math.floor(v / 25) <= 9);
+      if (inside) expect(labels[t]).toBe(GLOSSY);
+    }
+    expect(hasFlaggedVertex(filled)).toBe(true);
+    expect(hasFlaggedVertex(new Float32Array(4))).toBe(false);
+    expect(hasFlaggedVertex(null)).toBe(false);
+  });
+
+  it('il visualizzatore legge _FILLED (minuscolo dal caricatore) e lo mostra in "parti ricostruite"; senza attributo resta null', () => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, 0.01, 0.01, 0, 0.01, 0, 0.01, 0.01]), 3));
+    geometry.setAttribute('_reconstructed', new BufferAttribute(new Float32Array([1, 0, 0]), 1));
+    geometry.setAttribute('_filled', new BufferAttribute(new Float32Array([0, 1, 0]), 1));
+    geometry.setIndex([0, 1, 2]);
+    const scan = new BufferAttribute(new Float32Array(9).fill(0.5), 3);
+    geometry.setAttribute('color', scan);
+    geometry.userData.scanColor = scan;
+    const mesh = new Mesh(geometry, new MeshStandardMaterial());
+    const root = new Group();
+    root.add(mesh);
+    const model: LoadedHold = { root, meshes: [mesh], min: { x: 0, y: 0, z: 0 }, max: { x: 0.01, y: 0.01, z: 0.01 } };
+    expect(Array.from(zoneData(model)!.filled!)).toEqual([0, 1, 0]);
+    applyColorMode(model, 'reconstructed', null);
+    const colors = (mesh.geometry as BufferGeometry).getAttribute('color');
+    // Vertice 0 ricostruito (arancio), 1 zona tesa (verde acqua), 2 misurato (grigio).
+    expect(colors.getX(0)).toBeCloseTo(0.9);
+    expect(colors.getY(1)).toBeCloseTo(0.55);
+    expect(colors.getX(1)).toBeCloseTo(0);
+    expect(colors.getX(2)).toBeCloseTo(0.55);
+
+    const plain = new BufferGeometry();
+    plain.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+    const plainMesh = new Mesh(plain, new MeshStandardMaterial());
+    expect(zoneData({ root: new Group(), meshes: [plainMesh], min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 0 } })!.filled).toBeNull();
   });
 });
 

@@ -145,7 +145,12 @@ public sealed record RegionOperationRequest
 /// <param name="Regions">Documento delle regioni aggiornato.</param>
 /// <param name="UndoDepth">Operazioni annullabili.</param>
 /// <param name="UndoOperation">Operazione che verrebbe annullata.</param>
-public sealed record RegionOperationResponse(string Operation, IReadOnlyList<int> ResultIds, RegionsDocument Regions, int UndoDepth, string? UndoOperation);
+/// <param name="Notices">
+/// Avvisi dell'operazione da mostrare all'utente: regioni rimaste separate dopo "aggiungi", regioni unite
+/// automaticamente attraverso buchi senza dati dopo "ricalcola" con le prese lucide.
+/// </param>
+public sealed record RegionOperationResponse(
+    string Operation, IReadOnlyList<int> ResultIds, RegionsDocument Regions, int UndoDepth, string? UndoOperation, IReadOnlyList<string>? Notices = null);
 
 /// <summary>Correzione del pannello (§6.2, §6.3). Ogni richiesta valida riesegue l'analisi.</summary>
 public sealed record PanelCorrectionRequest

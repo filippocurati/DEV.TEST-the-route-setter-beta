@@ -50,6 +50,43 @@ public sealed class ReconstructionMetrics
     /// </summary>
     public double? PeakMemoryMb { get; set; }
 
+    /// <summary>Esito del passo facoltativo "zona lucida come superficie tesa"; assente nelle metriche precedenti.</summary>
+    public GlossyFillMetrics? GlossyFill { get; set; }
+
+    /// <summary>Altri campi.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    /// <summary>
+    /// Quota di superficie inventata che conta per lo stato automatico: fuori dalla zona riempita se il passo della
+    /// zona lucida è stato applicato (la superficie tesa è voluta), altrimenti <see cref="ReconstructedAreaRatio"/>.
+    /// </summary>
+    [JsonIgnore]
+    public double ReconstructedAreaRatioForStatus =>
+        GlossyFill is { Applied: true, ReconstructedAreaRatioOutsideFill: { } outside } ? outside : ReconstructedAreaRatio;
+}
+
+/// <summary>Blocco <c>glossyFill</c> di <c>metrics.json</c> (solo i campi usati da C#; gli altri restano in <see cref="Extra"/>).</summary>
+public sealed class GlossyFillMetrics
+{
+    /// <summary>Vero se il passo era acceso.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Vero se è stata trovata e riempita almeno una zona.</summary>
+    public bool? Applied { get; set; }
+
+    /// <summary>Area in pianta della zona riempita, mm².</summary>
+    public double? AreaMm2 { get; set; }
+
+    /// <summary>Quota della superficie (sopra il taglio) coperta da triangoli della zona riempita.</summary>
+    public double? FilledSurfaceAreaRatio { get; set; }
+
+    /// <summary>Quota della superficie (sopra il taglio) inventata fuori dalla zona riempita.</summary>
+    public double? ReconstructedAreaRatioOutsideFill { get; set; }
+
+    /// <summary>Quota dei vertici marcati <c>filled</c>.</summary>
+    public double? FilledVertexRatio { get; set; }
+
     /// <summary>Altri campi.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -201,9 +238,11 @@ public static class HoldReconstructor
         var directory = Path.Combine(sessionDirectory, "holds", holdId.ToString(CultureInfo.InvariantCulture));
         var holdPath = Path.Combine(directory, HoldDocument.FileNames.Hold);
         var hold = JsonFiles.Read<HoldDocument>(holdPath);
+        var sessionGlossy = ReadSessionGlossy(sessionDirectory);
         var settings = hold.Reconstruction.Clone();
+        settings.GlossyFillEnabled = settings.GlossyFillActive(sessionGlossy);
         var paramsPath = Path.Combine(directory, HoldDocument.FileNames.Params);
-        JsonFiles.WriteAtomic(paramsPath, BuildParams(hold));
+        JsonFiles.WriteAtomic(paramsPath, BuildParams(hold, sessionGlossy));
         var reconPath = Path.Combine(directory, HoldDocument.FileNames.Recon);
         var metricsPath = Path.Combine(directory, HoldDocument.FileNames.Metrics);
 
@@ -262,12 +301,13 @@ public static class HoldReconstructor
 
         SafeFile.TryDelete(Path.Combine(directory, HoldDocument.FileNames.View));
         run.FinishedAt = DateTimeOffset.UtcNow;
-        var (status, reasons) = DecideStatus(hold, run, metrics, File.Exists(reconPath));
+        var (status, reasons, notes) = DecideStatus(hold, run, metrics, File.Exists(reconPath));
         hold = JsonFiles.Read<HoldDocument>(holdPath);
         hold.LastReconstruction = run;
         hold.ReconstructedWith = settings;
         hold.AutoStatus = status;
         hold.StatusReasons = reasons;
+        hold.StatusNotes = notes;
         if (!hold.StatusSetByUser)
         {
             hold.Status = status;
@@ -284,20 +324,24 @@ public static class HoldReconstructor
     public const string NewMetricsFile = "metrics.new.json";
 
     /// <summary>
-    /// Stato automatico: "da rivedere" se una verifica fallisce, se <c>reconstructedAreaRatio</c> supera 0,15,
-    /// se la regione ha più del 10% di celle senza dati o tocca il bordo del pannello; altrimenti "valida".
+    /// Stato automatico: "da rivedere" se una verifica fallisce, se la superficie ricostruita supera 0,15, se la
+    /// regione ha più del 10% di celle senza dati o tocca il bordo del pannello; altrimenti "valida". Se il passo della
+    /// zona lucida è stato applicato, la superficie della zona riempita è voluta: la soglia vale per la sola superficie
+    /// inventata fuori dalla zona (<see cref="ReconstructionMetrics.ReconstructedAreaRatioForStatus"/>) e l'area riempita
+    /// è riportata come nota informativa (<paramref name="hold"/>.StatusNotes), che non cambia lo stato.
     /// </summary>
-    public static (HoldStatus Status, List<string> Reasons) DecideStatus(HoldDocument hold, ReconstructionRun run, ReconstructionMetrics? metrics, bool meshWritten)
+    public static (HoldStatus Status, List<string> Reasons, List<string> Notes) DecideStatus(HoldDocument hold, ReconstructionRun run, ReconstructionMetrics? metrics, bool meshWritten)
     {
         var reasons = new List<string>();
+        var notes = new List<string>();
         if (run.TimedOut)
         {
-            return (HoldStatus.Failed, ["tempo massimo scaduto"]);
+            return (HoldStatus.Failed, ["tempo massimo scaduto"], notes);
         }
 
         if (run.ExitCode is not (0 or 2) || !meshWritten || metrics is null)
         {
-            return (HoldStatus.Failed, [$"ricostruzione fallita (codice {run.ExitCode})"]);
+            return (HoldStatus.Failed, [$"ricostruzione fallita (codice {run.ExitCode})"], notes);
         }
 
         if (run.ExitCode == 2 || !metrics.ChecksPassed)
@@ -305,10 +349,23 @@ public static class HoldReconstructor
             reasons.Add("verifiche fallite: " + string.Join(", ", metrics.FailedChecks));
         }
 
-        if (metrics.ReconstructedAreaRatio > MaxReconstructedAreaRatio)
+        var glossy = metrics.GlossyFill;
+        var filledApplied = glossy is { Applied: true, ReconstructedAreaRatioOutsideFill: not null };
+        var ratio = metrics.ReconstructedAreaRatioForStatus;
+        if (ratio > MaxReconstructedAreaRatio)
         {
-            reasons.Add(string.Format(ItalianNumbers.Format, "superficie ricostruita {0:0.0}% (oltre il {1:0}%)",
-                metrics.ReconstructedAreaRatio * 100, MaxReconstructedAreaRatio * 100));
+            reasons.Add(string.Format(ItalianNumbers.Format,
+                filledApplied ? "superficie ricostruita fuori dalla zona lucida {0:0.0}% (oltre il {1:0}%)" : "superficie ricostruita {0:0.0}% (oltre il {1:0}%)",
+                ratio * 100, MaxReconstructedAreaRatio * 100));
+        }
+
+        if (glossy is { Enabled: true })
+        {
+            notes.Add(glossy.Applied == true
+                ? string.Format(ItalianNumbers.Format,
+                    "zona lucida resa superficie tesa: {0:0.0}% della superficie ({1:#,0} mm² in pianta), esclusa dalla soglia del {2:0}% della superficie ricostruita",
+                    (glossy.FilledSurfaceAreaRatio ?? 0) * 100, glossy.AreaMm2 ?? 0, MaxReconstructedAreaRatio * 100)
+                : "zona lucida come superficie tesa accesa, ma nessuna zona poco coperta trovata: ricostruzione normale");
         }
 
         if (hold.NoDataFraction > MaxNoDataFraction)
@@ -322,7 +379,20 @@ public static class HoldReconstructor
             reasons.Add("la regione tocca il bordo del pannello");
         }
 
-        return (reasons.Count == 0 ? HoldStatus.Valid : HoldStatus.ToReview, reasons);
+        return (reasons.Count == 0 ? HoldStatus.Valid : HoldStatus.ToReview, reasons, notes);
+    }
+
+    /// <summary>Impostazione "prese lucide" della sessione (falso se <c>session.json</c> manca o non si legge).</summary>
+    public static bool ReadSessionGlossy(string sessionDirectory)
+    {
+        try
+        {
+            return JsonFiles.ReadIfExists<Sessions.SessionDocument>(Path.Combine(sessionDirectory, Sessions.SessionStore.FileName))?.User.HasGlossyHolds ?? false;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Testo italiano di uno stato.</summary>
@@ -335,10 +405,15 @@ public static class HoldReconstructor
         _ => "fallita",
     };
 
-    /// <summary>Contenuto di <c>params.json</c> per il worker.</summary>
-    public static Dictionary<string, object?> BuildParams(HoldDocument hold)
+    /// <summary>
+    /// Contenuto di <c>params.json</c> per il worker. <paramref name="sessionGlossy"/> è "prese lucide" della sessione:
+    /// risolve il modo <c>auto</c> della zona lucida. Con il passo spento <c>glossyFill</c> è <c>null</c> (il worker
+    /// ricostruisce come prima del passo).
+    /// </summary>
+    public static Dictionary<string, object?> BuildParams(HoldDocument hold, bool sessionGlossy = false)
     {
         var settings = hold.Reconstruction;
+        var glossy = settings.GlossyFillOrDefault;
         return new Dictionary<string, object?>
         {
             ["holdId"] = hold.RegionId,
@@ -357,6 +432,16 @@ public static class HoldReconstructor
                 ["mode"] = correction.Mode,
             }).ToList(),
             ["fallbackColorSrgb"] = hold.MeanColorSrgb,
+            ["glossyFill"] = settings.GlossyFillActive(sessionGlossy)
+                ? new Dictionary<string, object>
+                {
+                    ["enabled"] = true,
+                    ["islands"] = glossy.Islands,
+                    ["coverageThreshold"] = glossy.CoverageThreshold,
+                    ["coverageWindowMm"] = glossy.CoverageWindowMm,
+                    ["surface"] = glossy.Surface,
+                }
+                : null,
         };
     }
 }

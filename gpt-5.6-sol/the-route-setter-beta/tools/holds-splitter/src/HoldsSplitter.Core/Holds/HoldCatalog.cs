@@ -81,8 +81,32 @@ public sealed class HoldSummary
     /// <summary>Parametri di ricostruzione correnti (compresi i ritocchi non ancora applicati).</summary>
     public ReconstructionSettings? Settings { get; init; }
 
-    /// <summary>Vero se i parametri sono cambiati dopo l'ultima ricostruzione: serve "ricostruisci".</summary>
+    /// <summary>Parametri dell'ultima ricostruzione (con <c>glossyFillEnabled</c>, il valore effettivo del passo).</summary>
+    public ReconstructionSettings? ReconstructedWith { get; init; }
+
+    /// <summary>
+    /// Vero se la prossima ricostruzione userebbe il passo della zona lucida (modo della presa risolto con "prese
+    /// lucide" della sessione).
+    /// </summary>
+    public bool GlossyFillActive { get; init; }
+
+    /// <summary>Vero se i parametri effettivi sono cambiati dopo l'ultima ricostruzione: serve "rigenera la presa".</summary>
     public bool PendingChanges { get; init; }
+
+    /// <summary>Elenco in italiano di cosa è cambiato rispetto all'ultima ricostruzione (vuoto se nulla).</summary>
+    public IReadOnlyList<string> PendingChangeList { get; init; } = [];
+
+    /// <summary>Note informative dell'ultima ricostruzione (non cambiano lo stato).</summary>
+    public IReadOnlyList<string> StatusNotes { get; init; } = [];
+
+    /// <summary>Esito del passo della zona lucida nell'ultima ricostruzione, se era acceso.</summary>
+    public GlossyFillMetrics? GlossyFill { get; init; }
+
+    /// <summary>Quota di superficie inventata usata dallo stato automatico (fuori dalla zona riempita, se applicata).</summary>
+    public double? ReconstructedAreaRatioForStatus { get; init; }
+
+    /// <summary>Unione automatica della regione attraverso un buco senza dati (prese lucide), da verificare.</summary>
+    public AutoMergeInfo? AutoMerge { get; init; }
 
     /// <summary>Vero se c'è l'anteprima della ricostruzione attuale.</summary>
     public bool HasPreview { get; init; }
@@ -158,6 +182,33 @@ public sealed class HoldPatch
 
     /// <summary>Elenco completo delle correzioni locali (sostituisce il precedente).</summary>
     public List<LocalCorrection>? Corrections { get; set; }
+
+    /// <summary>Zona lucida come superficie tesa: campi nulli = invariati.</summary>
+    public GlossyFillPatch? GlossyFill { get; set; }
+
+    /// <summary>
+    /// Vero per tornare ai parametri dell'ultima ricostruzione ("Annulla le modifiche"): applicato prima degli altri campi.
+    /// </summary>
+    public bool? RevertToLastReconstruction { get; set; }
+}
+
+/// <summary>Ritocco della zona lucida come superficie tesa: campi nulli = invariati.</summary>
+public sealed class GlossyFillPatch
+{
+    /// <summary><c>auto</c> (segue "prese lucide" della sessione), <c>on</c> o <c>off</c>.</summary>
+    public string? Mode { get; set; }
+
+    /// <summary><c>coherent</c>, <c>discard</c> o <c>keep</c>.</summary>
+    public string? Islands { get; set; }
+
+    /// <summary><c>membrane</c> (piana o tesa) o <c>biharmonic</c> (curva o bombata).</summary>
+    public string? Surface { get; set; }
+
+    /// <summary>Soglia di copertura (0,1–0,9).</summary>
+    public double? CoverageThreshold { get; set; }
+
+    /// <summary>Finestra di copertura, mm (3–15).</summary>
+    public double? CoverageWindowMm { get; set; }
 }
 
 /// <summary>
@@ -194,6 +245,18 @@ public static class HoldCatalog
 
         /// <summary>Distanza massima del centro di una correzione dall'origine della presa, mm.</summary>
         public const double MaxCenterDistanceMm = 1000;
+
+        /// <summary>Soglia di copertura minima della zona lucida.</summary>
+        public const double MinCoverageThreshold = 0.1;
+
+        /// <summary>Soglia di copertura massima della zona lucida.</summary>
+        public const double MaxCoverageThreshold = 0.9;
+
+        /// <summary>Finestra di copertura minima, mm (il worker non scende sotto 3 celle di 1 mm).</summary>
+        public const double MinCoverageWindowMm = 3;
+
+        /// <summary>Finestra di copertura massima, mm.</summary>
+        public const double MaxCoverageWindowMm = 15;
     }
 
     /// <summary>Cartella di una presa.</summary>
@@ -228,6 +291,7 @@ public static class HoldCatalog
                 NoDataFraction = region.NoDataFraction,
                 TouchesBorder = region.TouchesBorder,
                 ScanColorSrgb = region.MeanColorSrgb,
+                AutoMerge = region.AutoMerge,
                 SizeMm = [Math.Round(region.BoundsMm[2] - region.BoundsMm[0], 2), Math.Round(region.BoundsMm[3] - region.BoundsMm[1], 2), Math.Round(region.MaxHeightMm, 2)],
             };
         }
@@ -244,6 +308,7 @@ public static class HoldCatalog
         var zonesUsed = glossyEnabled && zones?.State == ZonesState.Valid;
         var zonesBlockExport = glossyEnabled && zones?.State == ZonesState.Stale;
         var appearanceKey = zonesUsed ? $"zone:{zones!.Document!.Revision}" : string.Empty;
+        var pendingList = hold.LastReconstruction is null ? new List<string>() : hold.Reconstruction.DifferencesFrom(hold.ReconstructedWith, glossyEnabled);
         return new HoldSummary
         {
             Id = region.Id,
@@ -268,7 +333,14 @@ public static class HoldCatalog
             FinalColorSrgb = metrics?.MeanColorSrgb ?? metrics?.MeanColorLinear.Select(value => (int)ColorSpace.LinearToSrgbByte((float)value)).ToArray(),
             FinalColorLinear = metrics?.MeanColorLinear,
             Settings = hold.Reconstruction,
-            PendingChanges = hold.LastReconstruction is not null && !hold.Reconstruction.SameAs(hold.ReconstructedWith),
+            ReconstructedWith = hold.ReconstructedWith,
+            GlossyFillActive = hold.Reconstruction.GlossyFillActive(glossyEnabled),
+            PendingChanges = pendingList.Count > 0,
+            PendingChangeList = pendingList,
+            StatusNotes = hold.StatusNotes,
+            GlossyFill = metrics?.GlossyFill is { Enabled: true } glossyMetrics ? glossyMetrics : null,
+            ReconstructedAreaRatioForStatus = metrics?.ReconstructedAreaRatioForStatus,
+            AutoMerge = region.AutoMerge,
             HasPreview = hold.HasCurrentPreview(directory, appearanceKey),
             Version = hold.LastReconstruction is { } run ? run.FinishedAt.UtcTicks.ToString(CultureInfo.InvariantCulture) : "0",
             LastReconstruction = hold.LastReconstruction,
@@ -291,12 +363,18 @@ public static class HoldCatalog
     /// <summary>
     /// Applica un ritocco a <c>hold.json</c> (nome, stato, parametri, correzioni locali). Solleva
     /// <see cref="ArgumentException"/> con un messaggio in italiano se un valore non è valido; in quel caso nulla cambia.
-    /// I parametri valgono dalla prossima ricostruzione.
+    /// I parametri valgono dalla prossima ricostruzione. <paramref name="sessionGlossy"/> ("prese lucide" della sessione)
+    /// serve solo a <see cref="HoldPatch.RevertToLastReconstruction"/>, per ritrovare la scelta della zona lucida.
     /// </summary>
-    public static HoldDocument ApplyPatch(string holdDirectory, HoldPatch patch)
+    public static HoldDocument ApplyPatch(string holdDirectory, HoldPatch patch, bool sessionGlossy = false)
     {
         var path = Path.Combine(holdDirectory, HoldDocument.FileNames.Hold);
         var hold = JsonFiles.Read<HoldDocument>(path);
+        if (patch.RevertToLastReconstruction == true)
+        {
+            hold.Reconstruction = RevertedSettings(hold, sessionGlossy);
+        }
+
         if (patch.Name is not null)
         {
             var name = patch.Name.Trim();
@@ -344,6 +422,11 @@ public static class HoldCatalog
             settings.Corrections = ValidateCorrections(corrections);
         }
 
+        if (patch.GlossyFill is { } glossyPatch)
+        {
+            settings.GlossyFill = ValidateGlossyFill(settings.GlossyFillOrDefault.Clone(), glossyPatch);
+        }
+
         if (patch.Status is { } status)
         {
             ApplyStatus(hold, status, File.Exists(Path.Combine(holdDirectory, HoldDocument.FileNames.Recon)));
@@ -351,6 +434,96 @@ public static class HoldCatalog
 
         JsonFiles.WriteAtomic(path, hold);
         return hold;
+    }
+
+    /// <summary>
+    /// Parametri dell'ultima ricostruzione da rimettere come attuali ("Annulla le modifiche"). La scelta della zona
+    /// lucida torna quella di allora se con la sessione di oggi dà lo stesso valore effettivo; altrimenti (ad esempio
+    /// modo <c>auto</c> e "prese lucide" cambiato dopo) diventa esplicita, accesa o spenta come allora. Senza
+    /// ricostruzione registrata i parametri restano quelli attuali.
+    /// </summary>
+    public static ReconstructionSettings RevertedSettings(HoldDocument hold, bool sessionGlossy)
+    {
+        if (hold.ReconstructedWith is not { } run)
+        {
+            return hold.Reconstruction;
+        }
+
+        var reverted = run.Clone();
+        var enabledThen = run.GlossyFillUsed;
+        reverted.GlossyFillEnabled = null;
+        var glossy = run.GlossyFill?.Clone() ?? (run.GlossyFillEnabled is not null ? new GlossyFillSettings() : new GlossyFillSettings
+        {
+            // Ricostruzione precedente al passo: spento, gli altri valori restano quelli scelti ora.
+            Mode = GlossyFillSettings.ModeOff,
+            Islands = hold.Reconstruction.GlossyFillOrDefault.Islands,
+            CoverageThreshold = hold.Reconstruction.GlossyFillOrDefault.CoverageThreshold,
+            CoverageWindowMm = hold.Reconstruction.GlossyFillOrDefault.CoverageWindowMm,
+            Surface = hold.Reconstruction.GlossyFillOrDefault.Surface,
+        });
+        if (GlossyFillSettings.Resolve(glossy.Mode, sessionGlossy) != enabledThen)
+        {
+            glossy.Mode = enabledThen ? GlossyFillSettings.ModeOn : GlossyFillSettings.ModeOff;
+        }
+
+        reverted.GlossyFill = glossy;
+        return reverted;
+    }
+
+    /// <summary>Controlla e applica il ritocco della zona lucida (422 dall'API se un valore non è valido).</summary>
+    public static GlossyFillSettings ValidateGlossyFill(GlossyFillSettings current, GlossyFillPatch patch)
+    {
+        if (patch.Mode is { } mode)
+        {
+            if (!GlossyFillSettings.Modes.Contains(mode))
+            {
+                throw new ArgumentException("Zona lucida: il modo deve essere 'auto' (segue \"prese lucide\" della sessione), 'on' o 'off'.");
+            }
+
+            current.Mode = mode;
+        }
+
+        if (patch.Islands is { } islands)
+        {
+            if (!GlossyFillSettings.IslandModes.Contains(islands))
+            {
+                throw new ArgumentException("Zona lucida: le isole devono essere 'coherent', 'discard' o 'keep'.");
+            }
+
+            current.Islands = islands;
+        }
+
+        if (patch.Surface is { } surface)
+        {
+            if (!GlossyFillSettings.SurfaceModes.Contains(surface))
+            {
+                throw new ArgumentException("Zona lucida: la superficie deve essere 'membrane' (piana o tesa) o 'biharmonic' (curva o bombata).");
+            }
+
+            current.Surface = surface;
+        }
+
+        if (patch.CoverageThreshold is { } threshold)
+        {
+            if (!double.IsFinite(threshold) || threshold < Limits.MinCoverageThreshold || threshold > Limits.MaxCoverageThreshold)
+            {
+                throw new ArgumentException(string.Format(ItalianNumbers.Format, "Zona lucida: la soglia di copertura deve essere tra {0:0.0} e {1:0.0}.", Limits.MinCoverageThreshold, Limits.MaxCoverageThreshold));
+            }
+
+            current.CoverageThreshold = Math.Round(threshold, 2);
+        }
+
+        if (patch.CoverageWindowMm is { } window)
+        {
+            if (!double.IsFinite(window) || window < Limits.MinCoverageWindowMm || window > Limits.MaxCoverageWindowMm)
+            {
+                throw new ArgumentException(string.Format(ItalianNumbers.Format, "Zona lucida: la finestra di copertura deve essere tra {0:0} e {1:0} mm.", Limits.MinCoverageWindowMm, Limits.MaxCoverageWindowMm));
+            }
+
+            current.CoverageWindowMm = Math.Round(window, 1);
+        }
+
+        return current;
     }
 
     /// <summary>Controlla e normalizza le correzioni locali (centro arrotondato al centesimo di mm).</summary>

@@ -124,6 +124,15 @@ export interface RegionInfo {
   noDataFraction: number;
   touchesBorder: boolean;
   labelCellIj: number[];
+  /** Presente se la regione è nata dall'unione automatica attraverso un buco senza dati (prese lucide): da verificare. */
+  autoMerge?: AutoMergeInfo | null;
+}
+
+/** Unione automatica di più regioni attraverso un buco senza dati. */
+export interface AutoMergeInfo {
+  parts: number;
+  holeAreaMm2: number;
+  regionBoundaryFraction: number;
 }
 
 export interface RegionsDocument {
@@ -131,6 +140,8 @@ export interface RegionsDocument {
   revision: number;
   lastOperation: string;
   parameters: RegionParameters;
+  /** Vero se l'ultima identificazione automatica ha unito le regioni separate da buchi senza dati (prese lucide). */
+  mergeGlossyHoles?: boolean;
   expectedHolds?: number | null;
   expectedComparison?: string | null;
   regions: RegionInfo[];
@@ -142,6 +153,8 @@ export interface RegionOperationResponse {
   regions: RegionsDocument;
   undoDepth: number;
   undoOperation?: string | null;
+  /** Avvisi dell'operazione: regioni rimaste separate dopo "aggiungi", regioni unite automaticamente dopo "ricalcola". */
+  notices?: string[] | null;
 }
 
 export type JobState = 'running' | 'completed' | 'failed' | 'canceled';
@@ -204,6 +217,24 @@ export interface LocalCorrection {
   radiusMm: number;
 }
 
+/** Modo del passo "zona lucida come superficie tesa": segue la sessione, acceso o spento. */
+export type GlossyFillMode = 'auto' | 'on' | 'off';
+
+/** Trattamento delle isole di dati nella zona lucida. */
+export type GlossyFillIslands = 'coherent' | 'discard' | 'keep';
+
+/** Superficie della zona lucida: piana o tesa (membrana) o curva o bombata (biarmonica). */
+export type GlossyFillSurface = 'membrane' | 'biharmonic';
+
+/** Parametri del passo "zona lucida come superficie tesa" (assenti = predefiniti). */
+export interface GlossyFillSettings {
+  mode: GlossyFillMode;
+  islands: GlossyFillIslands;
+  coverageThreshold: number;
+  coverageWindowMm: number;
+  surface: GlossyFillSurface;
+}
+
 /** Parametri di ricostruzione di una presa. */
 export interface ReconstructionSettings {
   cutHeightMm: number;
@@ -211,6 +242,20 @@ export interface ReconstructionSettings {
   smoothingIterations: number;
   targetTriangles: number;
   corrections: LocalCorrection[];
+  /** Zona lucida come superficie tesa; assente = predefiniti (modo auto). */
+  glossyFill?: GlossyFillSettings | null;
+  /** Solo nei parametri dell'ultima ricostruzione: vero se il passo era acceso. */
+  glossyFillEnabled?: boolean | null;
+}
+
+/** Esito del passo della zona lucida nell'ultima ricostruzione (blocco glossyFill di metrics.json). */
+export interface GlossyFillMetrics {
+  enabled: boolean;
+  applied?: boolean | null;
+  areaMm2?: number | null;
+  filledSurfaceAreaRatio?: number | null;
+  reconstructedAreaRatioOutsideFill?: number | null;
+  filledVertexRatio?: number | null;
 }
 
 /** Riepilogo di una presa per la griglia e il dettaglio. */
@@ -237,7 +282,21 @@ export interface HoldSummary {
   finalColorSrgb?: number[] | null;
   finalColorLinear?: number[] | null;
   settings?: ReconstructionSettings | null;
+  /** Parametri dell'ultima ricostruzione. */
+  reconstructedWith?: ReconstructionSettings | null;
+  /** Vero se la prossima ricostruzione userebbe il passo della zona lucida. */
+  glossyFillActive?: boolean;
   pendingChanges: boolean;
+  /** Cosa è cambiato rispetto all'ultima ricostruzione, in italiano. */
+  pendingChangeList?: string[];
+  /** Note informative dell'ultima ricostruzione (non cambiano lo stato). */
+  statusNotes?: string[];
+  /** Esito del passo della zona lucida, se era acceso. */
+  glossyFill?: GlossyFillMetrics | null;
+  /** Superficie inventata usata dallo stato automatico (fuori dalla zona riempita, se applicata). */
+  reconstructedAreaRatioForStatus?: number | null;
+  /** Unione automatica della regione attraverso un buco senza dati: da verificare. */
+  autoMerge?: AutoMergeInfo | null;
   hasPreview: boolean;
   version: string;
   lastReconstruction?: { finishedAt?: string; durationSeconds?: number; peakMemoryMb?: number; exitCode?: number; timedOut?: boolean; message?: string | null } | null;
@@ -335,6 +394,10 @@ export interface HoldPatch {
   smoothingIterations?: number;
   targetTriangles?: number;
   corrections?: LocalCorrection[];
+  /** Zona lucida come superficie tesa: solo le chiavi indicate cambiano. */
+  glossyFill?: Partial<GlossyFillSettings>;
+  /** Torna ai parametri dell'ultima ricostruzione ("Annulla le modifiche"). */
+  revertToLastReconstruction?: boolean;
 }
 
 export interface ExportEntry {

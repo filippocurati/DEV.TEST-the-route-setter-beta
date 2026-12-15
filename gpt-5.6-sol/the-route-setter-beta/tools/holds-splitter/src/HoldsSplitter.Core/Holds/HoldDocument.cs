@@ -37,6 +37,88 @@ public sealed class LocalCorrection
 }
 
 /// <summary>
+/// Passo facoltativo "zona lucida come superficie tesa" della ricostruzione (<c>glossyFill</c> di <c>params.json</c>,
+/// <c>worker/holds_worker/glossyfill.py</c>): dove la scansione della parte lucida è scarsa e incoerente il worker la
+/// sostituisce con una superficie tesa tra i bordi ben scansionati.
+/// </summary>
+public sealed class GlossyFillSettings
+{
+    /// <summary>Scelta dell'utente: segue la sessione ("prese lucide").</summary>
+    public const string ModeAuto = "auto";
+
+    /// <summary>Scelta dell'utente: acceso.</summary>
+    public const string ModeOn = "on";
+
+    /// <summary>Scelta dell'utente: spento.</summary>
+    public const string ModeOff = "off";
+
+    /// <summary>Modi validi.</summary>
+    public static readonly IReadOnlyList<string> Modes = [ModeAuto, ModeOn, ModeOff];
+
+    /// <summary>Trattamento delle isole di dati nella zona: <c>coherent</c> (predefinito), <c>discard</c>, <c>keep</c>.</summary>
+    public static readonly IReadOnlyList<string> IslandModes = ["coherent", "discard", "keep"];
+
+    /// <summary>
+    /// Superficie della zona: <c>membrane</c> (predefinita, membrana di Laplace: piana o tesa, per fasce piane o rigate)
+    /// o <c>biharmonic</c> (curvatura minima: prosegue la pendenza dei bordi, per zone curve o bombate).
+    /// </summary>
+    public static readonly IReadOnlyList<string> SurfaceModes = ["membrane", "biharmonic"];
+
+    /// <summary>Soglia di copertura predefinita (0–1).</summary>
+    public const double DefaultCoverageThreshold = 0.5;
+
+    /// <summary>Finestra di copertura predefinita, mm.</summary>
+    public const double DefaultCoverageWindowMm = 5.0;
+
+    /// <summary>
+    /// <c>auto</c> (predefinito: acceso se la sessione ha "prese lucide", spento altrimenti), <c>on</c> o <c>off</c>
+    /// (scelta esplicita per questa presa, indipendente dalla sessione).
+    /// </summary>
+    public string Mode { get; set; } = ModeAuto;
+
+    /// <summary>Isole di dati nella zona: <c>coherent</c>, <c>discard</c> o <c>keep</c>.</summary>
+    public string Islands { get; set; } = "coherent";
+
+    /// <summary>Soglia di copertura locale dei dati buoni sotto la quale una cella è inaffidabile (avanzata).</summary>
+    public double CoverageThreshold { get; set; } = DefaultCoverageThreshold;
+
+    /// <summary>Lato della finestra della copertura locale, mm (avanzata).</summary>
+    public double CoverageWindowMm { get; set; } = DefaultCoverageWindowMm;
+
+    /// <summary>Superficie della zona: <c>membrane</c> (piana o tesa) o <c>biharmonic</c> (curva o bombata).</summary>
+    public string Surface { get; set; } = "membrane";
+
+    /// <summary>Copia indipendente.</summary>
+    public GlossyFillSettings Clone() => new()
+    {
+        Mode = Mode,
+        Islands = Islands,
+        CoverageThreshold = CoverageThreshold,
+        CoverageWindowMm = CoverageWindowMm,
+        Surface = Surface,
+    };
+
+    /// <summary>Nome italiano della superficie.</summary>
+    public static string DescribeSurface(string surface) => surface == "biharmonic" ? "curva o bombata" : "piana o tesa";
+
+    /// <summary>Vero se il passo è acceso, dato il modo e l'impostazione "prese lucide" della sessione.</summary>
+    public static bool Resolve(string? mode, bool sessionGlossy) => mode switch
+    {
+        ModeOn => true,
+        ModeOff => false,
+        _ => sessionGlossy,
+    };
+
+    /// <summary>Nome italiano del trattamento delle isole.</summary>
+    public static string DescribeIslands(string islands) => islands switch
+    {
+        "discard" => "scartate",
+        "keep" => "tenute tutte",
+        _ => "tenute se coerenti",
+    };
+}
+
+/// <summary>
 /// Parametri di ricostruzione di una presa (§6.8).
 /// </summary>
 public sealed class ReconstructionSettings
@@ -62,6 +144,36 @@ public sealed class ReconstructionSettings
     /// <summary>Correzioni locali.</summary>
     public List<LocalCorrection> Corrections { get; set; } = [];
 
+    /// <summary>
+    /// Zona lucida come superficie tesa; <c>null</c> = valori predefiniti (modo <c>auto</c>). Nei parametri
+    /// dell'ultima ricostruzione (<see cref="HoldDocument.ReconstructedWith"/>) è la scelta di allora.
+    /// </summary>
+    public GlossyFillSettings? GlossyFill { get; set; }
+
+    /// <summary>
+    /// Solo in <see cref="HoldDocument.ReconstructedWith"/>: vero se il passo della zona lucida era acceso nella
+    /// ricostruzione (valore effettivo, con il modo <c>auto</c> già risolto). Assente nelle ricostruzioni fatte prima
+    /// del passo, cioè spento.
+    /// </summary>
+    public bool? GlossyFillEnabled { get; set; }
+
+    /// <summary>Parametri della zona lucida, predefiniti se non indicati.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public GlossyFillSettings GlossyFillOrDefault => GlossyFill ?? new GlossyFillSettings();
+
+    /// <summary>
+    /// Vero se con questi parametri (quelli attuali di una presa) la prossima ricostruzione userebbe il passo della zona
+    /// lucida: il modo risolto con l'impostazione "prese lucide" della sessione.
+    /// </summary>
+    public bool GlossyFillActive(bool sessionGlossy) => GlossyFillSettings.Resolve(GlossyFill?.Mode, sessionGlossy);
+
+    /// <summary>
+    /// Per i parametri di una ricostruzione già fatta: vero se il passo era acceso (<see cref="GlossyFillEnabled"/>;
+    /// assente = ricostruzione precedente al passo, quindi spento).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool GlossyFillUsed => GlossyFillEnabled ?? false;
+
     /// <summary>Copia indipendente dei parametri.</summary>
     public ReconstructionSettings Clone() => new()
     {
@@ -77,9 +189,14 @@ public sealed class ReconstructionSettings
             RadiusMm = correction.RadiusMm,
             Mode = correction.Mode,
         }).ToList(),
+        GlossyFill = GlossyFill?.Clone(),
+        GlossyFillEnabled = GlossyFillEnabled,
     };
 
-    /// <summary>Vero se i parametri coincidono con quelli indicati (stesse correzioni, nello stesso ordine).</summary>
+    /// <summary>
+    /// Vero se i parametri coincidono con quelli indicati (stesse correzioni, nello stesso ordine, stessa scelta per la
+    /// zona lucida così come scritta, senza risolvere il modo <c>auto</c>).
+    /// </summary>
     public bool SameAs(ReconstructionSettings? other) =>
         other is not null &&
         CutHeightMm == other.CutHeightMm && VoxelMm == other.VoxelMm && PoissonDepth == other.PoissonDepth &&
@@ -87,7 +204,91 @@ public sealed class ReconstructionSettings
         SmoothingIterations == other.SmoothingIterations && Corrections.Count == other.Corrections.Count &&
         Corrections.Zip(other.Corrections).All(pair =>
             pair.First.Mode == pair.Second.Mode && pair.First.RadiusMm == pair.Second.RadiusMm &&
+            pair.First.Center.SequenceEqual(pair.Second.Center)) &&
+        SameGlossyFill(GlossyFillOrDefault, other.GlossyFillOrDefault);
+
+    private static bool SameGlossyFill(GlossyFillSettings a, GlossyFillSettings b) =>
+        a.Mode == b.Mode && a.Islands == b.Islands && a.CoverageThreshold == b.CoverageThreshold && a.CoverageWindowMm == b.CoverageWindowMm && a.Surface == b.Surface;
+
+    /// <summary>
+    /// Messe a punto non ancora applicate: differenze tra questi parametri (quelli attuali) e quelli dell'ultima
+    /// ricostruzione <paramref name="run"/>, in italiano, una voce per parametro. Per la zona lucida conta il valore
+    /// effettivo: con il modo <c>auto</c> cambiare "prese lucide" nella sessione può accendere o spegnere il passo;
+    /// isole, soglia e finestra contano solo se il passo è acceso in entrambe. Elenco vuoto = nulla da applicare.
+    /// </summary>
+    public List<string> DifferencesFrom(ReconstructionSettings? run, bool sessionGlossy)
+    {
+        if (run is null)
+        {
+            return ["parametri dell'ultima ricostruzione non registrati"];
+        }
+
+        var result = new List<string>();
+        var f = ItalianNumbers.Format;
+        if (CutHeightMm != run.CutHeightMm)
+        {
+            result.Add(string.Format(f, "altezza del taglio: {0:0.0#} → {1:0.0#} mm", run.CutHeightMm, CutHeightMm));
+        }
+
+        if (SmoothingIterations != run.SmoothingIterations)
+        {
+            result.Add(string.Format(f, "levigatura: {0} → {1} iterazioni", run.SmoothingIterations, SmoothingIterations));
+        }
+
+        if (TargetTriangles != run.TargetTriangles)
+        {
+            result.Add(string.Format(f, "triangoli: {0:#,0} → {1:#,0}", run.TargetTriangles, TargetTriangles));
+        }
+
+        if (VoxelMm != run.VoxelMm || PoissonDepth != run.PoissonDepth || MaxTriangles != run.MaxTriangles)
+        {
+            result.Add("parametri interni della ricostruzione");
+        }
+
+        var sameCorrections = Corrections.Count == run.Corrections.Count && Corrections.Zip(run.Corrections).All(pair =>
+            pair.First.Mode == pair.Second.Mode && pair.First.RadiusMm == pair.Second.RadiusMm &&
             pair.First.Center.SequenceEqual(pair.Second.Center));
+        if (!sameCorrections)
+        {
+            result.Add(Corrections.Count == run.Corrections.Count
+                ? string.Format(f, "correzioni locali cambiate ({0})", Corrections.Count)
+                : string.Format(f, "correzioni locali: {0} → {1}", run.Corrections.Count, Corrections.Count));
+        }
+
+        var now = GlossyFillActive(sessionGlossy);
+        var then = run.GlossyFillUsed;
+        if (now != then)
+        {
+            var cause = (GlossyFill?.Mode ?? GlossyFillSettings.ModeAuto) == GlossyFillSettings.ModeAuto ? " (segue \"prese lucide\" della sessione)" : string.Empty;
+            result.Add($"zona lucida come superficie tesa: {(then ? "accesa" : "spenta")} → {(now ? "accesa" : "spenta")}{cause}");
+        }
+        else if (now)
+        {
+            var current = GlossyFillOrDefault;
+            var previous = run.GlossyFillOrDefault;
+            if (current.Islands != previous.Islands)
+            {
+                result.Add($"isole della zona lucida: {GlossyFillSettings.DescribeIslands(previous.Islands)} → {GlossyFillSettings.DescribeIslands(current.Islands)}");
+            }
+
+            if (current.Surface != previous.Surface)
+            {
+                result.Add($"superficie della zona lucida: {GlossyFillSettings.DescribeSurface(previous.Surface)} → {GlossyFillSettings.DescribeSurface(current.Surface)}");
+            }
+
+            if (current.CoverageThreshold != previous.CoverageThreshold)
+            {
+                result.Add(string.Format(f, "soglia di copertura della zona lucida: {0:0.00} → {1:0.00}", previous.CoverageThreshold, current.CoverageThreshold));
+            }
+
+            if (current.CoverageWindowMm != previous.CoverageWindowMm)
+            {
+                result.Add(string.Format(f, "finestra di copertura della zona lucida: {0:0.#} → {1:0.#} mm", previous.CoverageWindowMm, current.CoverageWindowMm));
+            }
+        }
+
+        return result;
+    }
 }
 
 /// <summary>
@@ -136,6 +337,12 @@ public sealed class HoldDocument
 
     /// <summary>Motivi dello stato automatico, in italiano (aggiornati a ogni ricostruzione, anche se lo stato è scelto dall'utente).</summary>
     public List<string> StatusReasons { get; set; } = [];
+
+    /// <summary>
+    /// Note informative dell'ultima ricostruzione, che non cambiano lo stato automatico (ad esempio l'area resa superficie
+    /// tesa dal passo della zona lucida, voluta e quindi esclusa dalla soglia della superficie ricostruita).
+    /// </summary>
+    public List<string> StatusNotes { get; set; } = [];
 
     /// <summary>Stato deciso dall'ultima ricostruzione, indipendente dalla scelta dell'utente; <c>null</c> se non ricostruita.</summary>
     public HoldStatus? AutoStatus { get; set; }

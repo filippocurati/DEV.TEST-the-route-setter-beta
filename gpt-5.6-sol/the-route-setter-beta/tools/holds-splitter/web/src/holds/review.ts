@@ -84,7 +84,16 @@ export interface QualityIndicator {
  */
 export function qualityIndicators(hold: HoldSummary): QualityIndicator[] {
   const result: QualityIndicator[] = [];
-  if (hold.reconstructedAreaRatio != null) {
+  const glossyFill = hold.glossyFill?.applied ? hold.glossyFill : null;
+  if (glossyFill && glossyFill.reconstructedAreaRatioOutsideFill != null) {
+    // Zona lucida resa superficie tesa: è voluta, la soglia vale per la sola superficie inventata fuori dalla zona.
+    const outside = glossyFill.reconstructedAreaRatioOutsideFill;
+    result.push({
+      level: outside > QUALITY.reconstructedAreaRatio ? 'warning' : 'info',
+      text: `Ricostruita fuori dalla zona lucida ${formatNumber(outside * 100, 1)}%`,
+    });
+    result.push({ level: 'info', text: `Zona lucida tesa ${formatNumber((glossyFill.filledSurfaceAreaRatio ?? 0) * 100, 1)}%` });
+  } else if (hold.reconstructedAreaRatio != null) {
     result.push({
       level: hold.reconstructedAreaRatio > QUALITY.reconstructedAreaRatio ? 'warning' : 'info',
       text: `Ricostruita ${formatNumber(hold.reconstructedAreaRatio * 100, 1)}%`,
@@ -110,7 +119,10 @@ export function qualityIndicators(hold: HoldSummary): QualityIndicator[] {
   if (hold.extracted && !hold.upToDate) {
     result.push({ level: 'warning', text: 'Regione cambiata: da estrarre di nuovo' });
   } else if (hold.pendingChanges) {
-    result.push({ level: 'warning', text: 'Ritocchi non ancora applicati' });
+    result.push({ level: 'warning', text: 'Messe a punto da applicare: rigenera la presa' });
+  }
+  if (hold.autoMerge) {
+    result.push({ level: 'warning', text: `Unita automaticamente (${hold.autoMerge.parts} parti): da verificare` });
   }
   return result;
 }

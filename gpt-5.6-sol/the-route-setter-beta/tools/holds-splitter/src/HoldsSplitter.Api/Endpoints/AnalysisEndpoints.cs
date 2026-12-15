@@ -76,9 +76,10 @@ public static class AnalysisEndpoints
                 var session = sessions.OpenForRead(id);
                 var workspace = sessions.Workspace(session);
                 IReadOnlyList<int> result;
+                IReadOnlyList<string> notices;
                 try
                 {
-                    result = Apply(workspace, session, request);
+                    (result, notices) = Apply(workspace, session, request);
                 }
                 catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
                 {
@@ -88,7 +89,7 @@ public static class AnalysisEndpoints
                 // Le regioni sono cambiate: l'estrazione (fase 3) va rieseguita.
                 session.InvalidateAfter(Stages.Analysis);
                 var (depth, operation) = RegionWorkspace.ReadUndoInfo(workspace.AnalysisDirectory);
-                return Results.Ok(new RegionOperationResponse(workspace.Document.LastOperation, result, workspace.Document, depth, operation));
+                return Results.Ok(new RegionOperationResponse(workspace.Document.LastOperation, result, workspace.Document, depth, operation, notices));
             }
         });
 
@@ -174,23 +175,24 @@ public static class AnalysisEndpoints
         session.MarkStale(Stages.Analysis, "Pannello corretto: analisi da rieseguire.");
     }
 
-    private static IReadOnlyList<int> Apply(RegionWorkspace workspace, Session session, RegionOperationRequest request)
+    private static (IReadOnlyList<int> Ids, IReadOnlyList<string> Notices) Apply(RegionWorkspace workspace, Session session, RegionOperationRequest request)
     {
         switch (request.Op)
         {
             case "merge":
                 var ids = request.Ids ?? throw new ArgumentException("Indica le regioni da unire.");
-                return [workspace.Merge(ids)];
+                return ([workspace.Merge(ids)], []);
             case "split":
                 RequirePoints(request.Points, 2, MaxPoints, "La spezzata deve avere almeno due punti.");
-                return workspace.Split(request.Id ?? throw new ArgumentException("Indica la regione da dividere."), Points(request));
+                return (workspace.Split(request.Id ?? throw new ArgumentException("Indica la regione da dividere."), Points(request)), []);
             case "delete":
                 var id = request.Id ?? throw new ArgumentException("Indica la regione da eliminare.");
                 workspace.Delete(id);
-                return [];
+                return ([], []);
             case "add":
                 RequirePoints(request.Points, 3, MaxPoints, "Il poligono deve avere almeno tre vertici.");
-                return [workspace.Add(Points(request), request.TargetId)];
+                var added = workspace.AddPolygon(Points(request), request.TargetId);
+                return ([added.Id], added.Notices);
             case "recompute":
                 var parameters = request.Parameters ?? throw new ArgumentException("Indica i parametri della nuova identificazione.");
                 if (!(parameters.MinHeightMm > 0) || !(parameters.MinAreaMm2 > 0) || !(parameters.OpeningMm >= 0) || parameters.OpeningMm > 50)
@@ -198,12 +200,13 @@ public static class AnalysisEndpoints
                     throw new ArgumentException("Parametri non validi: sporgenza e area minime positive, apertura tra 0 e 50 mm.");
                 }
 
-                workspace.Recompute(parameters);
+                // Con le prese lucide della sessione i buchi senza dati tra più regioni vengono assorbiti (§6.5, aggiunta).
+                workspace.Recompute(parameters, mergeGlossyHoles: session.Document.User.HasGlossyHolds);
 
                 // I nuovi parametri valgono anche per le analisi successive della sessione.
                 session.Document.Parameters.Regions = parameters;
                 session.Save();
-                return workspace.Document.Regions.Select(region => region.Id).ToList();
+                return (workspace.Document.Regions.Select(region => region.Id).ToList(), workspace.AutoMergeNotices());
             default:
                 throw new ArgumentException("Operazione sconosciuta: usa merge, split, delete, add o recompute.");
         }

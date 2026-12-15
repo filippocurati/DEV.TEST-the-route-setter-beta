@@ -19,6 +19,24 @@ import {
   settingsPatch,
   type HoldFilter,
 } from '../holds/review';
+import {
+  GLOSSY_FILL_ISLANDS,
+  GLOSSY_FILL_LIMITS,
+  GLOSSY_FILL_SURFACES,
+  PANELS,
+  afterRebuildTodo,
+  defaultOpenPanels,
+  describeGlossyFill,
+  describeShapeProgress,
+  exportStatus,
+  glossyFillModeOptions,
+  glossyFillPatch,
+  glossyFillValues,
+  rebuildConfirmation,
+  shapeState,
+  zoneProposals,
+  type PanelId,
+} from '../holds/refine';
 import { appearanceFromInfo, uploadMissingPreviews, uploadPreview } from '../holds/previews';
 import {
   HoldViewer,
@@ -42,6 +60,8 @@ import {
   describeFractions,
   describeProposal,
   floodFill,
+  hasFlaggedVertex,
+  labelsFromFilled,
   labelsFromReconstructed,
   parseSmoothing,
   type SmoothingStrength,
@@ -62,10 +82,21 @@ type ZoneTool = 'rotate' | 'fill' | 'brush';
 /** Filtro scelto, conservato tra una schermata e l'altra. */
 let rememberedFilter: HoldFilter = 'all';
 
+/** Pannelli aperti o chiusi dall'utente, conservati tra una presa e l'altra (vincono sui predefiniti). */
+const rememberedPanels = new Map<PanelId, boolean>();
+
+/** Rigenerazione avviata da questa schermata: serve a mostrare l'esito e cosa rifare quando il lavoro finisce. */
+interface RebuildRequest {
+  holdId: number;
+  zonesWereValid: boolean;
+}
+
 /**
  * Schermata Prese (§9.1): griglia con miniatura, misure, stato e indicatori di qualità, filtro per stato; dettaglio con
- * visualizzatore 3D (colori di scansione, colore finale, parti ricostruite), misure e metriche, nome e stato, ritocco
- * parametrico, correzioni locali indicate con un clic sul modello, ricostruzione, ritorno all'identificazione.
+ * la barra della forma (messe a punto da applicare, "Rigenera la presa", "Annulla le modifiche", avanzamento ed esito),
+ * il visualizzatore 3D e i pannelli per competenza: 1. Presa (nome, stato, misure, indicatori), 2. Forma (parametri,
+ * zona lucida come superficie tesa e correzioni locali: richiedono la rigenerazione), 3. Finitura (zone grip e lucido e
+ * levigatura della zona lucida: si applicano subito), 4. Anteprima ed export.
  */
 export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: number | null, onJobStarted: () => void): () => void {
   const identifyHash = routeHash({ screen: 'identify', sessionId });
@@ -78,7 +109,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           <h1 data-title>Prese</h1>
         </div>
         <div class="row">
-          <label class="inline" title="Si può cambiare in qualsiasi momento senza rifare l'elaborazione: le zone salvate restano su disco.">
+          <label class="inline" title="Si può cambiare in qualsiasi momento senza rifare l'elaborazione: le zone salvate restano su disco. È anche il predefinito della zona lucida come superficie tesa: le prese che lo seguono risultano da rigenerare.">
             <input type="checkbox" data-glossy-toggle /> Prese lucide (zone grip e lucido)</label>
           <a class="button" href="${identifyHash}" data-back>← Torna all'identificazione</a>
           <button type="button" data-action="extract" hidden>Conferma e dividi</button>
@@ -121,6 +152,12 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
   let mode: ColorMode = 'scan';
   let tool: PickTool = 'none';
   let corrections: LocalCorrection[] = [];
+  /** Lavoro in corso sulla sessione (per l'avanzamento nella barra della forma). */
+  let runningJob: JobInfo | null = null;
+  /** Rigenerazione avviata da qui e non ancora conclusa. */
+  let rebuildRequest: RebuildRequest | null = null;
+  /** Esito dell'ultima rigenerazione di questa presa, mostrato nella barra della forma. */
+  let rebuildOutcome: { kind: 'info' | 'error'; text: string; todo: string[] } | null = null;
 
   // Stato delle zone del dettaglio.
   let zonesInfo: ZonesInfo | null = null;
@@ -142,6 +179,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
   const zonesDirty = () => Boolean(editor && (editor.dirty || smoothing !== savedSmoothing || strength !== savedStrength));
   /** Vero se il visualizzatore mostra la forma levigata (colore finale o zone, con levigatura). */
   const smoothedShown = () => (mode === 'final' || mode === 'zones') && (currentAppearance()?.smoothing ?? 0) > 0;
+  const part = (selector: string) => detailBox.querySelector<HTMLElement>(selector);
 
   async function load(): Promise<void> {
     try {
@@ -231,39 +269,136 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     }
   }
 
+  /** Pannello richiudibile: aperto come l'ultima scelta dell'utente o, la prima volta, secondo lo stato della presa. */
+  function panelHtml(id: PanelId, open: Set<PanelId>, body: string): string {
+    const spec = PANELS.find((item) => item.id === id)!;
+    const isOpen = rememberedPanels.get(id) ?? open.has(id);
+    return `
+      <details class="panel" data-panel="${id}" data-effect="${spec.effect}" ${isOpen ? 'open' : ''}>
+        <summary><span class="panel-title">${escapeHtml(spec.title)}</span><span class="effect-chip" data-effect="${spec.effect}">${escapeHtml(spec.badge)}</span></summary>
+        <p class="hint panel-help">${escapeHtml(spec.help)}</p>
+        ${body}
+      </details>`;
+  }
+
   function renderDetail(hold: HoldSummary): void {
-    const settings = hold.settings;
-    const metrics = detail?.metrics as Record<string, unknown> | null | undefined;
-    const statusValue = hold.statusSetByUser ? hold.status ?? 'auto' : 'auto';
-    const statusOption = (value: HoldStatus | 'auto', label: string) =>
-      `<option value="${value}" ${statusValue === value ? 'selected' : ''}>${label}</option>`;
-    const elapsed = hold.lastReconstruction?.durationSeconds;
+    const open = defaultOpenPanels(hold, glossyEnabled());
+    if (rebuildOutcome?.todo.some((item) => item.includes('Finitura'))) open.add('finish');
     detailBox.innerHTML = `
       <div class="detail-head">
-        <h2>${escapeHtml(hold.name)} <small class="hint">(regione ${hold.id})</small></h2>
+        <h2><span data-hold-name>${escapeHtml(hold.name)}</span> <small class="hint">(regione ${hold.id})</small></h2>
         <a class="icon-button" href="${routeHash({ screen: 'holds', sessionId, holdId: null })}" aria-label="Chiudi il dettaglio">×</a>
       </div>
-      ${hold.upToDate ? '' : '<p class="message" data-kind="error">La regione è cambiata dopo l\'estrazione: usa "Conferma e dividi" per estrarla e ricostruirla di nuovo.</p>'}
-      ${hold.pendingChanges ? '<p class="hint warning">Ci sono ritocchi non ancora applicati: premi "Ricostruisci".</p>' : ''}
+      <section class="shape-bar" data-shape-bar aria-live="polite"></section>
       <div class="viewer-box">
         <div class="hold-viewer" data-viewer>${hold.hasReconstruction ? '' : '<p class="hint">Presa non ancora ricostruita.</p>'}</div>
         <div class="row">
           <label class="inline"><input type="radio" name="color-mode" value="scan" ${mode === 'scan' ? 'checked' : ''} /> Colori di scansione</label>
           <label class="inline"><input type="radio" name="color-mode" value="final" ${mode === 'final' ? 'checked' : ''} /> Colore finale</label>
-          <label class="inline"><input type="radio" name="color-mode" value="reconstructed" ${mode === 'reconstructed' ? 'checked' : ''} /> Parti ricostruite</label>
+          <label class="inline" title="Arancio: superficie inventata dal riempimento. Verde acqua: zona lucida resa superficie tesa. Grigio: misurata."><input type="radio" name="color-mode" value="reconstructed" ${mode === 'reconstructed' ? 'checked' : ''} /> Parti ricostruite</label>
           ${glossyEnabled() && hold.hasReconstruction ? `<label class="inline"><input type="radio" name="color-mode" value="zones" ${mode === 'zones' ? 'checked' : ''} /> Zone</label>` : ''}
           <button type="button" data-detail-action="fit">Adatta</button>
         </div>
         <p class="hint" data-pick-hint></p>
       </div>
-      ${glossyEnabled() && hold.hasReconstruction && hold.upToDate ? zonesCardHtml() : ''}
-      <section class="card">
-        <h3>Misure e metriche</h3>
+      ${panelHtml('hold', open, '<div data-hold-body></div>')}
+      ${panelHtml('shape', open, shapeBodyHtml(hold))}
+      ${panelHtml('finish', open, finishBodyHtml(hold))}
+      ${panelHtml('output', open, '<div data-output-body></div>')}`;
+    renderShapeBar(hold);
+    renderHoldBody(hold);
+    renderOutputBody(hold);
+    renderCorrections();
+    updateBusy();
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Barra della forma: messe a punto da applicare, "Rigenera la presa", avanzamento ed esito
+
+  function renderShapeBar(hold: HoldSummary): void {
+    const bar = part('[data-shape-bar]');
+    if (!bar) return;
+    const running = busy && runningJob != null;
+    const state = shapeState(hold, running || busy);
+    const zonesValid = (zonesInfo?.state ?? hold.zones?.state) === 'valid';
+    const showOutcome = rebuildOutcome && !running;
+    bar.dataset.kind = state.kind;
+    bar.innerHTML = `
+      <div class="shape-bar-head">
+        <strong>${escapeHtml(state.title)}</strong>
+        <span class="effect-chip" data-effect="rebuild">forma</span>
+      </div>
+      ${state.changes.length ? `<ul class="shape-changes">${state.changes.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
+      ${
+        running
+          ? `<div class="shape-progress"><progress max="1" value="${runningJob?.fraction ?? 0}"></progress>
+              <span class="hint">${escapeHtml(runningJob?.description ?? '')} · ${escapeHtml(describeShapeProgress(runningJob))}</span></div>`
+          : ''
+      }
+      ${
+        showOutcome
+          ? `<div class="shape-outcome" data-kind="${rebuildOutcome!.kind}"><p>${escapeHtml(rebuildOutcome!.text)}</p>
+              ${rebuildOutcome!.todo.length ? `<p><strong>Da rifare:</strong></p><ul>${rebuildOutcome!.todo.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}</div>`
+          : ''
+      }
+      <div class="row end">
+        <button type="button" data-detail-action="revert" ${state.canRevert && !busy ? '' : 'disabled'}
+          title="Rimette i parametri della forma dell'ultima ricostruzione (taglio, levigatura, triangoli, zona lucida, correzioni locali).">Annulla le modifiche</button>
+        <button type="button" class="${state.emphasize ? 'primary' : ''}" data-detail-action="rebuild" ${state.canRebuild && !busy ? '' : 'disabled'}
+          title="Ricostruisce la presa con i parametri della forma attuali.">Rigenera la presa</button>
+      </div>
+      ${
+        zonesValid && state.canRebuild
+          ? '<p class="hint warning">Le zone grip e lucido salvate valgono per la forma attuale: rigenerando andranno rifatte.</p>'
+          : ''
+      }`;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Pannello 1: Presa
+
+  function renderHoldBody(hold: HoldSummary): void {
+    const box = part('[data-hold-body]');
+    if (!box) return;
+    const metrics = detail?.metrics as Record<string, unknown> | null | undefined;
+    const statusValue = hold.statusSetByUser ? hold.status ?? 'auto' : 'auto';
+    const statusOption = (value: HoldStatus | 'auto', label: string) =>
+      `<option value="${value}" ${statusValue === value ? 'selected' : ''}>${label}</option>`;
+    const elapsed = hold.lastReconstruction?.durationSeconds;
+    const indicators = qualityIndicators(hold);
+    const fill = hold.glossyFill?.applied ? hold.glossyFill : null;
+    box.innerHTML = `
+      <div class="row">
+        <label class="grow">Nome <input data-field="name" maxlength="100" value="${escapeHtml(hold.name)}" /></label>
+        <label>Stato
+          <select data-field="status">
+            ${statusOption('auto', `automatico (${hold.autoStatus ? describeStatus({ ...hold, status: hold.autoStatus }) : '—'})`)}
+            ${statusOption('valid', 'valida')}
+            ${statusOption('toReview', 'da rivedere')}
+            ${statusOption('discarded', 'scartata')}
+          </select>
+        </label>
+      </div>
+      ${indicators.length ? `<ul class="indicators detail-indicators">${indicators.map((item) => `<li data-level="${item.level}">${escapeHtml(item.text)}</li>`).join('')}</ul>` : ''}
+      ${hold.statusReasons.length ? `<ul class="notices">${hold.statusReasons.map((text) => `<li data-level="warning">${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
+      ${hold.statusNotes?.length ? `<ul class="notices">${hold.statusNotes.map((text) => `<li data-level="info">${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
+      ${
+        hold.autoMerge
+          ? `<p class="hint warning">Regione unita automaticamente da ${hold.autoMerge.parts} parti attraverso un buco senza dati di ${formatNumber(hold.autoMerge.holeAreaMm2, 0)} mm²:
+              se in realtà sono due prese, dividila nell'<a href="${identifyHash}">identificazione</a>.</p>`
+          : ''
+      }
+      ${hold.warnings.length ? `<ul class="notices">${hold.warnings.map((text) => `<li data-level="warning">${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
+      <details class="subpanel">
+        <summary>Misure e metriche</summary>
         <dl class="metrics">
           <dt>Ingombro</dt><dd>${describeSize(hold.sizeMm)}</dd>
           <dt>Triangoli</dt><dd>${hold.triangles != null ? formatNumber(hold.triangles) : '—'}</dd>
           <dt>Volume</dt><dd>${hold.volumeMm3 != null ? `${formatNumber(hold.volumeMm3 / 1000, 1)} cm³` : '—'}</dd>
-          <dt>Superficie ricostruita</dt><dd>${hold.reconstructedAreaRatio != null ? `${formatNumber(hold.reconstructedAreaRatio * 100, 1)}%` : '—'}</dd>
+          <dt>Superficie ricostruita</dt><dd>${hold.reconstructedAreaRatio != null ? `${formatNumber(hold.reconstructedAreaRatio * 100, 1)}%` : '—'}${
+            fill ? ` (fuori dalla zona lucida ${formatNumber((fill.reconstructedAreaRatioOutsideFill ?? 0) * 100, 1)}%)` : ''
+          }</dd>
+          ${fill ? `<dt>Zona lucida tesa</dt><dd>${formatNumber((fill.filledSurfaceAreaRatio ?? 0) * 100, 1)}% della superficie, ${formatNumber(fill.areaMm2 ?? 0, 0)} mm² in pianta</dd>` : ''}
           <dt>Controlli</dt><dd>${hold.hasReconstruction ? (hold.failedChecks.length ? `non superati: ${escapeHtml(hold.failedChecks.join(', '))}` : 'superati') : '—'}</dd>
           <dt>Celle senza dati</dt><dd>${formatNumber(hold.noDataFraction * 100, 1)}%</dd>
           <dt>Bordo del pannello</dt><dd>${hold.touchesBorder ? 'la tocca' : 'non la tocca'}</dd>
@@ -273,50 +408,87 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           <dt>Mesh grezza</dt><dd>${formatNumber(detail?.rawVertices ?? 0)} vertici, ${formatNumber(detail?.rawTriangles ?? 0)} triangoli</dd>
           <dt>Ultima ricostruzione</dt><dd>${elapsed != null ? `${formatNumber(elapsed, 1)} s` : '—'}${hold.lastReconstruction?.peakMemoryMb != null ? `, picco ${formatNumber(hold.lastReconstruction.peakMemoryMb, 0)} MB` : metrics?.peakMemoryMb != null ? `, picco ${formatNumber(Number(metrics.peakMemoryMb), 0)} MB` : ''}</dd>
         </dl>
-        ${hold.statusReasons.length ? `<ul class="notices">${hold.statusReasons.map((text) => `<li data-level="warning">${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
-        ${hold.warnings.length ? `<ul class="notices">${hold.warnings.map((text) => `<li data-level="warning">${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
-      </section>
-      <section class="card">
-        <h3>Nome e stato</h3>
-        <div class="row">
-          <label class="grow">Nome <input data-field="name" maxlength="100" value="${escapeHtml(hold.name)}" /></label>
-          <label>Stato
-            <select data-field="status">
-              ${statusOption('auto', `automatico (${hold.autoStatus ? describeStatus({ ...hold, status: hold.autoStatus }) : '—'})`)}
-              ${statusOption('valid', 'valida')}
-              ${statusOption('toReview', 'da rivedere')}
-              ${statusOption('discarded', 'scartata')}
-            </select>
-          </label>
-        </div>
-      </section>
-      <section class="card">
-        <h3>Ritocco</h3>
-        <div class="row">
-          <label>Altezza del taglio (mm) <input data-setting="cutHeightMm" inputmode="decimal" value="${settings ? formatNumber(settings.cutHeightMm, 1) : ''}" /></label>
-          <label>Levigatura (iterazioni) <input data-setting="smoothingIterations" inputmode="numeric" value="${settings?.smoothingIterations ?? ''}" /></label>
-          <label>Triangoli <input data-setting="targetTriangles" inputmode="numeric" value="${settings?.targetTriangles ?? ''}" /></label>
-        </div>
-        <h4>Correzioni locali</h4>
-        <div class="row" role="group" aria-label="Correzione con un clic sul modello">
-          <button type="button" data-tool="none" aria-pressed="${tool === 'none'}">Ruota la vista</button>
-          <button type="button" data-tool="fill" aria-pressed="${tool === 'fill'}">Riempi qui</button>
-          <button type="button" data-tool="smooth" aria-pressed="${tool === 'smooth'}">Liscia qui</button>
-          <label>Raggio (mm) <input data-field="radius" inputmode="decimal" value="5" size="5" /></label>
-        </div>
-        <ol class="corrections" data-corrections></ol>
-        <div class="row end">
-          <button type="button" class="primary" data-detail-action="rebuild">Ricostruisci</button>
-        </div>
-        <p class="hint">I parametri e le correzioni si salvano subito; "Ricostruisci" li applica. Per correggere il contorno della presa torna
-          all'<a href="${identifyHash}">identificazione</a>: alla nuova "conferma e dividi" verranno estratte di nuovo solo le regioni cambiate.</p>
-      </section>`;
-    renderCorrections();
+      </details>`;
     updateBusy();
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Pannello 2: Forma (ricostruzione)
+
+  function shapeBodyHtml(hold: HoldSummary): string {
+    const settings = hold.settings;
+    const glossy = glossyFillValues(settings);
+    const { minThreshold, maxThreshold, minWindowMm, maxWindowMm } = GLOSSY_FILL_LIMITS;
+    return `
+      <h4>Parametri</h4>
+      <div class="row">
+        <label title="Quota sotto la quale la scansione è scartata e la base ricostruita.">Altezza del taglio (mm) <input data-setting="cutHeightMm" inputmode="decimal" size="5" value="${settings ? formatNumber(settings.cutHeightMm, 1) : ''}" /></label>
+        <label title="Passate di levigatura di Taubin su tutta la presa (0 = nessuna).">Levigatura (iterazioni) <input data-setting="smoothingIterations" inputmode="numeric" size="4" value="${settings?.smoothingIterations ?? ''}" /></label>
+        <label>Triangoli <input data-setting="targetTriangles" inputmode="numeric" size="7" value="${settings?.targetTriangles ?? ''}" /></label>
+      </div>
+      <h4>Zona lucida come superficie tesa</h4>
+      <p class="hint">Dove la scansione della parte lucida è scarsa o incoerente, la ricostruzione la sostituisce con una superficie tesa tra i bordi ben scansionati.</p>
+      <div class="row">
+        <label>Passo
+          <select data-glossy-field="mode">
+            ${glossyFillModeOptions(glossyEnabled()).map((option) => `<option value="${option.value}" ${glossy.mode === option.value ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
+          </select></label>
+        <label>Isole di dati nella zona
+          <select data-glossy-field="islands">
+            ${GLOSSY_FILL_ISLANDS.map((option) => `<option value="${option.value}" title="${escapeHtml(option.help)}" ${glossy.islands === option.value ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
+          </select></label>
+        <label>Forma della zona
+          <select data-glossy-field="surface">
+            ${GLOSSY_FILL_SURFACES.map((option) => `<option value="${option.value}" title="${escapeHtml(option.help)}" ${glossy.surface === option.value ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
+          </select></label>
+      </div>
+      <p class="hint">Forma: "piana o tesa" per fasce piane o rigate (predefinita); "curva o bombata" per zone tonde o a calotta, perché prosegue la pendenza dei bordi.</p>
+      <p class="hint" data-glossy-status>${escapeHtml(describeGlossyFill(hold))}</p>
+      <details class="subpanel">
+        <summary>Avanzate</summary>
+        <div class="row">
+          <label title="Una cella è poco coperta se la quota di dati buoni nella finestra è sotto la soglia: più alta = zona più ampia.">Soglia di copertura (${formatNumber(minThreshold, 1)}–${formatNumber(maxThreshold, 1)})
+            <input data-glossy-field="coverageThreshold" inputmode="decimal" size="5" value="${formatNumber(glossy.coverageThreshold, 2)}" /></label>
+          <label title="Lato della finestra in cui si misura la copertura.">Finestra (mm, ${minWindowMm}–${maxWindowMm})
+            <input data-glossy-field="coverageWindowMm" inputmode="decimal" size="5" value="${formatNumber(glossy.coverageWindowMm, 1)}" /></label>
+        </div>
+      </details>
+      <h4>Correzioni locali</h4>
+      <div class="row" role="group" aria-label="Correzione con un clic sul modello">
+        <button type="button" data-tool="none" aria-pressed="${tool === 'none'}">Ruota la vista</button>
+        <button type="button" data-tool="fill" aria-pressed="${tool === 'fill'}">Riempi qui</button>
+        <button type="button" data-tool="smooth" aria-pressed="${tool === 'smooth'}">Liscia qui</button>
+        <label>Raggio (mm) <input data-field="radius" inputmode="decimal" value="5" size="5" /></label>
+      </div>
+      <ol class="corrections" data-corrections></ol>
+      <p class="hint">Per correggere il contorno della presa torna all'<a href="${identifyHash}">identificazione</a>: alla nuova
+        "conferma e dividi" verranno estratte di nuovo solo le regioni cambiate.</p>`;
+  }
+
+  /** Aggiorna i campi del pannello "Forma" dai parametri attuali (dopo "Annulla le modifiche"). */
+  function refreshShapeFields(hold: HoldSummary): void {
+    const settings = hold.settings;
+    const set = (selector: string, value: string) => {
+      const field = detailBox.querySelector<HTMLInputElement | HTMLSelectElement>(selector);
+      if (field) field.value = value;
+    };
+    if (settings) {
+      set('[data-setting="cutHeightMm"]', formatNumber(settings.cutHeightMm, 1));
+      set('[data-setting="smoothingIterations"]', String(settings.smoothingIterations));
+      set('[data-setting="targetTriangles"]', String(settings.targetTriangles));
+    }
+    const glossy = glossyFillValues(settings);
+    set('[data-glossy-field="mode"]', glossy.mode);
+    set('[data-glossy-field="islands"]', glossy.islands);
+    set('[data-glossy-field="surface"]', glossy.surface);
+    set('[data-glossy-field="coverageThreshold"]', formatNumber(glossy.coverageThreshold, 2));
+    set('[data-glossy-field="coverageWindowMm"]', formatNumber(glossy.coverageWindowMm, 1));
+    const status = part('[data-glossy-status]');
+    if (status) status.textContent = describeGlossyFill(hold);
+  }
+
   function renderCorrections(): void {
-    const box = detailBox.querySelector<HTMLElement>('[data-corrections]');
+    const box = part('[data-corrections]');
     if (box) {
       box.innerHTML =
         corrections
@@ -324,35 +496,43 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           .join('') || '<li class="hint">Nessuna correzione.</li>';
     }
     viewer?.setCorrections(corrections);
-    const hint = detailBox.querySelector<HTMLElement>('[data-pick-hint]');
+    const hint = part('[data-pick-hint]');
     if (hint) {
       const zoneName = paintValue === GLOSSY ? 'lucido' : 'grip';
       hint.textContent =
         glossyEnabled() && zoneTool === 'fill'
-          ? `Zone: clic sul modello per riempire di ${zoneName} l'area fino agli spigoli vivi o ai salti di colore. Ctrl+Z annulla.`
+          ? `Finitura: clic sul modello per riempire di ${zoneName} l'area fino agli spigoli vivi o ai salti di colore. Ctrl+Z annulla.`
           : glossyEnabled() && zoneTool === 'brush'
-            ? `Zone: trascina con il tasto sinistro per dipingere di ${zoneName}; tasto destro per ruotare. Ctrl+Z annulla.`
+            ? `Finitura: trascina con il tasto sinistro per dipingere di ${zoneName}; tasto destro per ruotare. Ctrl+Z annulla.`
             : tool === 'none'
               ? 'Trascina per ruotare, rotella per lo zoom, tasto destro per spostare.'
-              : `Clic sul modello per ${tool === 'fill' ? 'riempire' : 'lisciare'} in quel punto (raggio indicato a destra).`;
+              : `Forma: clic sul modello per ${tool === 'fill' ? 'riempire' : 'lisciare'} in quel punto (raggio nel pannello "Forma"); vale dopo "Rigenera la presa".`;
     }
   }
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Zone grip e lucido (§6.9)
+  // Pannello 3: Finitura (zone grip e lucido, §6.9)
 
-  function zonesCardHtml(): string {
+  function finishBodyHtml(hold: HoldSummary): string {
+    if (!glossyEnabled()) {
+      return '<p class="hint">Le zone grip e lucido si usano con "Prese lucide" attivo (casella in alto): senza, la presa si esporta con una sola finitura.</p>';
+    }
+    if (!hold.hasReconstruction || !hold.upToDate) {
+      return '<p class="hint">Le zone si disegnano sulla forma ricostruita: rigenera prima la presa.</p>';
+    }
+    return zonesCardHtml(hold);
+  }
+
+  function zonesCardHtml(hold: HoldSummary): string {
     const tolerance = formatNumber(fillTolerance, 1);
     return `
-      <section class="card" data-zones-card>
-        <h3>Zone grip e lucido</h3>
+      <div data-zones-card>
+        ${hold.pendingChanges ? '<p class="hint warning">Ci sono messe a punto della forma non applicate: le zone si disegnano sulla forma attuale e andranno rifatte dopo "Rigenera la presa". Conviene rigenerare prima.</p>' : ''}
         <p class="hint" data-zones-status>Caricamento delle zone…</p>
-        <div class="row">
-          <button type="button" data-zone-action="propose">Proponi zone</button>
-          <button type="button" data-zone-action="from-reconstructed"
-            title="Lucido i triangoli ricostruiti (dove la scansione mancava), grip gli altri e la base; modifica annullabile da rifinire con pennello e riempimento.">Lucido dove manca la scansione</button>
-          <span class="hint" data-zones-proposal></span>
-        </div>
+        <h4>Proposte (modifiche non salvate)</h4>
+        <div class="row" data-zone-proposals></div>
+        <p class="hint" data-zones-proposal></p>
+        <h4>Ritocco</h4>
         <div class="row" role="group" aria-label="Strumento delle zone">
           <button type="button" data-zone-tool="rotate" aria-pressed="${zoneTool === 'rotate'}">Ruota la vista</button>
           <button type="button" data-zone-tool="fill" aria-pressed="${zoneTool === 'fill'}">Riempi</button>
@@ -370,8 +550,9 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           <button type="button" data-zone-action="swap">Inverti le zone</button>
           <button type="button" data-zone-action="undo" title="Ctrl+Z">Annulla</button>
         </div>
+        <h4>Levigatura della zona lucida</h4>
         <div class="row">
-          <label title="Toglie la ruvidità della zona lucida senza rifare la ricostruzione: si salva con le zone e vale per anteprima ed export.">Levigatura della zona lucida (passate, 0–${MAX_GLOSSY_SMOOTHING})
+          <label title="Toglie la ruvidità della zona lucida senza rifare la ricostruzione: si salva con le zone e vale per anteprima ed export.">Passate (0–${MAX_GLOSSY_SMOOTHING})
             <input data-zone-field="smoothing" inputmode="numeric" size="4" value="${smoothing}" /></label>
           <label title="Normale: toglie la ruvidità fine e conserva il volume. Forte: appiattisce anche le ondulazioni larghe, ma arrotonda gli spigoli e sgonfia le parti bombate.">Intensità
             <select data-zone-field="strength">
@@ -384,12 +565,27 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           <button type="button" data-zone-action="discard">Scarta le modifiche</button>
           <button type="button" class="primary" data-zone-action="save">Salva le zone</button>
         </div>
-        <p class="hint">Il riempimento si ferma agli spigoli vivi (oltre 25° tra le facce) e ai salti di colore oltre la tolleranza.
-          Con il pennello il tasto sinistro dipinge, il destro ruota la vista. Le zone usano la ricostruzione attuale:
-          una nuova ricostruzione le rende non più valide. La levigatura muove solo i vertici interni alla zona lucida
-          (confine, grip e base restano fermi) e si vede in "Colore finale" e "Zone"; scansione e parti ricostruite
-          mostrano la forma della ricostruzione.</p>
-      </section>`;
+        <details class="subpanel">
+          <summary>Aiuto</summary>
+          <p class="hint">Il riempimento si ferma agli spigoli vivi (oltre 25° tra le facce) e ai salti di colore oltre la tolleranza.
+            Con il pennello il tasto sinistro dipinge, il destro ruota la vista. Le zone usano la ricostruzione attuale:
+            una nuova ricostruzione le rende non più valide. La levigatura muove solo i vertici interni alla zona lucida
+            (confine, grip e base restano fermi) e si vede in "Colore finale" e "Zone"; scansione e parti ricostruite
+            mostrano la forma della ricostruzione.</p>
+        </details>
+      </div>`;
+  }
+
+  /** Pulsanti delle proposte: "Lucido dalla zona riempita" primaria se il modello ha la zona riempita. */
+  function renderProposals(): void {
+    const box = part('[data-zone-proposals]');
+    if (!box) return;
+    const state = viewer?.loaded ? zoneData(viewer.loaded) : null;
+    const hasFilled = hasFlaggedVertex(state?.filled);
+    box.innerHTML = zoneProposals(hasFilled)
+      .map((item) => `<button type="button" class="${item.primary ? 'primary' : ''}" data-zone-action="${item.action}" title="${escapeHtml(item.title)}">${escapeHtml(item.label)}</button>`)
+      .join('');
+    for (const button of box.querySelectorAll<HTMLButtonElement>('button')) button.disabled = busy || !editor;
   }
 
   /** Zone da mostrare nel colore finale e nella modalità "zone": modifiche non salvate comprese. */
@@ -423,7 +619,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
 
   async function loadZones(hold: HoldSummary): Promise<void> {
     const model = viewer?.loaded;
-    if (!glossyEnabled() || !model || !detailBox.querySelector('[data-zones-card]')) return;
+    if (!glossyEnabled() || !model || !part('[data-zones-card]')) return;
     try {
       zonesInfo = await api.zones(sessionId, hold.id);
     } catch (error) {
@@ -441,12 +637,14 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     const valid = zonesInfo.state === 'valid';
     setSmoothing(valid ? zonesInfo.glossySmoothingIterations ?? 0 : 0, valid ? zonesInfo.glossySmoothingStrength ?? 'normale' : 'normale', true);
     proposalApplied = false;
+    renderProposals();
     renderZonesStatus();
+    if (detail?.hold) renderShapeBar(detail.hold);
     applyMode();
   }
 
   function renderZonesStatus(): void {
-    const box = detailBox.querySelector<HTMLElement>('[data-zones-status]');
+    const box = part('[data-zones-status]');
     if (!box) return;
     const lines: string[] = [];
     if (zonesInfo?.state === 'stale') {
@@ -554,6 +752,20 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     afterEdit(triangles, true);
   }
 
+  /** Applica etichette calcolate nel browser da una proprietà per vertice (proposta non salvata). */
+  function applyFlagProposal(labels: Uint8Array, label: string): void {
+    const state = viewer?.loaded ? zoneData(viewer.loaded) : null;
+    if (!editor || !state) return;
+    editor.replaceAll(labels);
+    proposalApplied = false;
+    setMode('zones');
+    renderZonesStatus();
+    showMessage(
+      message,
+      `${label} (${describeFractions(zoneFractions(labels, state.data.areas))}), non ancora salvato: rifinisci con pennello e riempimento, poi "Salva le zone".`,
+    );
+  }
+
   async function zoneAction(action: string): Promise<void> {
     const hold = detail?.hold;
     if (!hold || holdId == null || busy) return;
@@ -562,7 +774,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
       switch (action) {
         case 'propose': {
           const response = await api.proposeZones(sessionId, holdId);
-          const note = detailBox.querySelector<HTMLElement>('[data-zones-proposal]');
+          const note = part('[data-zones-proposal]');
           const proposal = response.proposal;
           // Il messaggio del server riporta già la separazione quando la proposta c'è o quando è la separazione a mancare.
           if (note) note.textContent = describeProposal(proposal);
@@ -581,6 +793,21 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           }
           return;
         }
+        case 'from-filled': {
+          const state = model ? zoneData(model) : null;
+          if (!editor || !state) return;
+          if (!hasFlaggedVertex(state.filled)) {
+            showMessage(message, 'La ricostruzione non ha una zona lucida resa superficie tesa: accendi il passo nel pannello "Forma" e rigenera la presa.', 'error');
+            return;
+          }
+          const labels = labelsFromFilled(state.positions, state.index, state.filled!, state.data.adjacency, BASE_EPSILON_M);
+          if (!labels.includes(GLOSSY)) {
+            showMessage(message, 'La zona riempita non copre nessun triangolo fuori dalla base.');
+            return;
+          }
+          applyFlagProposal(labels, 'Lucido dalla zona riempita');
+          return;
+        }
         case 'from-reconstructed': {
           const state = model ? zoneData(model) : null;
           if (!editor || !state) return;
@@ -593,14 +820,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
             showMessage(message, 'Nessuna parte ricostruita fuori dalla base: la scansione copre tutta la presa.');
             return;
           }
-          editor.replaceAll(labels);
-          proposalApplied = false;
-          setMode('zones');
-          renderZonesStatus();
-          showMessage(
-            message,
-            `Lucido dove manca la scansione (${describeFractions(zoneFractions(labels, state.data.areas))}), non ancora salvato: rifinisci con pennello e riempimento, poi "Salva le zone".`,
-          );
+          applyFlagProposal(labels, 'Lucido dove manca la scansione');
           return;
         }
         case 'all-grip':
@@ -645,6 +865,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           setSmoothing(zonesInfo.glossySmoothingIterations ?? 0, zonesInfo.glossySmoothingStrength ?? 'normale', true);
           proposalApplied = false;
           zoneNote = '';
+          rebuildOutcome = null;
           await refreshAfterZonesChange(hold, model ?? undefined);
           showMessage(message, 'Zone salvate; anteprima rigenerata.');
           return;
@@ -655,6 +876,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           editor?.markSaved(new Array<number>(editor.labels.length).fill(GRIP));
           setSmoothing(0, 'normale', true);
           proposalApplied = false;
+          rebuildOutcome = null;
           await refreshAfterZonesChange(hold, model ?? undefined);
           showMessage(message, 'Zone rimosse; anteprima rigenerata.');
           return;
@@ -674,8 +896,8 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     }
     list = await api.holds(sessionId);
     const summary = list.holds.find((item) => item.id === hold.id);
-    if (summary && detail) detail = { ...detail, hold: summary };
-    renderGrid();
+    if (summary) updateSummary(summary);
+    else renderGrid();
   }
 
   function undoZones(): void {
@@ -691,15 +913,17 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     }
     try {
       session = await api.patchSession(sessionId, { hasGlossyHolds: enabled });
+      list = await api.holds(sessionId);
+      const toRebuild = list.holds.filter((hold) => hold.hasReconstruction && hold.pendingChanges).length;
       showMessage(
         message,
-        enabled
+        (enabled
           ? 'Prese lucide attive: le zone salvate tornano in uso. Le anteprime delle prese con zone vanno rigenerate.'
-          : 'Prese lucide disattivate: le zone restano su disco ma anteprime ed export usano una sola finitura.',
+          : 'Prese lucide disattivate: le zone restano su disco ma anteprime ed export usano una sola finitura.') +
+          (toRebuild > 0 ? ` Prese con messe a punto da applicare (filtro "Da estrarre o ricostruire"): ${toRebuild}; nessuna è stata ricostruita.` : ''),
       );
       if (!enabled && mode === 'zones') mode = 'scan';
       if (!enabled) selectZoneTool('rotate');
-      list = await api.holds(sessionId);
       renderGrid();
       if (holdId != null) await loadDetail();
     } catch (error) {
@@ -708,8 +932,43 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     }
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Pannello 4: Anteprima ed export
+
+  function renderOutputBody(hold: HoldSummary): void {
+    const box = part('[data-output-body]');
+    if (!box) return;
+    const status = exportStatus(hold, glossyEnabled());
+    box.innerHTML = `
+      <div class="output-preview checker">
+        ${hold.hasPreview ? `<img alt="Anteprima di ${escapeHtml(hold.name)}" src="${api.holdPreviewUrl(sessionId, hold.id, previewKey(hold))}" />` : '<p class="hint">Nessuna anteprima della forma attuale.</p>'}
+      </div>
+      <p class="${status.included ? 'hint' : 'hint warning'}">${escapeHtml(status.text)}</p>
+      <div class="row end">
+        <button type="button" data-detail-action="preview" ${hold.hasReconstruction && hold.upToDate ? '' : 'disabled'}>Rigenera l'anteprima</button>
+        <a class="button" href="${routeHash({ screen: 'export', sessionId })}">Vai all'export…</a>
+      </div>`;
+    updateBusy();
+  }
+
+  async function regeneratePreview(): Promise<void> {
+    const hold = detail?.hold;
+    const model = viewer?.loaded;
+    if (!hold || !model) return;
+    try {
+      await uploadPreview(sessionId, hold, model, glossyEnabled() ? appearanceFromInfo(zonesInfo) : null);
+      applyMode();
+      list = await api.holds(sessionId);
+      const summary = list.holds.find((item) => item.id === hold.id);
+      if (summary) updateSummary(summary);
+      showMessage(message, 'Anteprima rigenerata.');
+    } catch (error) {
+      showMessage(message, errorText(error), 'error');
+    }
+  }
+
   async function showModel(hold: HoldSummary): Promise<void> {
-    const container = detailBox.querySelector<HTMLElement>('[data-viewer]');
+    const container = part('[data-viewer]');
     if (!container) return;
     try {
       const model = await loadHoldModel(api.holdModelUrl(sessionId, hold.id, hold.version));
@@ -731,7 +990,9 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
         await uploadPreview(sessionId, hold, model, glossyEnabled() ? appearanceFromInfo(zonesInfo) : null);
         applyMode();
         list = await api.holds(sessionId);
-        renderGrid();
+        const summary = list.holds.find((item) => item.id === hold.id);
+        if (summary) updateSummary(summary);
+        else renderGrid();
       }
     } catch (error) {
       showMessage(message, `Visualizzatore: ${errorText(error)}`, 'error');
@@ -759,7 +1020,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     try {
       const summary = await api.patchHold(sessionId, holdId, { corrections: next });
       corrections = next;
-      showMessage(message, 'Correzioni salvate: premi "Ricostruisci" per applicarle.');
+      showMessage(message, 'Correzione salvata: si applica con "Rigenera la presa".');
       if (summary) updateSummary(summary);
       renderCorrections();
     } catch (error) {
@@ -767,49 +1028,100 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     }
   }
 
+  /** Aggiorna elenco, griglia e le parti del dettaglio che dipendono dal riepilogo (senza ricaricare il modello). */
   function updateSummary(summary: HoldSummary): void {
-    if (!list) return;
-    list = { ...list, holds: list.holds.map((item) => (item.id === summary.id ? summary : item)) };
-    if (detail) detail = { ...detail, hold: summary };
+    if (list) list = { ...list, holds: list.holds.map((item) => (item.id === summary.id ? summary : item)) };
+    if (detail && summary.id === holdId) {
+      detail = { ...detail, hold: summary };
+      renderShapeBar(summary);
+      renderHoldBody(summary);
+      renderOutputBody(summary);
+      const status = part('[data-glossy-status]');
+      if (status) status.textContent = describeGlossyFill(summary);
+      const name = part('[data-hold-name]');
+      if (name) name.textContent = summary.name;
+    }
     renderGrid();
   }
 
-  async function saveField(patch: Parameters<typeof api.patchHold>[2]): Promise<void> {
-    if (holdId == null) return;
+  async function saveField(patch: Parameters<typeof api.patchHold>[2], done = 'Salvato.'): Promise<boolean> {
+    if (holdId == null) return false;
     try {
       const summary = await api.patchHold(sessionId, holdId, patch);
-      if (summary) {
-        updateSummary(summary);
-        const heading = detailBox.querySelector('h2');
-        if (heading && patch.name) heading.firstChild!.textContent = `${summary.name} `;
-      }
-      showMessage(message, 'Salvato.');
+      if (summary) updateSummary(summary);
+      showMessage(message, done);
+      return true;
     } catch (error) {
       showMessage(message, errorText(error), 'error');
+      return false;
     }
+  }
+
+  /** PATCH dei parametri della forma cambiati nei campi (taglio, levigatura, triangoli, zona lucida); false se un valore non è valido. */
+  async function flushShapeFields(): Promise<boolean> {
+    const hold = detail?.hold;
+    if (holdId == null || !hold?.settings) return false;
+    const read = (selector: string) => detailBox.querySelector<HTMLInputElement | HTMLSelectElement>(selector)?.value ?? '';
+    const settings = settingsPatch(
+      { cutHeightMm: read('[data-setting="cutHeightMm"]'), smoothingIterations: read('[data-setting="smoothingIterations"]'), targetTriangles: read('[data-setting="targetTriangles"]') },
+      hold.settings,
+    );
+    if (!settings.ok) {
+      showMessage(message, settings.error, 'error');
+      return false;
+    }
+    const glossy = glossyFillPatch(
+      {
+        mode: read('[data-glossy-field="mode"]'),
+        islands: read('[data-glossy-field="islands"]'),
+        surface: read('[data-glossy-field="surface"]'),
+        coverageThreshold: read('[data-glossy-field="coverageThreshold"]'),
+        coverageWindowMm: read('[data-glossy-field="coverageWindowMm"]'),
+      },
+      hold.settings,
+    );
+    if (!glossy.ok) {
+      showMessage(message, glossy.error, 'error');
+      return false;
+    }
+    const body = { ...settings.body, ...glossy.body };
+    if (Object.keys(body).length === 0) return true;
+    return saveField(body, 'Messa a punto salvata: si applica con "Rigenera la presa".');
   }
 
   async function rebuild(): Promise<void> {
     const hold = detail?.hold;
     if (holdId == null || !hold?.settings) return;
-    const read = (name: string) => detailBox.querySelector<HTMLInputElement>(`[data-setting="${name}"]`)?.value ?? '';
-    const built = settingsPatch(
-      { cutHeightMm: read('cutHeightMm'), smoothingIterations: read('smoothingIterations'), targetTriangles: read('targetTriangles') },
-      hold.settings,
-    );
-    if (!built.ok) {
-      showMessage(message, built.error, 'error');
-      return;
-    }
+    if (!(await flushShapeFields())) return;
+    const current = detail?.hold ?? hold;
+    const confirmation = rebuildConfirmation(current, zonesInfo?.state, glossyEnabled());
+    if (confirmation && !window.confirm(confirmation)) return;
+    if (zonesDirty() && !window.confirm('Ci sono zone non salvate: rigenerando andranno perse. Continuare?')) return;
     try {
-      if (Object.keys(built.body).length > 0) {
-        await api.patchHold(sessionId, holdId, built.body);
-      }
       await api.rebuild(sessionId, holdId);
+      rebuildRequest = { holdId, zonesWereValid: (zonesInfo?.state ?? current.zones?.state) === 'valid' };
+      rebuildOutcome = null;
       busy = true;
       updateBusy();
-      showMessage(message, `Ricostruzione di «${hold.name}» avviata.`);
+      showMessage(message, `Rigenerazione di «${current.name}» avviata.`);
       onJobStarted();
+    } catch (error) {
+      showMessage(message, errorText(error), 'error');
+    }
+  }
+
+  async function revert(): Promise<void> {
+    const hold = detail?.hold;
+    if (holdId == null || !hold) return;
+    try {
+      const summary = await api.patchHold(sessionId, holdId, { revertToLastReconstruction: true });
+      if (summary) {
+        corrections = summary.settings?.corrections.map((item) => ({ ...item, center: [...item.center] })) ?? [];
+        updateSummary(summary);
+        refreshShapeFields(summary);
+        renderCorrections();
+      }
+      showMessage(message, 'Parametri della forma riportati a quelli dell\'ultima ricostruzione.');
     } catch (error) {
       showMessage(message, errorText(error), 'error');
     }
@@ -846,11 +1158,15 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
 
   function updateBusy(): void {
     for (const element of detailBox.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(
-      'input:not([name="color-mode"]), select, button[data-detail-action="rebuild"], button[data-remove], button[data-zone-action]',
+      'input:not([name="color-mode"]), select, button[data-remove], button[data-zone-action], button[data-detail-action="preview"]',
     )) {
       element.disabled = busy;
     }
+    const preview = detailBox.querySelector<HTMLButtonElement>('button[data-detail-action="preview"]');
+    if (preview && detail?.hold && !(detail.hold.hasReconstruction && detail.hold.upToDate)) preview.disabled = true;
     renderZonesStatus();
+    const proposals = part('[data-zone-proposals]');
+    if (proposals) for (const button of proposals.querySelectorAll<HTMLButtonElement>('button')) button.disabled = busy || !editor;
     extractButton.disabled = busy;
     previewsButton.disabled = busy || generating;
   }
@@ -911,8 +1227,24 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
       case 'rebuild':
         void rebuild();
         break;
+      case 'revert':
+        void revert();
+        break;
+      case 'preview':
+        void regeneratePreview();
+        break;
     }
   });
+
+  // Apertura e chiusura dei pannelli: l'evento "toggle" non risale, si ascolta in cattura.
+  root.addEventListener(
+    'toggle',
+    (event) => {
+      const panel = event.target as HTMLElement;
+      if (panel instanceof HTMLDetailsElement && panel.dataset.panel) rememberedPanels.set(panel.dataset.panel as PanelId, panel.open);
+    },
+    true,
+  );
 
   root.addEventListener('change', (event) => {
     const target = event.target as HTMLInputElement | HTMLSelectElement;
@@ -927,6 +1259,11 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     if (target instanceof HTMLInputElement && target.name === 'zone-value') {
       paintValue = target.value === '1' ? GLOSSY : GRIP;
       renderCorrections();
+      return;
+    }
+    if (target.dataset.setting || target.dataset.glossyField) {
+      // Parametri della forma: salvati subito, applicati con "Rigenera la presa".
+      void flushShapeFields();
       return;
     }
     if (target.dataset.zoneField === 'smoothing' || target.dataset.zoneField === 'strength') {
@@ -975,18 +1312,42 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     const job = (event as CustomEvent<JobInfo>).detail;
     if (job?.sessionId !== sessionId) return;
     busy = false;
+    runningJob = null;
+    const request = rebuildRequest;
+    rebuildRequest = null;
     if (job.state === 'failed') showMessage(message, `Lavoro non riuscito: ${job.error ?? ''}`, 'error');
     else if (job.state === 'completed') showMessage(message, `${job.description}: completato.`);
-    void load();
+    void (async () => {
+      await load();
+      // Esito della rigenerazione avviata da qui: stato, cosa rifare (zone non più valide), pannello "Finitura" aperto.
+      const hold = detail?.hold;
+      if (!request || !hold || hold.id !== request.holdId || disposed) return;
+      if (job.state === 'completed' && hold.hasReconstruction) {
+        const todo = afterRebuildTodo(hold, request.zonesWereValid, glossyEnabled());
+        rebuildOutcome = { kind: 'info', text: `Presa rigenerata: ${describeStatus(hold)}.`, todo };
+        if (todo.some((item) => item.includes('Finitura'))) rememberedPanels.set('finish', true);
+      } else {
+        rebuildOutcome = {
+          kind: 'error',
+          text: job.state === 'canceled' ? 'Rigenerazione annullata: resta la forma precedente.' : `Rigenerazione non riuscita: ${job.error ?? hold.lastReconstruction?.message ?? ''}`,
+          todo: [],
+        };
+      }
+      renderShapeBar(hold);
+      const finish = detailBox.querySelector<HTMLDetailsElement>('details[data-panel="finish"]');
+      if (finish && rememberedPanels.get('finish')) finish.open = true;
+    })();
   };
   const onJobUpdated = (event: Event) => {
     const job = (event as CustomEvent<JobInfo | null>).detail;
     const running = Boolean(job && job.state === 'running' && job.sessionId === sessionId);
+    runningJob = running ? job : null;
     if (running !== busy) {
       busy = running;
       renderGrid();
       updateBusy();
     }
+    if (detail?.hold) renderShapeBar(detail.hold);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || !editor || !glossyEnabled()) return;

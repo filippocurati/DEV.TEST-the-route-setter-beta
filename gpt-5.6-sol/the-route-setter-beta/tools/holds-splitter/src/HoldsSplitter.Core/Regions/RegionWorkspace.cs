@@ -12,6 +12,15 @@ namespace HoldsSplitter.Core.Regions;
 public readonly record struct PointMm(double X, double Y);
 
 /// <summary>
+/// Esito di "aggiungi" con un poligono.
+/// </summary>
+/// <param name="Id">Identificativo della regione risultante.</param>
+/// <param name="Incorporated">Regioni contenute (quasi) per intero nel poligono e incorporate.</param>
+/// <param name="PartiallyCovered">Regioni toccate solo in parte dal poligono, rimaste separate.</param>
+/// <param name="Notices">Avvisi per l'utente (una riga per ogni regione rimasta separata).</param>
+public sealed record RegionAddResult(int Id, IReadOnlyList<int> Incorporated, IReadOnlyList<int> PartiallyCovered, IReadOnlyList<string> Notices);
+
+/// <summary>
 /// Etichette e regioni di una sessione con le operazioni di modifica manuale (§6.6).
 /// Ogni operazione salva subito su disco; le ultime dieci versioni restano per l'annullamento.
 /// </summary>
@@ -40,6 +49,9 @@ public sealed class RegionWorkspace
         Document = document;
     }
 
+    /// <summary>Unioni automatiche dell'identificazione appena eseguita, da segnare nelle regioni al prossimo ricalcolo.</summary>
+    private IReadOnlyList<HoleMerge> _pendingMerges = [];
+
     /// <summary>Cartella <c>analysis</c> della sessione.</summary>
     public string AnalysisDirectory { get; }
 
@@ -57,20 +69,27 @@ public sealed class RegionWorkspace
     /// <c>regions.json</c>, gli identificativi proseguono dal suo <c>nextId</c>. La storia per l'annullamento
     /// viene svuotata: le versioni precedenti appartengono a un'analisi diversa, forse con un altro raster.
     /// </summary>
-    public static RegionWorkspace Detect(string analysisDirectory, AnalysisRaster raster, RegionParameters parameters, int? expectedHolds)
+    /// <param name="analysisDirectory">Cartella <c>analysis</c> della sessione.</param>
+    /// <param name="raster">Raster di analisi.</param>
+    /// <param name="parameters">Parametri dell'identificazione.</param>
+    /// <param name="expectedHolds">Prese attese, se indicate.</param>
+    /// <param name="mergeGlossyHoles">Vero con le prese lucide: unisce le regioni separate da buchi senza dati.</param>
+    public static RegionWorkspace Detect(string analysisDirectory, AnalysisRaster raster, RegionParameters parameters, int? expectedHolds, bool mergeGlossyHoles = false)
     {
         var previous = JsonFiles.ReadIfExists<RegionsDocument>(Path.Combine(analysisDirectory, RegionsFile));
         var nextId = previous?.NextId ?? 1;
-        var labels = RegionDetector.Detect(raster, parameters, ref nextId);
+        var labels = RegionDetector.Detect(raster, parameters, ref nextId, mergeGlossyHoles, out var merges);
         var document = new RegionsDocument
         {
             NextId = nextId,
             Revision = (previous?.Revision ?? 0) + 1,
-            LastOperation = "identificazione automatica",
+            LastOperation = DetectionDescription("identificazione automatica", merges),
             Parameters = parameters,
+            MergeGlossyHoles = mergeGlossyHoles,
             ExpectedHolds = expectedHolds,
         };
         var workspace = new RegionWorkspace(analysisDirectory, raster, labels, document);
+        workspace._pendingMerges = merges;
         workspace.Refresh();
         workspace.ClearHistory();
         workspace.Save(writePreview: true);
@@ -192,11 +211,24 @@ public sealed class RegionWorkspace
     }
 
     /// <summary>
+    /// Quota minima delle celle di una regione che deve cadere nel poligono di "aggiungi" perché la regione
+    /// venga incorporata nella nuova.
+    /// </summary>
+    public const double AddIncorporateFraction = 0.9;
+
+    /// <summary>
     /// Aggiunge le celle di sfondo interne a un poligono: diventano una nuova regione oppure estendono
     /// la regione indicata, che riceve un identificativo nuovo perché cambia forma.
     /// </summary>
     /// <returns>Identificativo della regione risultante.</returns>
-    public int Add(IReadOnlyList<PointMm> polygon, int? targetId = null)
+    public int Add(IReadOnlyList<PointMm> polygon, int? targetId = null) => AddPolygon(polygon, targetId).Id;
+
+    /// <summary>
+    /// Come <see cref="Add"/>, e in più incorpora nella regione risultante le regioni che stanno (quasi) per intero
+    /// nel poligono (almeno <see cref="AddIncorporateFraction"/> delle celle). Le regioni toccate solo in parte
+    /// restano separate e vengono elencate negli avvisi dell'esito.
+    /// </summary>
+    public RegionAddResult AddPolygon(IReadOnlyList<PointMm> polygon, int? targetId = null)
     {
         if (polygon.Count < 3)
         {
@@ -210,56 +242,127 @@ public sealed class RegionWorkspace
 
         return Mutate(() =>
         {
-            var newId = AllocateId();
             var w = Labels.Width;
+            var h = Labels.Height;
             var cellMm = Labels.CellMm;
-            var added = 0;
-            for (var cell = 0; cell < Labels.Labels.Length; cell++)
+
+            // Celle interne al poligono, cercate solo nel suo ingombro.
+            var i0 = Math.Clamp((int)Math.Floor(polygon.Min(point => point.X) / cellMm), 0, w - 1);
+            var i1 = Math.Clamp((int)Math.Ceiling(polygon.Max(point => point.X) / cellMm), 0, w - 1);
+            var j0 = Math.Clamp((int)Math.Floor(polygon.Min(point => point.Y) / cellMm), 0, h - 1);
+            var j1 = Math.Clamp((int)Math.Ceiling(polygon.Max(point => point.Y) / cellMm), 0, h - 1);
+            var inside = new List<int>();
+            var insideByRegion = new Dictionary<int, int>();
+            for (var j = j0; j <= j1; j++)
             {
-                var label = Labels.Labels[cell];
-                if (targetId is not null && label == targetId)
+                for (var i = i0; i <= i1; i++)
                 {
-                    Labels.Labels[cell] = (ushort)newId;
-                    continue;
-                }
+                    if (!PointInPolygon((i + 0.5) * cellMm, (j + 0.5) * cellMm, polygon))
+                    {
+                        continue;
+                    }
 
-                if (label != 0)
-                {
-                    continue;
-                }
-
-                var x = (cell % w + 0.5) * cellMm;
-                var y = (cell / w + 0.5) * cellMm;
-                if (PointInPolygon(x, y, polygon))
-                {
-                    Labels.Labels[cell] = (ushort)newId;
-                    added++;
+                    var cell = j * w + i;
+                    inside.Add(cell);
+                    int label = Labels.Labels[cell];
+                    if (label != 0 && label != targetId)
+                    {
+                        insideByRegion[label] = insideByRegion.GetValueOrDefault(label) + 1;
+                    }
                 }
             }
 
-            if (added == 0)
+            var regionCells = Document.Regions.ToDictionary(region => region.Id, region => region.Cells);
+            var incorporated = new List<int>();
+            var partial = new List<(int Id, double Fraction)>();
+            foreach (var (id, count) in insideByRegion.OrderBy(pair => pair.Key))
             {
-                throw new InvalidOperationException("Il poligono non contiene celle di sfondo.");
+                var fraction = (double)count / regionCells[id];
+                if (fraction >= AddIncorporateFraction)
+                {
+                    incorporated.Add(id);
+                }
+                else
+                {
+                    partial.Add((id, fraction));
+                }
             }
 
-            return (newId, targetId is null ? $"aggiunta della regione {newId}" : $"estensione di {targetId} in {newId}");
+            var added = inside.Count(cell => Labels.Labels[cell] == 0);
+            if (added == 0 && incorporated.Count == 0)
+            {
+                throw new InvalidOperationException("Il poligono non contiene celle di sfondo né regioni intere.");
+            }
+
+            var newId = AllocateId();
+            foreach (var cell in inside)
+            {
+                if (Labels.Labels[cell] == 0)
+                {
+                    Labels.Labels[cell] = (ushort)newId;
+                }
+            }
+
+            var absorbed = incorporated.ToHashSet();
+            if (targetId is not null)
+            {
+                absorbed.Add(targetId.Value);
+            }
+
+            if (absorbed.Count > 0)
+            {
+                for (var cell = 0; cell < Labels.Labels.Length; cell++)
+                {
+                    if (absorbed.Contains(Labels.Labels[cell]))
+                    {
+                        Labels.Labels[cell] = (ushort)newId;
+                    }
+                }
+            }
+
+            var notices = partial
+                .Select(item => string.Format(
+                    ItalianNumbers.Format,
+                    "La regione {0} resta separata: solo il {1:0}% delle sue celle è dentro il poligono (per incorporarla ne serve almeno il {2:0}%).",
+                    item.Id, Math.Floor(item.Fraction * 100), AddIncorporateFraction * 100))
+                .ToList();
+            var description = targetId is null ? $"aggiunta della regione {newId}" : $"estensione di {targetId} in {newId}";
+            if (incorporated.Count > 0)
+            {
+                description += $" con {(incorporated.Count == 1 ? "la regione" : "le regioni")} {string.Join(", ", incorporated)} incorporat{(incorporated.Count == 1 ? "a" : "e")}";
+            }
+
+            return (new RegionAddResult(newId, incorporated, partial.Select(item => item.Id).ToList(), notices), description);
         });
     }
 
     /// <summary>
     /// Riesegue l'identificazione automatica con nuovi parametri. Annulla le modifiche manuali (che restano annullabili).
     /// </summary>
-    public void Recompute(RegionParameters parameters)
+    /// <param name="parameters">Parametri dell'identificazione.</param>
+    /// <param name="mergeGlossyHoles">Vero con le prese lucide: unisce le regioni separate da buchi senza dati.</param>
+    /// <returns>Unioni automatiche eseguite.</returns>
+    public IReadOnlyList<HoleMerge> Recompute(RegionParameters parameters, bool mergeGlossyHoles = false)
     {
-        Mutate(() =>
+        return Mutate(() =>
         {
             var nextId = Document.NextId;
-            Labels = RegionDetector.Detect(Raster, parameters, ref nextId);
+            Labels = RegionDetector.Detect(Raster, parameters, ref nextId, mergeGlossyHoles, out var merges);
             Document.NextId = nextId;
             Document.Parameters = parameters;
-            return (0, "nuova identificazione automatica");
+            Document.MergeGlossyHoles = mergeGlossyHoles;
+            _pendingMerges = merges;
+            return (merges, DetectionDescription("nuova identificazione automatica", merges));
         });
     }
+
+    /// <summary>Avvisi delle regioni unite automaticamente e non ancora cambiate.</summary>
+    public IReadOnlyList<string> AutoMergeNotices() =>
+        Document.Regions.Where(region => region.AutoMerge is not null).Select(region => region.AutoMerge!.Describe(region.Id)).ToList();
+
+    private static string DetectionDescription(string text, IReadOnlyList<HoleMerge> merges) => merges.Count == 0
+        ? text
+        : $"{text} (unite attraverso buchi senza dati: {string.Join(", ", merges.Select(merge => $"regione {merge.Label} da {merge.Parts} parti"))})";
 
     /// <summary>Numero di operazioni che si possono annullare (al più <see cref="HistoryLength"/>).</summary>
     public int UndoDepth => ReadUndoInfo(AnalysisDirectory).Depth;
@@ -414,6 +517,7 @@ public sealed class RegionWorkspace
         {
             Labels = labelsBefore;
             Document = documentBefore;
+            _pendingMerges = [];
             throw;
         }
     }
@@ -422,9 +526,31 @@ public sealed class RegionWorkspace
         System.Text.Json.JsonSerializer.Deserialize<RegionsDocument>(
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, JsonFiles.Options), JsonFiles.Options)!;
 
+    /// <summary>
+    /// Ricalcola le statistiche. Il segno di unione automatica resta alle regioni che conservano l'identificativo
+    /// (cioè la forma) e si aggiunge a quelle appena unite da un'identificazione (<see cref="_pendingMerges"/>).
+    /// </summary>
     private void Refresh()
     {
+        var kept = Document.Regions.Where(region => region.AutoMerge is not null).ToDictionary(region => region.Id, region => region.AutoMerge!);
+        var cellArea = Labels.CellMm * Labels.CellMm;
+        foreach (var merge in _pendingMerges)
+        {
+            kept[merge.Label] = new AutoMergeInfo
+            {
+                Parts = merge.Parts,
+                HoleAreaMm2 = Math.Round(merge.HoleCells * cellArea, 1),
+                RegionBoundaryFraction = merge.RegionBoundaryFraction,
+            };
+        }
+
+        _pendingMerges = [];
         Document.Regions = RegionDetector.ComputeStatistics(Raster, Labels);
+        foreach (var region in Document.Regions)
+        {
+            region.AutoMerge = kept.GetValueOrDefault(region.Id);
+        }
+
         Document.ExpectedComparison = RegionDetector.CompareExpected(Document.Regions.Count, Document.ExpectedHolds);
     }
 

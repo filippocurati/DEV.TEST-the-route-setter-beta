@@ -360,7 +360,8 @@ public static partial class HoldExporter
     /// Scrive il modello del visualizzatore (<c>view.glb</c>): stessa geometria e stesso riferimento del GLB esportato
     /// (metri, base su Z = 0, +Z fuori dalla parete, nessuna trasformazione sul nodo, vedi <see cref="HoldViewFrame"/>),
     /// con i colori di scansione in <c>COLOR_0</c> (lineari), materiale bianco e, se presente in <c>recon.ply</c>,
-    /// l'attributo <c>_RECONSTRUCTED</c> (1 sui vertici inventati dal riempimento).
+    /// l'attributo <c>_RECONSTRUCTED</c> (1 sui vertici inventati dal riempimento) e, se presente, <c>_FILLED</c>
+    /// (1 sui vertici sopra la zona lucida resa superficie tesa).
     /// </summary>
     public static void WriteViewGlb(string path, PlyMesh mesh)
     {
@@ -376,10 +377,15 @@ public static partial class HoldExporter
             colors[v * 4 + 3] = 1f;
         }
 
-        float[]? reconstructed = null;
-        if (mesh.ExtraByteProperties.TryGetValue("reconstructed", out var flags) && flags.Length == count)
+        // Attributi per vertice dalle proprietà di recon.ply: _RECONSTRUCTED (inventato dal riempimento) e _FILLED
+        // (sopra la zona lucida resa superficie tesa, solo se il passo era acceso); i recon.ply vecchi non hanno il secondo.
+        var flagAttributes = new List<(string Name, float[] Values)>();
+        foreach (var (property, attribute) in new[] { ("reconstructed", "_RECONSTRUCTED"), ("filled", "_FILLED") })
         {
-            reconstructed = flags.Select(flag => flag != 0 ? 1f : 0f).ToArray();
+            if (mesh.ExtraByteProperties.TryGetValue(property, out var flags) && flags.Length == count)
+            {
+                flagAttributes.Add((attribute, flags.Select(flag => flag != 0 ? 1f : 0f).ToArray()));
+            }
         }
 
         var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
@@ -387,7 +393,7 @@ public static partial class HoldExporter
         {
             // Una sola primitiva con gli indici di recon.ply nello stesso ordine: il triangolo i del visualizzatore è il
             // triangolo i di recon.ply, cioè l'etichetta i di zones.json.
-            BuildModel(mesh, colors, [(new ZoneMaterial(0, "scansione", Vector4.One, GripRoughness), mesh.Triangles)], "view", reconstructed).SaveGLB(temporary);
+            BuildModel(mesh, colors, [(new ZoneMaterial(0, "scansione", Vector4.One, GripRoughness), mesh.Triangles)], "view", flagAttributes).SaveGLB(temporary);
             SafeFile.Replace(temporary, path);
         }
         finally
@@ -401,8 +407,9 @@ public static partial class HoldExporter
     /// ogni primitiva riceve i soli vertici che usa (in ordine crescente di indice originale: con una sola parte che li
     /// usa tutti, gli indici restano quelli di <c>recon.ply</c>).
     /// </summary>
-    private static ModelRoot BuildModel(PlyMesh mesh, float[] colors, IReadOnlyList<(ZoneMaterial Material, int[] Triangles)> parts, string name, float[]? reconstructed)
+    private static ModelRoot BuildModel(PlyMesh mesh, float[] colors, IReadOnlyList<(ZoneMaterial Material, int[] Triangles)> parts, string name, IReadOnlyList<(string Name, float[] Values)>? flagAttributes)
     {
+        flagAttributes ??= [];
         var count = mesh.VertexCount;
         var positions = new float[count * 3];
         for (var k = 0; k < positions.Length; k++)
@@ -445,7 +452,7 @@ public static partial class HoldExporter
             var partPositions = new float[used * 3];
             var partNormals = new float[used * 3];
             var partColors = new float[used * 4];
-            var partReconstructed = reconstructed is null ? null : new float[used];
+            var partFlags = flagAttributes.Select(_ => new float[used]).ToArray();
             for (var v = 0; v < count; v++)
             {
                 var target = remap[v];
@@ -457,9 +464,9 @@ public static partial class HoldExporter
                 Array.Copy(positions, v * 3, partPositions, target * 3, 3);
                 Array.Copy(normals, v * 3, partNormals, target * 3, 3);
                 Array.Copy(colors, v * 4, partColors, target * 4, 4);
-                if (partReconstructed is not null)
+                for (var a = 0; a < partFlags.Length; a++)
                 {
-                    partReconstructed[target] = reconstructed![v];
+                    partFlags[a][target] = flagAttributes[a].Values[v];
                 }
             }
 
@@ -469,9 +476,9 @@ public static partial class HoldExporter
             primitive.SetVertexAccessor("POSITION", CreateVertexAccessor(model, partPositions, used, DimensionType.VEC3));
             primitive.SetVertexAccessor("NORMAL", CreateVertexAccessor(model, partNormals, used, DimensionType.VEC3));
             primitive.SetVertexAccessor("COLOR_0", CreateVertexAccessor(model, partColors, used, DimensionType.VEC4));
-            if (partReconstructed is not null)
+            for (var a = 0; a < partFlags.Length; a++)
             {
-                primitive.SetVertexAccessor("_RECONSTRUCTED", CreateVertexAccessor(model, partReconstructed, used, DimensionType.SCALAR));
+                primitive.SetVertexAccessor(flagAttributes[a].Name, CreateVertexAccessor(model, partFlags[a], used, DimensionType.SCALAR));
             }
 
             var indexView = model.UseBufferView(MemoryMarshal.AsBytes(indices.AsSpan()).ToArray(), 0, null, 0, BufferMode.ELEMENT_ARRAY_BUFFER);

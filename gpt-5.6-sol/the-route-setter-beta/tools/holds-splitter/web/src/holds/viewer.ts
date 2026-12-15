@@ -72,6 +72,8 @@ export interface ZoneModelState {
   colors: Float32Array | null;
   /** 1 per i vertici ricostruiti. */
   reconstructed: Float32Array | null;
+  /** 1 per i vertici sopra la zona lucida resa superficie tesa (attributo _FILLED); null se il passo era spento. */
+  filled: Float32Array | null;
   data: ZoneMesh;
   /** Posizioni originali (metri), 3 per vertice. */
   positions: Float32Array;
@@ -153,6 +155,8 @@ export function zoneData(model: LoadedHold): ZoneModelState | null {
   }
   const flag = geometry.getAttribute('_reconstructed') ?? geometry.getAttribute('_RECONSTRUCTED');
   const reconstructed = flag ? Float32Array.from({ length: count }, (_, v) => flag.getX(v)) : null;
+  const filledFlag = geometry.getAttribute('_filled') ?? geometry.getAttribute('_FILLED');
+  const filled = filledFlag ? Float32Array.from({ length: count }, (_, v) => filledFlag.getX(v)) : null;
   model.zones = {
     mesh,
     original: geometry,
@@ -160,6 +164,7 @@ export function zoneData(model: LoadedHold): ZoneModelState | null {
     index,
     colors,
     reconstructed,
+    filled,
     data: buildZoneMesh(positions, index, colors, 3),
     positions,
     painted: null,
@@ -275,8 +280,12 @@ export async function loadHoldModel(url: string): Promise<LoadedHold> {
   return { root, meshes, min: { ...box.min }, max: { ...box.max } };
 }
 
-/** Colori di un vertice ricostruito (arancio) e misurato (grigio) nella modalità "parti ricostruite". */
+/**
+ * Colori di un vertice ricostruito (arancio), sopra la zona lucida resa superficie tesa (verde acqua) e misurato
+ * (grigio) nella modalità "parti ricostruite".
+ */
 const RECONSTRUCTED = [0.9, 0.35, 0.05];
+const FILLED = [0.0, 0.55, 0.5];
 const MEASURED = [0.55, 0.55, 0.55];
 
 /**
@@ -338,10 +347,11 @@ export function applyColorMode(
       material.color = new Color(0xffffff);
     } else {
       const flag = geometry.getAttribute('_reconstructed') ?? geometry.getAttribute('_RECONSTRUCTED');
+      const filled = geometry.getAttribute('_filled') ?? geometry.getAttribute('_FILLED');
       const count = geometry.getAttribute('position').count;
       const colors = new Float32Array(count * 3);
       for (let v = 0; v < count; v++) {
-        const source = flag && flag.getX(v) > 0.5 ? RECONSTRUCTED : MEASURED;
+        const source = filled && filled.getX(v) > 0.5 ? FILLED : flag && flag.getX(v) > 0.5 ? RECONSTRUCTED : MEASURED;
         colors.set(source, v * 3);
       }
       geometry.setAttribute('color', new BufferAttribute(colors, 3));

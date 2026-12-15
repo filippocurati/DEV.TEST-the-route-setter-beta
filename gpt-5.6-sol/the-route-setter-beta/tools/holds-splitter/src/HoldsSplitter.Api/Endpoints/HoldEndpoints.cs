@@ -250,7 +250,7 @@ public static class HoldEndpoints
             ReadHold(session, hid);
             try
             {
-                HoldCatalog.ApplyPatch(HoldCatalog.HoldDirectory(session.Directory, hid), patch);
+                HoldCatalog.ApplyPatch(HoldCatalog.HoldDirectory(session.Directory, hid), patch, session.Document.User.HasGlossyHolds);
             }
             catch (ArgumentException exception)
             {

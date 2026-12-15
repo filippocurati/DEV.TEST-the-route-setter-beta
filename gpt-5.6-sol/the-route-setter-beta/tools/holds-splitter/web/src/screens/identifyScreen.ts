@@ -2,6 +2,7 @@ import { api } from '../api/client';
 import type { JobInfo, PanelDocument, PointMm, RegionsDocument, SessionDetail } from '../api/types';
 import { errorText, escapeHtml, required, showMessage } from '../dom';
 import { buildNotices, describeStage, formatNumber } from '../format';
+import { autoMergeNotices, describeAutoMerge, operationMessage } from '../identify/autoMerge';
 import { cellIndex, panelToCell, type RasterGrid } from '../identify/coords';
 import {
   addRequest,
@@ -26,7 +27,7 @@ type Tool = 'select' | 'split' | 'add' | 'corners' | 'measure';
 const toolHints: Record<Tool, string> = {
   select: 'Clic: seleziona una regione (Maiusc o Ctrl per aggiungerne altre). Trascina per spostare la vista, rotella per lo zoom.',
   split: 'Dividi: clic per i punti della spezzata attraverso la regione selezionata; Invio o doppio clic per applicare, Esc per annullare.',
-  add: 'Aggiungi: clic per i vertici del poligono; Invio o doppio clic per applicare, Esc per annullare.',
+  add: 'Aggiungi: clic per i vertici del poligono; Invio o doppio clic per applicare, Esc per annullare. Le regioni racchiuse quasi per intero (90%) vengono incorporate.',
   corners: 'Angoli del pannello: clic sui quattro angoli del pannello, in qualsiasi ordine; poi "Applica angoli".',
   measure: 'Misura di scala: clic su due punti di cui conosci la distanza reale; poi indica la distanza e "Applica misura".',
 };
@@ -97,6 +98,8 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
             <details>
               <summary>Ricalcola le regioni</summary>
               <p class="hint">Riesegue l'identificazione automatica con nuovi parametri: le modifiche manuali vengono sostituite (restano annullabili).</p>
+              <p class="hint" data-recompute-glossy hidden>Prese lucide attive: le regioni separate da un buco senza dati racchiuso quasi solo da regioni
+                vengono unite in una sola, segnata "da verificare".</p>
               <div class="row">
                 <label>Sporgenza minima (mm) <input data-recompute="minHeightMm" inputmode="decimal" /></label>
                 <label>Area minima (mm²) <input data-recompute="minAreaMm2" inputmode="decimal" /></label>
@@ -257,6 +260,7 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
       <h2>Impostazioni della sessione</h2>
       <label>Nome <input data-setting="name" value="${escapeHtml(session.name)}" maxlength="100" /></label>
       <label class="inline"><input type="checkbox" data-setting="hasGlossyHolds" ${session.user.hasGlossyHolds ? 'checked' : ''} /> Sono presenti prese lucide</label>
+      <p class="hint">Con le prese lucide l'identificazione unisce le regioni spezzate da buchi senza dati; cambiando l'impostazione le regioni attuali restano: usa "Ricalcola".</p>
       <label>Prese attese <input data-setting="expectedHolds" inputmode="numeric" value="${session.user.expectedHolds ?? ''}" placeholder="—" /></label>
       <p class="hint">Pannello ${formatNumber(session.user.panelLongMm)} × ${formatNumber(session.user.panelShortMm)} mm; cella ${session.parameters.autoCellSize ? 'automatica' : `${formatNumber(session.parameters.cellMm, 2)} mm`}.</p>
       <label>Scala dal lato
@@ -270,7 +274,7 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
 
   function renderNotices(): void {
     if (!state || !detail) return;
-    const notices = buildNotices(state.panel, state.regions, detail.warnings);
+    const notices = [...buildNotices(state.panel, state.regions, detail.warnings), ...autoMergeNotices(state.regions, detail.session.user.hasGlossyHolds)];
     noticesList.innerHTML = notices.map((notice) => `<li data-level="${notice.level}">${escapeHtml(notice.text)}</li>`).join('');
   }
 
@@ -286,7 +290,8 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
           `<li><strong>Regione ${region.id}</strong>: ${formatNumber(region.boundsMm[2] - region.boundsMm[0], 1)} × ${formatNumber(region.boundsMm[3] - region.boundsMm[1], 1)} mm, ` +
           `area ${formatNumber(region.areaMm2)} mm², altezza ${formatNumber(region.maxHeightMm, 1)} mm` +
           `${region.noDataFraction > 0.1 ? `, <span class="warning">${formatNumber(region.noDataFraction * 100)}% senza dati</span>` : ''}` +
-          `${region.touchesBorder ? ', <span class="warning">tocca il bordo</span>' : ''}</li>`,
+          `${region.touchesBorder ? ', <span class="warning">tocca il bordo</span>' : ''}` +
+          `${region.autoMerge ? `<br /><span class="warning">${escapeHtml(describeAutoMerge(region) ?? '')}</span>` : ''}</li>`,
       )
       .join('')}</ul>`;
   }
@@ -303,6 +308,7 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
             <span class="swatch" style="background: rgb(${region.meanColorSrgb.join(',')})"></span>
             ${region.id} <small>${formatNumber(region.boundsMm[2] - region.boundsMm[0])} × ${formatNumber(region.boundsMm[3] - region.boundsMm[1])} mm</small>
             ${region.touchesBorder ? '<small class="warning">bordo</small>' : ''}
+            ${region.autoMerge ? '<small class="warning" title="Unita automaticamente attraverso un buco senza dati">unita, da verificare</small>' : ''}
           </button></li>`,
       )
       .join('');
@@ -321,6 +327,7 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
     action('undo').disabled = !ready || undoDepth === 0;
     action('undo').title = detail?.analysis?.undoOperation ? `Annulla: ${detail.analysis.undoOperation} (${undoDepth} disponibili)` : 'Niente da annullare';
     action('recompute').disabled = !ready;
+    required<HTMLElement>(root, '[data-recompute-glossy]').hidden = !(detail?.session.user.hasGlossyHolds ?? false);
     const analysisState = detail?.session.stages.analysis?.state;
     action('confirm').disabled = !ready || (state?.regions.regions.length ?? 0) === 0 || !(analysisState === 'completed' || analysisState === 'stale');
     const extractionState = detail?.session.stages.extraction?.state;
@@ -424,7 +431,8 @@ export function showIdentifyScreen(root: HTMLElement, sessionId: string, onJobSt
       const response = await api.regionOperation(sessionId, built.body);
       selected = new Set(response.resultIds.filter((id) => response.regions.regions.some((region) => region.id === id)));
       draft = [];
-      showMessage(message, `Fatto: ${response.operation}.`);
+      // Gli avvisi (regioni rimaste separate, regioni unite automaticamente) restano visibili dopo il ricaricamento.
+      showMessage(message, operationMessage(response).text);
       await load();
     } catch (error) {
       showMessage(message, errorText(error), 'error');

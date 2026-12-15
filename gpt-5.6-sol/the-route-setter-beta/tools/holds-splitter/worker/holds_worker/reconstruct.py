@@ -19,7 +19,7 @@ import pymeshlab
 from scipy import ndimage
 from scipy.spatial import ConvexHull, cKDTree
 
-from holds_worker import meshutil
+from holds_worker import glossyfill, meshutil
 from holds_worker.plyio import PlyMesh, read_ply, write_ply
 
 ProgressCallback = Callable[[float, str], None]
@@ -51,6 +51,7 @@ class Params:
     contour: list[np.ndarray] = field(default_factory=list)
     corrections: list[dict] = field(default_factory=list)
     fallback_color_srgb: tuple[int, int, int] = (160, 160, 160)
+    glossy_fill: glossyfill.GlossyFillParams = field(default_factory=glossyfill.GlossyFillParams)
 
     @staticmethod
     def load(path: str | Path) -> "Params":
@@ -70,6 +71,7 @@ class Params:
         color = data.get("fallbackColorSrgb")
         if color and len(color) == 3:
             params.fallback_color_srgb = tuple(int(c) for c in color)
+        params.glossy_fill = glossyfill.GlossyFillParams.from_json(data.get("glossyFill"))
         return params
 
 
@@ -266,9 +268,25 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
     # 4. Nuvola con normali ridotta a griglia.
     report(0.25, "Nuvola di punti ridotta a griglia")
     cloud, cloud_normals = meshutil.voxel_reduce(scanned_points, scanned_normals, params.voxel_mm)
+    base = _base_mask_points(scanned_points, params, params.voxel_mm)
+
+    # 4b. Zona lucida (facoltativa): i punti nella zona poco coperta sono sostituiti dalla superficie tesa.
+    glossy = None
+    glossy_metrics: dict = {"enabled": False}
+    if params.glossy_fill.enabled:
+        report(0.3, "Zona lucida: superficie tesa")
+        glossy = glossyfill.glossy_fill(vertices, faces, scanned_points, params.glossy_fill, params.voxel_mm,
+                                        base_xy=base[:, :2], contour=params.contour)
+        if glossy is None:
+            glossy_metrics = {"enabled": True, "applied": False, "parameters": params.glossy_fill.to_json()}
+        else:
+            discard = glossy.to_discard(cloud[:, :2])
+            cloud = np.concatenate([cloud[~discard], glossy.points])
+            cloud_normals = np.concatenate([cloud_normals[~discard], glossy.normals])
+            glossy_metrics = {"enabled": True, **glossy.metrics, "discardedPoints": int(discard.sum())}
+        lap("zona lucida")
 
     # 5. Punti della base, con normale verso −Z.
-    base = _base_mask_points(scanned_points, params, params.voxel_mm)
     if len(base) == 0:
         warnings.append("impronta della base vuota: base ricavata dall'inviluppo dei punti")
     base_normals = np.tile([0.0, 0.0, -1.0], (len(base), 1))
@@ -390,7 +408,34 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
     }
     failed = [name for name, ok in checks.items() if not ok]
 
-    write_ply(output_path, PlyMesh(vertices_out, faces_out, colors_out, {"reconstructed": reconstructed.astype(np.uint8)}),
+    extra = {"reconstructed": reconstructed.astype(np.uint8)}
+    if params.glossy_fill.enabled:
+        filled = glossy.filled_vertices(vertices_out) if glossy is not None else np.zeros(len(vertices_out), dtype=bool)
+        extra["filled"] = filled.astype(np.uint8)
+        glossy_metrics["filledVertexRatio"] = round(float(filled.mean()), 5)
+        # Superficie della zona riempita (triangoli con almeno 2 vertici "filled") e superficie inventata fuori da essa,
+        # entrambe rispetto alla superficie sopra il taglio come reconstructedAreaRatio: lo stato automatico della presa
+        # usa la seconda, perché la superficie tesa è voluta.
+        filled_faces = filled[faces_out].sum(axis=1) >= 2
+        surface_filled = filled_faces[surface_faces]
+        invented_faces = face_distance > RECONSTRUCTED_AREA_DISTANCE_MM
+        surface_face_area = face_area[surface_faces]
+        if surface_area > 0:
+            glossy_metrics["filledSurfaceAreaRatio"] = round(float(surface_face_area[surface_filled].sum()) / surface_area, 5)
+            glossy_metrics["reconstructedAreaRatioOutsideFill"] = round(
+                float(surface_face_area[invented_faces & ~surface_filled].sum()) / surface_area, 5)
+        else:
+            glossy_metrics["filledSurfaceAreaRatio"] = 0.0
+            glossy_metrics["reconstructedAreaRatioOutsideFill"] = round(reconstructed_ratio, 5)
+        if glossy is not None and glossy.zone.any():
+            # Scostamento della mesh finale dalla superficie tesa, sui vertici della zona.
+            i, j, _ = glossy.cells(vertices_out[filled, :2])
+            deviation = vertices_out[filled, 2] - glossy.height[i, j]
+            glossy_metrics["meshDeviationMm"] = {
+                "rms": round(float(np.sqrt(np.mean(deviation ** 2))), 4) if len(deviation) else 0.0,
+                "max": round(float(np.abs(deviation).max()), 4) if len(deviation) else 0.0,
+            }
+    write_ply(output_path, PlyMesh(vertices_out, faces_out, colors_out, extra),
               comment="Holds Splitter: presa ricostruita, mm nel riferimento della presa")
     lap("scrittura")
 
@@ -437,6 +482,7 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
             "smoothingIterations": params.smoothing_iterations,
             "corrections": params.corrections,
         },
+        "glossyFill": glossy_metrics,
         "timingsSeconds": {**timings, "totale": round(time.perf_counter() - started, 3)},
         "peakMemoryMb": peak_memory_mb(),
         "warnings": warnings,
