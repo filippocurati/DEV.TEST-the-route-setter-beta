@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchBytes, fetchJson } from '../../src/api/http';
-import { fetchBinaryAsset, fetchHoldCollider, fetchHoldManifest } from '../../src/api/holdApi';
+import { fetchBinaryAsset, fetchHoldCollider, fetchHoldManifest, holdSetEndpoints } from '../../src/api/holdApi';
 import { fetchWallModel } from '../../src/api/wallApi';
 import { AppError } from '../../src/errors/AppError';
 
+const endpoints = holdSetEndpoints('set-a');
 const errorId = '12345678123412341234123456789abc';
 const requestId = 'request-123:01';
 const safeMessage = 'Impossibile completare la richiesta.';
@@ -73,7 +74,7 @@ describe('trasporto sicuro CON02', () => {
   });
 
   it.each([
-    () => fetchHoldManifest(), () => fetchWallModel(),
+    () => fetchHoldManifest(endpoints), () => fetchWallModel(),
     () => fetchBinaryAsset('/api/model'), () => fetchHoldCollider('/api/collider'),
   ])('i wrapper conservano la correlazione e non registrano autonomamente', async (load) => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ errorId, requestId, message: 'RAW' }), { status: 500 }));
@@ -98,7 +99,7 @@ describe('schema del manifest del catalogo', () => {
     const { colliderFailureReason: _omitted, ...legacy } = ready;
     for (const manifest of [[ready, failed], [legacy], []]) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(manifest))));
-      await expect(fetchHoldManifest()).resolves.toEqual(manifest);
+      await expect(fetchHoldManifest(endpoints)).resolves.toEqual(manifest);
     }
   });
 
@@ -113,7 +114,7 @@ describe('schema del manifest del catalogo', () => {
     [{ ...ready, optionalAssetUrls: null }], [{ ...ready, optionalAssetUrls: ['//example.test/x'] }],
   ])('rifiuta un manifest malformato senza TypeError: %j', async (manifest) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(manifest))));
-    await expect(fetchHoldManifest()).rejects.toMatchObject({
+    await expect(fetchHoldManifest(endpoints)).rejects.toMatchObject({
       name: 'AppError', publicMessage: 'Catalogo delle prese non valido.', category: 'Parsing',
     });
   });

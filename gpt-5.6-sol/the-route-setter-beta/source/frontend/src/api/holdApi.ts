@@ -7,6 +7,8 @@ export type ColliderStatus = 'Missing' | 'Pending' | 'Ready' | 'Failed';
 /** Metadati leggeri di una presa, privi del contenuto GLB. */
 export interface HoldManifest {
   readonly id: string;
+  /** Nome leggibile (nome del file GLB senza estensione); l'id resta la chiave interna. */
+  readonly name?: string | null;
   readonly previewUrl: string | null;
   readonly modelUrl: string;
   readonly colliderUrl: string | null;
@@ -23,16 +25,58 @@ export interface HoldColliderDocument {
   readonly indices: readonly number[];
 }
 
-/** Richiede e valida il solo manifest leggero del catalogo. */
-export async function fetchHoldManifest(signal?: AbortSignal): Promise<readonly HoldManifest[]> {
-  const data = await fetchJson<unknown>('/api/holds', 'Impossibile caricare il catalogo delle prese.', { signal });
-  if (!Array.isArray(data) || data.some(row => !hasValidReadiness(row, false)
-    || !isApiPath(row.modelUrl) || (row.previewUrl !== null && !isApiPath(row.previewUrl))
-    || !Array.isArray(row.optionalAssetUrls) || !row.optionalAssetUrls.every(isApiPath))
+/** Indirizzi del catalogo di un set di prese: manifest, stati e URL canonico del collider. */
+export interface HoldCatalogEndpoints {
+  readonly manifestUrl: string;
+  readonly statusUrl: string;
+  /** Restituisce l'URL canonico atteso del collider di una presa del catalogo. */
+  colliderUrl(id: string): string;
+}
+
+/** Formato degli identificativi dei set concordato con il backend. */
+export const HOLD_SET_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+/** Verifica che un identificativo di set rispetti il formato concordato. */
+export function isValidHoldSetId(value: unknown): value is string {
+  return typeof value === 'string' && HOLD_SET_ID_PATTERN.test(value);
+}
+
+/** Costruisce gli indirizzi del catalogo di un set, rifiutando identificativi non validi. */
+export function holdSetEndpoints(setId: string): HoldCatalogEndpoints {
+  if (!isValidHoldSetId(setId)) {
+    throw new AppError('Identificativo del set di prese non valido.', { category: 'UI' });
+  }
+  const base = `/api/hold-sets/${setId}/holds`;
+  return {
+    manifestUrl: base,
+    statusUrl: `${base}/status`,
+    colliderUrl: (id: string) => `${base}/${id}/collider`,
+  };
+}
+
+/** Nome da mostrare per una presa: il nome del file se presente, altrimenti l'id. */
+export function holdDisplayName(hold: Pick<HoldManifest, 'id' | 'name'>): string {
+  const name = typeof hold.name === 'string' ? hold.name.trim() : '';
+  return name.length > 0 ? name : hold.id;
+}
+
+/** Richiede e valida il solo manifest leggero del catalogo del set indicato. */
+export async function fetchHoldManifest(endpoints: HoldCatalogEndpoints, signal?: AbortSignal): Promise<readonly HoldManifest[]> {
+  const data = await fetchJson<unknown>(endpoints.manifestUrl, 'Impossibile caricare il catalogo delle prese.', { signal });
+  if (!Array.isArray(data) || data.some(row => !isValidManifestRow(row))
     || new Set(data.map(row => row.id)).size !== data.length) {
     throw new AppError('Catalogo delle prese non valido.', { category: 'Parsing' });
   }
   return data as HoldManifest[];
+}
+
+/** Valida una singola voce del manifest (usata anche per la risposta di upload). */
+export function isValidManifestRow(row: unknown): row is HoldManifest & Record<string, unknown> {
+  if (!hasValidReadiness(row, null)) return false;
+  const { modelUrl, previewUrl, optionalAssetUrls, name } = row as Record<string, unknown>;
+  return isApiPath(modelUrl) && (previewUrl === null || isApiPath(previewUrl))
+    && Array.isArray(optionalAssetUrls) && optionalAssetUrls.every(isApiPath)
+    && (name === undefined || name === null || (typeof name === 'string' && name.length <= 255));
 }
 
 /** Accetta soltanto percorsi relativi alle API della stessa origine. */
@@ -42,14 +86,14 @@ function isApiPath(value: unknown): value is string {
 
 /**
  * Verifica id, stato, URL del collider e motivo del fallimento comuni a manifest e readiness.
- * La readiness esige l'URL canonico della presa; il manifest accetta qualunque percorso delle API.
+ * La readiness esige l'URL canonico della presa; il manifest (endpoints null) accetta qualunque percorso delle API.
  */
-function hasValidReadiness(row: unknown, exactColliderUrl = true): row is HoldReadiness & Record<string, unknown> {
+function hasValidReadiness(row: unknown, endpoints: HoldCatalogEndpoints | null): row is HoldReadiness & Record<string, unknown> {
   if (!row || typeof row !== 'object') return false;
   const { id, colliderStatus, colliderUrl, colliderFailureReason } = row as Record<string, unknown>;
-  const readyUrl = exactColliderUrl ? colliderUrl === `/api/holds/${id}/collider` : isApiPath(colliderUrl);
-  return typeof id === 'string' && /^Hold\d+$/.test(id)
-    && ['Missing', 'Pending', 'Ready', 'Failed'].includes(colliderStatus as string)
+  if (typeof id !== 'string' || !/^Hold\d+$/.test(id)) return false;
+  const readyUrl = endpoints ? colliderUrl === endpoints.colliderUrl(id) : isApiPath(colliderUrl);
+  return ['Missing', 'Pending', 'Ready', 'Failed'].includes(colliderStatus as string)
     && (colliderStatus === 'Ready' ? readyUrl : colliderUrl === null)
     && (colliderFailureReason === undefined || colliderFailureReason === null || typeof colliderFailureReason === 'string');
 }
@@ -93,10 +137,10 @@ export interface HoldReadiness {
   readonly colliderFailureReason?: string | null;
 }
 
-/** Richiede e valida soltanto gli stati dei job del catalogo corrente. */
-export async function fetchHoldReadiness(signal?: AbortSignal): Promise<readonly HoldReadiness[]> {
-  const data = await fetchJson<unknown>('/api/holds/status', 'Impossibile aggiornare la disponibilita delle prese.', { signal, cache: 'no-store' });
-  if (!Array.isArray(data) || data.some(row => !hasValidReadiness(row, true))
+/** Richiede e valida soltanto gli stati dei job del catalogo del set indicato. */
+export async function fetchHoldReadiness(endpoints: HoldCatalogEndpoints, signal?: AbortSignal): Promise<readonly HoldReadiness[]> {
+  const data = await fetchJson<unknown>(endpoints.statusUrl, 'Impossibile aggiornare la disponibilita delle prese.', { signal, cache: 'no-store' });
+  if (!Array.isArray(data) || data.some(row => !hasValidReadiness(row, endpoints))
     || new Set(data.map(row => row.id)).size !== data.length) {
     throw new AppError('Disponibilita delle prese non valida.', { category: 'Parsing' });
   }

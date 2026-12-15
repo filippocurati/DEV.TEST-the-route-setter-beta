@@ -52,6 +52,34 @@ export async function fetchBytes(url: string, safeMessage: string, init?: Reques
   }
 }
 
+/** Esegue una richiesta senza corpo di risposta atteso (es. 204) verificando solo lo stato HTTP. */
+export async function fetchNoContent(url: string, safeMessage: string, init?: RequestInit): Promise<void> {
+  const response = await checkedResponse(url, safeMessage, init);
+  try {
+    // Consuma un eventuale corpo per liberare la connessione; il contenuto non viene usato.
+    await response.arrayBuffer();
+  } catch {
+    // Il corpo di una risposta riuscita senza contenuto non e significativo.
+  }
+}
+
+/** Costruisce le opzioni di una richiesta con corpo JSON e metodo esplicito. */
+export function jsonRequest(method: 'POST' | 'PUT' | 'PATCH', body: unknown, init: RequestInit = {}): RequestInit {
+  return {
+    ...init,
+    method,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  };
+}
+
+/** Restituisce lo stato HTTP registrato in un errore applicativo, se presente. */
+export function httpStatusOf(error: unknown): number | undefined {
+  if (!(error instanceof AppError) || error.category !== 'Http') return undefined;
+  const status = Number(error.context.status);
+  return Number.isInteger(status) ? status : undefined;
+}
+
 /** Mantiene il MIME originale delle anteprime, comprese immagini SVG. */
 export async function fetchBlob(url: string, safeMessage: string, init?: RequestInit): Promise<Blob> {
   const response = await checkedResponse(url, safeMessage, init);

@@ -275,6 +275,12 @@ declare global {
   }
 }
 
+/** Opzioni della scena di tracciatura. */
+export interface WallSceneOptions {
+  /** Colore del set attivo (`#RRGGBB`) applicato ai materiali di tutte le prese inserite. */
+  readonly holdColor?: string | null;
+}
+
 /**
  * Crea la scena con bootstrap transazionale e rendering interattivo.
  * Gli errori asincroni di caricamento restano rejection; onError riceve i fault dei callback scena.
@@ -284,6 +290,7 @@ export async function createWallScene(
   status: HTMLElement,
   physicsConfig: PhysicsConfig,
   onError?: (error: unknown) => void,
+  options: WallSceneOptions = {},
 ): Promise<WallSceneController> {
   let disposed = false;
   let failed = false;
@@ -1546,7 +1553,7 @@ export async function createWallScene(
       let stagedUnbind: (() => void) | undefined;
       const previousSelection = selectedHoldId;
       try {
-        model = await loadHoldModel(hold);
+        model = options.holdColor ? await loadHoldModel(hold, { color: options.holdColor }) : await loadHoldModel(hold);
         if (disposed || failed) throw new Error('La scena non e disponibile.');
         const colliderDocument = await loadCollider(hold.colliderUrl);
         if (disposed || failed) throw new Error('La scena non e disponibile.');

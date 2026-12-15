@@ -12,7 +12,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { HoldManifest } from '../api/holdApi';
+import { holdDisplayName, type HoldManifest } from '../api/holdApi';
 import { loadHoldModel, normalizeForPreview, type HoldModelResource } from '../holds/holdResources';
 
 /** Gestisce il modale dettagli con renderer e risorse creati e distrutti a ogni apertura. */
@@ -20,12 +20,14 @@ export class HoldDetailsModal {
   private readonly dialog: HTMLDialogElement;
   private readonly title: HTMLElement;
   private readonly viewport: HTMLElement;
+  private readonly holdColor: string | null;
   private cleanup: (() => void) | undefined;
   private generation = 0;
 
-  /** Collega il controller agli elementi del dialog già presenti nella pagina. */
-  constructor(dialog: HTMLDialogElement) {
+  /** Collega il controller agli elementi del dialog già presenti nella pagina; il colore del set tinge il modello. */
+  constructor(dialog: HTMLDialogElement, holdColor: string | null = null) {
     this.dialog = dialog;
+    this.holdColor = holdColor;
     this.title = dialog.querySelector<HTMLElement>('[data-details-title]')!;
     this.viewport = dialog.querySelector<HTMLElement>('[data-details-viewport]')!;
     dialog.querySelector<HTMLButtonElement>('[data-close-details]')!
@@ -69,11 +71,11 @@ export class HoldDetailsModal {
     };
     this.cleanup = cleanup;
     try {
-      this.title.textContent = `Dettagli ${hold.id}`;
+      this.title.textContent = `Dettagli ${holdDisplayName(hold)}`;
       this.viewport.textContent = 'Caricamento modello...';
       this.dialog.showModal();
 
-      const loaded = await loadHoldModel(hold);
+      const loaded = this.holdColor ? await loadHoldModel(hold, { color: this.holdColor }) : await loadHoldModel(hold);
       if (generation !== this.generation || !this.dialog.open) {
         loaded.dispose();
         return;
@@ -86,10 +88,7 @@ export class HoldDetailsModal {
       object = resource.createInstance();
       const { size } = normalizeForPreview(object);
       scene.add(object);
-      scene.add(new AmbientLight(0xffffff, 1.6));
-      const light = new DirectionalLight(0xffffff, 3);
-      light.position.set(2, 3, 4);
-      scene.add(light);
+      addPreviewLights(scene);
 
       const camera = new PerspectiveCamera(40, 1, 0.001, 100_000);
       const maxDimension = Math.max(size.x, size.y, size.z, 0.1);
@@ -145,6 +144,34 @@ export class HoldDetailsModal {
     }
     this.viewport.textContent = '';
   }
+}
+
+/** Aggiunge alla scena le luci usate sia dal modale dettagli sia dalle miniature generate. */
+export function addPreviewLights(scene: Scene): void {
+  scene.add(new AmbientLight(0xffffff, 1.6));
+  const light = new DirectionalLight(0xffffff, 3);
+  light.position.set(2, 3, 4);
+  scene.add(light);
+}
+
+/** Crea il dialog nativo del modale dettagli con i selettori data-* attesi dal controller. */
+export function createHoldDetailsDialog(): HTMLDialogElement {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'details-dialog';
+  dialog.dataset.detailsDialog = '';
+  dialog.setAttribute('aria-labelledby', 'details-title');
+  // Markup statico: il titolo della presa viene inserito in seguito solo come testo.
+  dialog.innerHTML = `
+    <header>
+      <div>
+        <p class="eyebrow">Anteprima 3D</p>
+        <h2 id="details-title" data-details-title>Dettagli presa</h2>
+      </div>
+      <button type="button" class="icon-button" data-close-details aria-label="Chiudi dettagli">×</button>
+    </header>
+    <div class="details-viewport" data-details-viewport></div>
+  `;
+  return dialog;
 }
 
 /** Scollega l'istanza; la risorsa modello dispone geometrie e materiali condivisi. */
