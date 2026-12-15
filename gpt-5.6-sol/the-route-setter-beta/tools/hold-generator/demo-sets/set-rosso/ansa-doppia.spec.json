@@ -1,0 +1,65 @@
+{
+  "description": "Ansa larga con due prese profonde separate da un dorso centrale, due bulloni.",
+  "holdType": "maniglione doppio",
+  "size": {
+    "x": 290,
+    "y": 150,
+    "z": 85
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 2.6
+    },
+    "apex": [0, 0],
+    "profile": {
+      "a": 2.4,
+      "b": 1.6
+    },
+    "edgeHeight": 6,
+    "features": [
+      {
+        "type": "dent",
+        "center": [-0.55, 0.45],
+        "radius": [0.35, 0.4],
+        "amount": 0.22,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [-0.55, 0.45],
+        "radius": [0.332, 0.38],
+        "amount": 0.33,
+        "profile": "smooth"
+      },
+      {
+        "type": "dent",
+        "center": [0.55, 0.45],
+        "radius": [0.35, 0.4],
+        "amount": 0.22,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0.55, 0.45],
+        "radius": [0.332, 0.38],
+        "amount": 0.33,
+        "profile": "smooth"
+      },
+      {
+        "type": "ridge",
+        "path": [[0, -0.6], [0, 0.7]],
+        "width": 0.18,
+        "amount": 0.12,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [-0.45, -0.4]},
+    {"type": "bolt", "at": [0.45, -0.4]}
+  ]
+}

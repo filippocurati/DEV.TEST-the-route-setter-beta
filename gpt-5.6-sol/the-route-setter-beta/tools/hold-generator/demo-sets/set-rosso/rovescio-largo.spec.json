@@ -1,0 +1,44 @@
+{
+  "description": "Rovescio largo con presa profonda rivolta verso il basso.",
+  "holdType": "rovescio",
+  "size": {
+    "x": 230,
+    "y": 120,
+    "z": 68
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 2.4
+    },
+    "apex": [0, -0.1],
+    "profile": {
+      "a": 2.4,
+      "b": 1.6
+    },
+    "edgeHeight": 6,
+    "tilt": [0, -0.35],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, -0.4],
+        "radius": [0.5, 0.38],
+        "amount": 0.2,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0, -0.4],
+        "radius": [0.475, 0.361],
+        "amount": 0.3,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0.42]}
+  ]
+}

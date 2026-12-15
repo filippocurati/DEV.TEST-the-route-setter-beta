@@ -1,0 +1,43 @@
+{
+  "description": "Pinza a clessidra con vita stretta al centro e due lobi bombati.",
+  "holdType": "pinza",
+  "size": {
+    "x": 130,
+    "y": 215,
+    "z": 75
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "spline",
+      "points": [[0, 1], [-0.6, 0.95], [-0.95, 0.7], [-0.65, 0.2], [-0.55, 0], [-0.65, -0.2], [-0.95, -0.7], [-0.6, -0.95], [0, -1], [0.6, -0.95], [0.95, -0.7], [0.65, -0.2], [0.55, 0], [0.65, 0.2], [0.95, 0.7], [0.6, 0.95]]
+    },
+    "apex": [0, 0],
+    "profile": {
+      "a": 2.6,
+      "b": 1.6
+    },
+    "edgeHeight": 5,
+    "features": [
+      {
+        "type": "bump",
+        "center": [0, 0.55],
+        "radius": [0.6, 0.35],
+        "amount": 0.25,
+        "profile": "smooth"
+      },
+      {
+        "type": "bump",
+        "center": [0, -0.55],
+        "radius": [0.6, 0.35],
+        "amount": 0.25,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0]}
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "description": "Pinza verticale a facce piane con dorso a spigolo.",
+  "holdType": "pinza sfaccettata",
+  "size": {
+    "x": 110,
+    "y": 230,
+    "z": 80
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[0, -1], [0.9, -0.6], [1, 0.5], [0, 1], [-1, 0.5], [-0.9, -0.6]],
+    "top": [[0.05, -0.6, 0.9], [0, 0.55, 1]]
+  },
+  "holes": [
+    {"type": "blindScrew", "onEdge": [1, 2], "t": 0.5, "inset": 18},
+    {"type": "blindScrew", "onEdge": [4, 5], "t": 0.5, "inset": 18}
+  ]
+}

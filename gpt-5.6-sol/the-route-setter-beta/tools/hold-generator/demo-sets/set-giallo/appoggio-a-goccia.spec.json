@@ -1,0 +1,27 @@
+{
+  "description": "Microappoggio a goccia, punta verso sinistra, una vite.",
+  "holdType": "appoggio piede",
+  "size": {
+    "x": 75,
+    "y": 50,
+    "z": 18
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "egg",
+      "taper": 0.4
+    },
+    "apex": [0.25, 0],
+    "profile": {
+      "a": 2,
+      "b": 1.6
+    },
+    "edgeHeight": 3
+  },
+  "holes": [
+    {"type": "screw", "at": [0.2, 0]}
+  ]
+}

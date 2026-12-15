@@ -1,0 +1,44 @@
+{
+  "description": "Tacca a cucchiaio: incavo profondo e arrotondato sotto un labbro superiore.",
+  "holdType": "tacca svasata (incut)",
+  "size": {
+    "x": 115,
+    "y": 90,
+    "z": 38
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "egg",
+      "taper": 0.15
+    },
+    "apex": [0, 0.05],
+    "profile": {
+      "a": 2.4,
+      "b": 1.8
+    },
+    "edgeHeight": 4,
+    "tilt": [0, 0.3],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.55],
+        "radius": [0.6, 0.42],
+        "amount": 0.22,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0, 0.55],
+        "radius": [0.57, 0.399],
+        "amount": 0.33,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.45]}
+  ]
+}

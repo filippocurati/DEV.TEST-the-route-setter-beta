@@ -1,0 +1,51 @@
+{
+  "description": "Maniglione a becco: largo in alto con labbro rilevato, si stringe verso il basso.",
+  "holdType": "maniglione",
+  "size": {
+    "x": 200,
+    "y": 170,
+    "z": 90
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "spline",
+      "points": [[1, 0.6], [0.6, 1], [0, 1], [-0.6, 1], [-1, 0.6], [-0.7, 0], [-0.3, -0.7], [0, -1], [0.3, -0.7], [0.7, 0]]
+    },
+    "apex": [0, 0.3],
+    "profile": {
+      "a": 2.2,
+      "b": 1.4
+    },
+    "edgeHeight": 6,
+    "tilt": [0, 0.3],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.76],
+        "radius": [0.7, 0.25],
+        "amount": 0.18,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0, 0.76],
+        "radius": [0.665, 0.238],
+        "amount": 0.27,
+        "profile": "smooth"
+      },
+      {
+        "type": "ridge",
+        "path": [[-0.6, 0.47], [0.6, 0.47]],
+        "width": 0.12,
+        "amount": 0.08,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.4]}
+  ]
+}

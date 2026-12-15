@@ -1,0 +1,41 @@
+{
+  "description": "Rovescio con tasca profonda aperta verso il basso.",
+  "holdType": "rovescio (tasca)",
+  "size": {
+    "x": 160,
+    "y": 135,
+    "z": 72
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, -0.1],
+    "profile": {
+      "a": 2.4,
+      "b": 1.6
+    },
+    "edgeHeight": 6,
+    "tilt": [0, -0.3],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, -0.45],
+        "radius": [0.45, 0.3],
+        "amount": 0.24,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0, -0.45],
+        "radius": [0.428, 0.285],
+        "amount": 0.36,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0.45]}
+  ]
+}

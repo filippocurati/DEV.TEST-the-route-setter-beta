@@ -1,0 +1,22 @@
+{
+  "description": "Volume basso a trapezio con piano superiore e due inserti per altre prese.",
+  "holdType": "volume sfaccettato con inserti",
+  "size": {
+    "x": 300,
+    "y": 200,
+    "z": 70
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -1], [1, -1], [0.6, 1], [-0.6, 1]],
+    "top": [[-0.55, -0.45, 1], [0.55, -0.45, 1], [0.3, 0.55, 1], [-0.3, 0.55, 1]]
+  },
+  "holes": [
+    {"type": "insert", "at": [-0.2, 0]},
+    {"type": "insert", "at": [0.2, 0]},
+    {"type": "blindScrew", "onEdge": [0, 1], "t": 0.25, "inset": 22},
+    {"type": "blindScrew", "onEdge": [0, 1], "t": 0.75, "inset": 22}
+  ]
+}

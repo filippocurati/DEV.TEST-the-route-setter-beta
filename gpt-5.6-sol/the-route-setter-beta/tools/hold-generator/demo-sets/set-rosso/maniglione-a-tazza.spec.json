@@ -1,0 +1,40 @@
+{
+  "description": "Maniglione tondo a tazza con conca centrale profonda.",
+  "holdType": "maniglione (tazza)",
+  "size": {
+    "x": 175,
+    "y": 175,
+    "z": 88
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0],
+    "profile": {
+      "a": 2.6,
+      "b": 1.6
+    },
+    "edgeHeight": 6,
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.2],
+        "radius": [0.42, 0.42],
+        "amount": 0.28,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0, 0.2],
+        "radius": [0.399, 0.399],
+        "amount": 0.42,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.62]}
+  ]
+}

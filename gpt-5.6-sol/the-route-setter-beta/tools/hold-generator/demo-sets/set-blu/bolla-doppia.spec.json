@@ -1,0 +1,44 @@
+{
+  "description": "Doppia bolla a nocciolina, due bulloni.",
+  "holdType": "svaso doppio",
+  "size": {
+    "x": 290,
+    "y": 165,
+    "z": 80
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "spline",
+      "points": [[-1, 0], [-0.85, -0.7], [-0.45, -0.95], [0, -0.6], [0.45, -0.95], [0.85, -0.7], [1, 0], [0.85, 0.7], [0.45, 0.95], [0, 0.6], [-0.45, 0.95], [-0.85, 0.7]]
+    },
+    "apex": [0, 0],
+    "profile": {
+      "a": 2,
+      "b": 1.2
+    },
+    "edgeHeight": 6,
+    "features": [
+      {
+        "type": "bump",
+        "center": [-0.45, 0.02],
+        "radius": [0.45, 0.7],
+        "amount": 0.6,
+        "profile": "smooth"
+      },
+      {
+        "type": "bump",
+        "center": [0.45, -0.02],
+        "radius": [0.42, 0.65],
+        "amount": 0.5,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [-0.45, 0]},
+    {"type": "bolt", "at": [0.45, 0]}
+  ]
+}

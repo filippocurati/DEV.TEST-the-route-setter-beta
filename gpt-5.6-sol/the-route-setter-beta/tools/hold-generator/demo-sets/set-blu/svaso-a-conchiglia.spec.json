@@ -1,0 +1,69 @@
+{
+  "description": "Svaso a conchiglia con costolature a ventaglio verso il bordo superiore.",
+  "holdType": "svaso",
+  "size": {
+    "x": 260,
+    "y": 200,
+    "z": 75
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "spline",
+      "points": [[-1, -0.3], [-0.5, -0.75], [0, -1], [0.5, -0.75], [1, -0.3], [0.9, 0.35], [0.55, 0.85], [0, 1], [-0.55, 0.85], [-0.9, 0.35]]
+    },
+    "apex": [0, -0.5],
+    "profile": {
+      "a": 1.8,
+      "b": 1.3
+    },
+    "edgeHeight": 6,
+    "features": [
+      {
+        "type": "ridge",
+        "path": [[0, -0.4], [-0.72, 0.4]],
+        "width": 0.07,
+        "amount": 0.08,
+        "profile": "smooth",
+        "taper": [0.2, 1]
+      },
+      {
+        "type": "ridge",
+        "path": [[0, -0.4], [-0.36, 0.75]],
+        "width": 0.07,
+        "amount": 0.08,
+        "profile": "smooth",
+        "taper": [0.2, 1]
+      },
+      {
+        "type": "ridge",
+        "path": [[0, -0.4], [0, 0.85]],
+        "width": 0.07,
+        "amount": 0.08,
+        "profile": "smooth",
+        "taper": [0.2, 1]
+      },
+      {
+        "type": "ridge",
+        "path": [[0, -0.4], [0.36, 0.75]],
+        "width": 0.07,
+        "amount": 0.08,
+        "profile": "smooth",
+        "taper": [0.2, 1]
+      },
+      {
+        "type": "ridge",
+        "path": [[0, -0.4], [0.72, 0.4]],
+        "width": 0.07,
+        "amount": 0.08,
+        "profile": "smooth",
+        "taper": [0.2, 1]
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.55]}
+  ]
+}

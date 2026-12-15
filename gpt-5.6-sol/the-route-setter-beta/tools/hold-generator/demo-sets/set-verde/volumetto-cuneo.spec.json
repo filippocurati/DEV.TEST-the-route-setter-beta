@@ -1,0 +1,20 @@
+{
+  "description": "Cuneo: faccia grande inclinata che sale verso un bordo superiore alto.",
+  "holdType": "volume sfaccettato",
+  "size": {
+    "x": 260,
+    "y": 180,
+    "z": 90
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+    "top": [[-0.9, 0.85, 1], [0.9, 0.85, 1]]
+  },
+  "holes": [
+    {"type": "blindScrew", "at": [-0.5, -0.2]},
+    {"type": "blindScrew", "at": [0.5, -0.2]}
+  ]
+}

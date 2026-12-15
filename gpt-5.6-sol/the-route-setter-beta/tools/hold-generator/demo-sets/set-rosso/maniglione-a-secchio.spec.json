@@ -1,0 +1,46 @@
+{
+  "description": "Maniglione a secchio molto profondo, un bullone e due viti.",
+  "holdType": "maniglione",
+  "size": {
+    "x": 230,
+    "y": 165,
+    "z": 95
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 2.6
+    },
+    "apex": [0, 0.1],
+    "profile": {
+      "a": 2.6,
+      "b": 1.5
+    },
+    "edgeHeight": 6,
+    "tilt": [0, 0.25],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.5],
+        "radius": [0.66, 0.4],
+        "amount": 0.3,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0, 0.5],
+        "radius": [0.627, 0.38],
+        "amount": 0.45,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.5]},
+    {"type": "screw", "at": [-0.62, -0.45]},
+    {"type": "screw", "at": [0.62, -0.45]}
+  ]
+}

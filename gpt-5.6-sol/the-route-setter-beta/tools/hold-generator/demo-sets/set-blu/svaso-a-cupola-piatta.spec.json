@@ -1,0 +1,30 @@
+{
+  "description": "Svaso squadrato a cupola piatta con fianchi arrotondati.",
+  "holdType": "svaso",
+  "size": {
+    "x": 260,
+    "y": 210,
+    "z": 58
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 3
+    },
+    "apex": [0, 0.1],
+    "profile": {
+      "a": 3.5,
+      "b": 2.2
+    },
+    "edgeHeight": 6,
+    "tilt": [0, -0.1]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0]},
+    {"type": "blindScrew", "at": [-0.75, -0.45]},
+    {"type": "blindScrew", "at": [0.75, -0.45]}
+  ]
+}

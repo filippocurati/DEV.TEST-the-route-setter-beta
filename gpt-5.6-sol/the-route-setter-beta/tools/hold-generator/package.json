@@ -8,7 +8,9 @@
     "hold-generator": "./src/cli.js"
   },
   "scripts": {
-    "generate": "node src/cli.js"
+    "generate": "node src/cli.js",
+    "demo-sets:specs": "node demo-sets/genera-spec.js",
+    "build:demo-sets": "node src/build-demo-sets.js"
   },
   "engines": {
     "node": ">=22"

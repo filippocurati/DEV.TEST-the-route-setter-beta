@@ -1,0 +1,22 @@
+{
+  "description": "Tronco di piramide esagonale con piano superiore spostato e due inserti.",
+  "holdType": "volume sfaccettato con inserti",
+  "size": {
+    "x": 280,
+    "y": 250,
+    "z": 85
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, 0], [-0.5, -1], [0.5, -1], [1, 0], [0.5, 1], [-0.5, 1]],
+    "top": [[-0.45, 0.05, 1], [-0.2, -0.4, 1], [0.25, -0.4, 1], [0.5, 0.05, 1], [0.25, 0.5, 1], [-0.2, 0.5, 1]]
+  },
+  "holes": [
+    {"type": "insert", "at": [-0.08, 0.05]},
+    {"type": "insert", "at": [0.15, 0.05]},
+    {"type": "blindScrew", "onEdge": [1, 2], "t": 0.5, "inset": 22},
+    {"type": "blindScrew", "onEdge": [4, 5], "t": 0.5, "inset": 22}
+  ]
+}

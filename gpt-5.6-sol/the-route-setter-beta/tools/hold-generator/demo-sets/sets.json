@@ -1,0 +1,96 @@
+{
+  "sets": [
+    {
+      "id": "set-giallo",
+      "description": "Giallo – tacche, liste e appoggi tecnici",
+      "color": "#F2C200",
+      "createdAt": "2026-12-01T09:00:00Z",
+      "holds": [
+        "tacca-svasata",
+        "tacca-a-mezzaluna",
+        "lista-lunga",
+        "lista-ondulata",
+        "tacca-doppia",
+        "regletta-a-gradino",
+        "appoggio-ovale",
+        "appoggio-a-goccia",
+        "tacca-laterale",
+        "tacca-a-terrazze",
+        "pinzetta",
+        "tacca-a-cucchiaio",
+        "monodito",
+        "bidito",
+        "tacca-sfaccettata"
+      ]
+    },
+    {
+      "id": "set-rosso",
+      "description": "Rosso – maniglioni, pinze e rovesci",
+      "color": "#D92B2B",
+      "createdAt": "2026-12-01T09:01:00Z",
+      "holds": [
+        "maniglione-classico",
+        "maniglione-a-secchio",
+        "maniglione-a-becco",
+        "rovescio-largo",
+        "rovescio-a-banana",
+        "pinza-verticale",
+        "pinza-a-pera",
+        "pinza-a-dente",
+        "corno",
+        "maniglione-laterale",
+        "ansa-doppia",
+        "mensola",
+        "maniglione-a-tazza",
+        "pinza-a-clessidra",
+        "rovescio-a-tasca"
+      ]
+    },
+    {
+      "id": "set-blu",
+      "description": "Blu – svasi, macro e forme tonde",
+      "color": "#2D6FD6",
+      "createdAt": "2026-12-01T09:02:00Z",
+      "holds": [
+        "svaso-tondo",
+        "svaso-a-cupola-piatta",
+        "svaso-a-goccia",
+        "svaso-inclinato",
+        "mezza-sfera",
+        "svaso-con-catino",
+        "macro-ovale",
+        "macro-a-nuvola",
+        "svaso-a-sella",
+        "ciottolo-piatto",
+        "svaso-a-fagiolo",
+        "svaso-a-fasce",
+        "pagnotta",
+        "svaso-a-conchiglia",
+        "bolla-doppia"
+      ]
+    },
+    {
+      "id": "set-verde",
+      "description": "Verde – volumi sfaccettati e forme miste",
+      "color": "#2FA84F",
+      "createdAt": "2026-12-01T09:03:00Z",
+      "holds": [
+        "volumetto-piramide",
+        "volumetto-tetraedro",
+        "volumetto-cuneo",
+        "volumetto-tronco",
+        "volumetto-a-tetto",
+        "scheggia",
+        "mensola-sfaccettata",
+        "gemma",
+        "pinza-sfaccettata",
+        "volumetto-asimmetrico",
+        "macro-roccia",
+        "presa-a-onda",
+        "presa-a-cresta",
+        "volumetto-trapezio",
+        "presa-a-fiore"
+      ]
+    }
+  ]
+}

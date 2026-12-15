@@ -1,0 +1,20 @@
+{
+  "description": "Tacca a facce piane con spigolo superiore vivo, due viti.",
+  "holdType": "tacca sfaccettata",
+  "size": {
+    "x": 150,
+    "y": 75,
+    "z": 40
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -1], [1, -1], [0.85, 0.6], [0.5, 1], [-0.5, 1], [-0.85, 0.6]],
+    "top": [[-0.55, 0.75, 1], [0.55, 0.75, 1], [-0.4, 0.3, 0.85], [0.4, 0.3, 0.85]]
+  },
+  "holes": [
+    {"type": "blindScrew", "at": [-0.4, -0.35]},
+    {"type": "blindScrew", "at": [0.4, -0.35]}
+  ]
+}

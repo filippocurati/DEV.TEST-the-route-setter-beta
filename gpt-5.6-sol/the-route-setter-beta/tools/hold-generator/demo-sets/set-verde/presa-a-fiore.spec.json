@@ -1,0 +1,27 @@
+{
+  "description": "Presa a fiore a cinque petali con bullone centrale.",
+  "holdType": "presa (fiore)",
+  "size": {
+    "x": 220,
+    "y": 210,
+    "z": 60
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "spline",
+      "points": [[0, 1], [-0.353, 0.485], [-0.951, 0.309], [-0.571, -0.185], [-0.588, -0.809], [0, -0.6], [0.588, -0.809], [0.571, -0.185], [0.951, 0.309], [0.353, 0.485]]
+    },
+    "apex": [0, 0],
+    "profile": {
+      "a": 2,
+      "b": 1.4
+    },
+    "edgeHeight": 5
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0]}
+  ]
+}

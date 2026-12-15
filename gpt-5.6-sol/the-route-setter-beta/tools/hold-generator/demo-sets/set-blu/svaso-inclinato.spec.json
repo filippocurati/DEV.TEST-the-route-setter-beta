@@ -1,0 +1,27 @@
+{
+  "description": "Svaso asimmetrico con il punto alto in alto a sinistra e lunga pendenza verso destra.",
+  "holdType": "svaso",
+  "size": {
+    "x": 240,
+    "y": 200,
+    "z": 95
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [-0.3, 0.45],
+    "profile": {
+      "a": 1.8,
+      "b": 1.25
+    },
+    "edgeHeight": 6,
+    "tilt": [-0.2, 0.25]
+  },
+  "holes": [
+    {"type": "bolt", "at": [-0.15, 0]},
+    {"type": "blindScrew", "at": [0.6, -0.45]},
+    {"type": "blindScrew", "at": [0.65, 0.4]}
+  ]
+}

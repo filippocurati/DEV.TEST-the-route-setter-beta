@@ -1,0 +1,57 @@
+{
+  "description": "Due buchi affiancati per due dita.",
+  "holdType": "bidito",
+  "size": {
+    "x": 110,
+    "y": 78,
+    "z": 34
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 2.4
+    },
+    "apex": [0, 0],
+    "profile": {
+      "a": 2.2,
+      "b": 1.6
+    },
+    "edgeHeight": 4,
+    "features": [
+      {
+        "type": "dent",
+        "center": [-0.28, 0.3],
+        "radius": [0.2, 0.28],
+        "amount": 0.24,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [-0.28, 0.3],
+        "radius": [0.19, 0.266],
+        "amount": 0.36,
+        "profile": "smooth"
+      },
+      {
+        "type": "dent",
+        "center": [0.28, 0.3],
+        "radius": [0.2, 0.28],
+        "amount": 0.24,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0.28, 0.3],
+        "radius": [0.19, 0.266],
+        "amount": 0.36,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.45]}
+  ]
+}

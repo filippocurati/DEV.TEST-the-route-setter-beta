@@ -1,0 +1,36 @@
+{
+  "description": "Pinza a pera: testa stretta in alto e base larga e bombata.",
+  "holdType": "pinza",
+  "size": {
+    "x": 130,
+    "y": 200,
+    "z": 80
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "spline",
+      "points": [[0, 1], [-0.35, 0.9], [-0.5, 0.55], [-0.45, 0.2], [-0.75, -0.2], [-1, -0.6], [-0.75, -0.95], [0, -1], [0.75, -0.95], [1, -0.6], [0.75, -0.2], [0.45, 0.2], [0.5, 0.55], [0.35, 0.9]]
+    },
+    "apex": [0, -0.3],
+    "profile": {
+      "a": 2.6,
+      "b": 1.6
+    },
+    "edgeHeight": 5,
+    "features": [
+      {
+        "type": "bump",
+        "center": [0, 0.6],
+        "radius": [0.35, 0.3],
+        "amount": 0.25,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.5]}
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "description": "Pinza alta e stretta con due scalini laterali per pollice e dita.",
+  "holdType": "pinza",
+  "size": {
+    "x": 95,
+    "y": 220,
+    "z": 85
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0.1],
+    "profile": {
+      "a": 3.2,
+      "b": 1.8
+    },
+    "edgeHeight": 5,
+    "features": [
+      {
+        "type": "ridge",
+        "path": [[0, -0.75], [0, 0.75]],
+        "width": 0.3,
+        "amount": 0.1,
+        "profile": "smooth"
+      },
+      {
+        "type": "dent",
+        "center": [-0.62, 0.2],
+        "radius": [0.3, 0.4],
+        "amount": 0.14,
+        "profile": "smooth"
+      },
+      {
+        "type": "dent",
+        "center": [0.62, 0.2],
+        "radius": [0.3, 0.4],
+        "amount": 0.14,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.3]},
+    {"type": "screw", "at": [0, 0.7]}
+  ]
+}

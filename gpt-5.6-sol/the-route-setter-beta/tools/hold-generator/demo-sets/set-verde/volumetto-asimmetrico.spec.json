@@ -1,0 +1,21 @@
+{
+  "description": "Volume pentagonale asimmetrico con due vertici a quote diverse.",
+  "holdType": "volume sfaccettato",
+  "size": {
+    "x": 300,
+    "y": 240,
+    "z": 100
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -0.6], [0.1, -1], [1, -0.2], [0.7, 0.9], [-0.6, 1]],
+    "top": [[-0.3, 0.25, 1], [0.35, 0.05, 0.7]]
+  },
+  "holes": [
+    {"type": "blindScrew", "onEdge": [0, 1], "t": 0.5, "inset": 25},
+    {"type": "blindScrew", "onEdge": [1, 2], "t": 0.5, "inset": 25},
+    {"type": "blindScrew", "onEdge": [3, 4], "t": 0.5, "inset": 25}
+  ]
+}

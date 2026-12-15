@@ -1,0 +1,34 @@
+{
+  "description": "Tacca ovale con bordo superiore svasato verso l'interno, un bullone.",
+  "holdType": "tacca",
+  "size": {
+    "x": 110,
+    "y": 62,
+    "z": 26
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0.35],
+    "profile": {
+      "a": 2.6,
+      "b": 2.2
+    },
+    "edgeHeight": 4,
+    "tilt": [0, 0.35],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.78],
+        "radius": [0.75, 0.32],
+        "amount": 0.35,
+        "profile": "dish"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.2]}
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "description": "Tacca larga con due incavi affiancati sul bordo superiore, per due mani.",
+  "holdType": "tacca",
+  "size": {
+    "x": 140,
+    "y": 72,
+    "z": 30
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 2.4
+    },
+    "apex": [0, 0.2],
+    "profile": {
+      "a": 2.4,
+      "b": 2
+    },
+    "edgeHeight": 4,
+    "tilt": [0, 0.3],
+    "features": [
+      {
+        "type": "dent",
+        "center": [-0.45, 0.62],
+        "radius": [0.38, 0.3],
+        "amount": 0.35,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0.45, 0.62],
+        "radius": [0.38, 0.3],
+        "amount": 0.35,
+        "profile": "dish"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.25]}
+  ]
+}

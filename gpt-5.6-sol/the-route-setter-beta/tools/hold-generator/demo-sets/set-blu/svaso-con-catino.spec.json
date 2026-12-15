@@ -1,0 +1,40 @@
+{
+  "description": "Grande svaso con flangia perimetrale e catino concavo sul lato basso.",
+  "holdType": "macro (svaso con catino)",
+  "size": {
+    "x": 300,
+    "y": 240,
+    "z": 90
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0.3],
+    "profile": {
+      "a": 2,
+      "b": 1.5
+    },
+    "edgeHeight": 12,
+    "flangeWidth": 12,
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, -0.38],
+        "radius": [0.55, 0.4],
+        "amount": 0.35,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0.35]},
+    {"type": "blindScrew", "at": [0, 0.93]},
+    {"type": "blindScrew", "at": [-0.805, 0.465]},
+    {"type": "blindScrew", "at": [-0.805, -0.465]},
+    {"type": "blindScrew", "at": [0, -0.93]},
+    {"type": "blindScrew", "at": [0.805, -0.465]},
+    {"type": "blindScrew", "at": [0.805, 0.465]}
+  ]
+}
