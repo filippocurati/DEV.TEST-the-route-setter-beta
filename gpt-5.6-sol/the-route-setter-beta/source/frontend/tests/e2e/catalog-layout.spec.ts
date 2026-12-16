@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openRouteEditor } from './support/routeFixtures';
 import type { HoldManifest } from '../../src/api/holdApi';
 
 const CATALOG_SIZE = 10;
@@ -20,7 +21,7 @@ test('con molte prese le card mantengono la loro altezza e la lista scorre', asy
     await route.fulfill({ response, json: toCatalog(states).map(({ id, colliderStatus, colliderUrl }) => ({ id, colliderStatus, colliderUrl })) });
   });
 
-  await page.goto('/');
+  await openRouteEditor(page);
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   const cards = page.locator('.hold-card');
   await expect(cards).toHaveCount(CATALOG_SIZE);

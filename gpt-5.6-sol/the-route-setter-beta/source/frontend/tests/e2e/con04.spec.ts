@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { HoldManifest } from '../../src/api/holdApi';
+import { openRouteEditor } from './support/routeFixtures';
 
-/** Attende il bootstrap senza cambiare configurazione o tolleranze fisiche. */
-async function ready(page: Page, url = '/'): Promise<void> {
-  await page.goto(url);
+/** Attende il bootstrap dell'editor di una via nuova senza cambiare configurazione o tolleranze fisiche. */
+async function ready(page: Page, query = ''): Promise<void> {
+  await openRouteEditor(page, { query });
   await expect(page.locator('[data-scene-canvas]')).toBeVisible({ timeout: 60_000 });
   await expect.poll(() => page.evaluate(() => window.__ROUTE_SETTER_SCENE__?.physicsReady), { timeout: 60_000 }).toBe(true);
 }
@@ -122,7 +123,7 @@ test.describe('CON04 lifecycle browser', () => {
       if (message.type() === 'warning' || message.type() === 'error') diagnostics.push({ event: 'console', type: message.type(), message: message.text() });
     });
     try {
-      await ready(page, '/?performance=1');
+      await ready(page, '?performance=1');
       await addHold(page);
       await expect.poll(() => page.evaluate(() => window.__ROUTE_SETTER_PERFORMANCE__!.snapshot().geometries)).toBeGreaterThan(0);
       // Attende il rendering della presa prima di misurare le risorse GPU interattive.

@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { openRouteEditor } from './support/routeFixtures';
 
 test.describe('catalogo prese', () => {
   test.beforeEach(async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto('/');
+    await openRouteEditor(page);
     await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   });
 

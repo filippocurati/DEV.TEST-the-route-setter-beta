@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { openRouteEditor } from './support/routeFixtures';
 import { classifyRenderer, readBrowserTelemetry } from '../../scripts/con07-tooling';
 
 test('CON07 compatibility: WebGL, real selection, move/rotation input and camera freeze', async ({ page, browser }, testInfo) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/?performance=1');
+  await openRouteEditor(page, { query: '?performance=1' });
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   const runtime = await page.evaluate(readBrowserTelemetry);
   await testInfo.attach('con07-compatibility-runtime.json', {

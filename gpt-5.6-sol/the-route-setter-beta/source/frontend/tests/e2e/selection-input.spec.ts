@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openRouteEditor } from './support/routeFixtures';
 
 const pageErrors = new WeakMap<Page, string[]>();
 test.beforeEach(({ page }) => {
@@ -13,7 +14,7 @@ test.afterEach(({ page }) => {
 test.describe('selezione e comandi contestuali 9UX', () => {
   test.beforeEach(async ({ page }) => {
     test.setTimeout(180_000);
-    await page.goto('/');
+    await openRouteEditor(page);
     await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
     await page.locator('[data-hold-id="Hold1"]').getByRole('button', { name: 'Utilizza' }).click();
     await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });

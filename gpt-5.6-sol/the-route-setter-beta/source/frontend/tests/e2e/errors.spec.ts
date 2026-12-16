@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openRouteEditor } from './support/routeFixtures';
 import type { FrontendLogDto } from '../../src/errors/ErrorReporter';
 
 const errorId = '12345678-1234-1234-1234-123456789abc';
@@ -51,7 +52,7 @@ test('catalogo non disponibile: la parete viene caricata comunque', async ({ pag
       errorId, requestId, message: 'RAW_BACKEND secret-value',
     }),
   }));
-  await page.goto('/');
+  await openRouteEditor(page);
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   await expect(page.locator('[data-catalog-list]')).toHaveText('Catalogo non disponibile: ricarica la pagina per riprovare.');
   await expect(page.locator('[data-catalog-feedback]')).toContainText('Impossibile caricare');
@@ -130,7 +131,7 @@ test('un errore di posa previsto non invia log nemmeno durante il targeting', as
 });
 
 async function ready(page: Page): Promise<void> {
-  await page.goto('/');
+  await openRouteEditor(page);
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   await expect(page.locator('.hold-card')).toHaveCount(2);
 }

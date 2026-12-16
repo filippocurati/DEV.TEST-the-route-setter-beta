@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openRouteEditor } from './support/routeFixtures';
 import type { HoldManifest, HoldReadiness } from '../../src/api/holdApi';
 
 for (const terminal of ['Ready', 'Failed'] as const) {
@@ -45,7 +46,7 @@ for (const terminal of ['Ready', 'Failed'] as const) {
     const firstStatus = page.waitForResponse(response => new URL(response.url()).pathname === '/api/holds/status', {
       timeout: 120_000,
     });
-    await page.goto('/');
+    await openRouteEditor(page);
     await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
     const hold1 = page.locator('[data-hold-id="Hold1"]');
     const use = hold1.getByRole('button', { name: 'Utilizza' });

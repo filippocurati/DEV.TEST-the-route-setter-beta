@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { openRouteEditor } from './support/routeFixtures';
 
 test('genera un JPG ad alta risoluzione e ripristina scena e UI', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/');
+  await openRouteEditor(page);
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   await page.locator('[data-hold-id="Hold1"]').getByRole('button', { name: 'Utilizza' }).click();
   await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });

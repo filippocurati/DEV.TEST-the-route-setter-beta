@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test';
 import { parsePerformanceConfig } from './scripts/con07-tooling';
+import { prepareRouteStorage } from './scripts/e2e-route-storage.mjs';
 
 const environment = (
   globalThis as typeof globalThis & { process?: { env?: Record<string, string | undefined> } }
@@ -8,12 +9,15 @@ const frontendPort = Number(environment?.PERF_FRONTEND_PORT ?? 5174);
 const backendPort = Number(environment?.PERF_BACKEND_PORT ?? 5081);
 const dotnetCommand = environment?.DOTNET_COMMAND ?? 'dotnet';
 const performance = parsePerformanceConfig(environment);
+// Archivio vie temporaneo e vuoto: il benchmark non scrive mai nella routes-data reale.
+const routeStorageRoot = prepareRouteStorage(environment ?? {});
 
 export default defineConfig({
   testDir: './tests/performance',
   timeout: 15 * 60_000,
   workers: 1,
   retries: 0,
+  globalTeardown: './scripts/e2e-global-teardown.mjs',
   outputDir: 'performance-results/artifacts',
   projects: [performance.project],
   metadata: { mode: performance.mode, holdCount: performance.holdCount, durationMsPerPhase: performance.durationMs },
@@ -34,6 +38,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${backendPort}/api/system/health`,
       reuseExistingServer: false,
       timeout: 120_000,
+      env: { RouteStorage__RootPath: routeStorageRoot },
     },
     {
       command: `npm run preview -- --host 127.0.0.1 --port ${frontendPort}`,

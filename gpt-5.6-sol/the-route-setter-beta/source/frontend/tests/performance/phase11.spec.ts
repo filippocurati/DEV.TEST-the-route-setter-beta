@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openRouteEditor } from '../e2e/support/routeFixtures';
 import {
   certificationBlockers, classifyRenderer, installInputObservers, parsePerformanceConfig, percentile,
   readBrowserTelemetry, summarizeResponsiveness,
@@ -37,7 +38,7 @@ for (const scenario of [
       })) });
     });
 
-    await page.goto('/?performance=1');
+    await openRouteEditor(page, { query: '?performance=1' });
     await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
     const runtime = await page.evaluate(readBrowserTelemetry);
     const preflight = { mode: config.mode, browserVersion: browser.version(), project: testInfo.project.name,
