@@ -191,26 +191,26 @@ export class PhysicsWorld {
       // Nessuna rigenerazione dell'hull: si scalano gli stessi vertici precalcolati.
       const normalizedMoving = candidate.handle === this.wallCollider.handle ? null : this.normalizedShape(object.collider);
       const normalizedOther = normalizedMoving ? this.normalizedShape(candidate) : null;
-      const relative = new Vector3().copy(translation).sub(candidate.translation()).multiplyScalar(100);
-      const contact = normalizedMoving && normalizedOther
-        ? normalizedOther.contactShape(ZERO_GRAVITY, candidate.rotation(), normalizedMoving, relative, rotation, prediction * 100)
-        : candidate.contactShape(shape, translation, rotation, prediction);
-      let contactDistance = contact ? contact.distance / (normalizedMoving && normalizedOther ? 100 : 1) : prediction;
-      // Le query di contatto possono produrre profondita spurie su triangoli molto allungati.
-      // Un contatto negativo deve essere confermato dalla query nativa di intersezione.
-      let intersects = normalizedMoving && normalizedOther
-        ? normalizedOther.intersectsShape(ZERO_GRAVITY, candidate.rotation(), normalizedMoving, relative, rotation)
-        : candidate.intersectsShape(shape, translation, rotation);
-      // Due hull con retro complanare (stesso pannello) degenerano GJK/EPA: distanza ~0 anche se compenetrati.
-      if (normalizedMoving && normalizedOther && Math.abs(contactDistance) <= CONTACT_NUMERICAL_EPSILON) {
-        const probed = this.probeDegenerateContact(normalizedOther, candidate.rotation(), normalizedMoving, relative, rotation);
-        if (probed !== null) {
-          contactDistance = probed;
-          intersects = true;
-        }
+      let measuredContact: HoldPairContact;
+      if (normalizedMoving && normalizedOther) {
+        // Fra prese: misura condivisa con il controllo delle ombre, incluso il caso degenere complanare.
+        measuredContact = measureHoldPairContact(
+          normalizedOther, candidate.translation(), candidate.rotation(), normalizedMoving, translation, rotation, prediction,
+        );
+      } else {
+        const contact = candidate.contactShape(shape, translation, rotation, prediction);
+        const wallDistance = contact ? contact.distance : prediction;
+        // Le query di contatto possono produrre profondita spurie su triangoli molto allungati.
+        // Un contatto negativo deve essere confermato dalla query nativa di intersezione.
+        const wallIntersects = candidate.intersectsShape(shape, translation, rotation);
+        measuredContact = {
+          distance: wallDistance,
+          intersects: wallIntersects,
+          contradictory: isContradictoryContact(contact !== null, wallDistance, wallIntersects),
+        };
       }
-      const contradictory = (intersects && (!contact || contactDistance > CONTACT_NUMERICAL_EPSILON))
-        || (contactDistance < -CONTACT_NUMERICAL_EPSILON && !intersects);
+      const contactDistance = measuredContact.distance;
+      const contradictory = measuredContact.contradictory;
       const candidateTolerance = candidate.handle === this.wallCollider.handle
         ? this.wallPenetrationToleranceMeters : HOLD_PENETRATION_TOLERANCE_METERS;
       // Non trasformare una risposta contraddittoria in una clearance positiva certificata.
@@ -239,31 +239,6 @@ export class PhysicsWorld {
     return { distance, margin, tolerance, blocker, handle, uncertain: false };
   }
 
-  /**
-   * Distingue il semplice contatto dalla compenetrazione quando la query diretta riporta distanza ~0.
-   * Ripete il contatto su pose spostate di pochi micrometri in direzioni non complanari e restituisce
-   * la penetrazione piu profonda confermata dall'intersezione, oppure null se le forme si toccano soltanto.
-   */
-  private probeDegenerateContact(
-    other: RAPIER.Shape,
-    otherRotation: RAPIER.Rotation,
-    moving: RAPIER.Shape,
-    relative: Vector3,
-    rotation: RAPIER.Rotation,
-  ): number | null {
-    let deepest: number | null = null;
-    for (const direction of DEGENERATE_PROBE_DIRECTIONS) {
-      const probe = relative.clone().addScaledVector(direction, DEGENERATE_PROBE_METERS * 100);
-      const contact = other.contactShape(ZERO_GRAVITY, otherRotation, moving, probe, rotation, 0);
-      if (!contact) continue;
-      const distance = contact.distance / 100;
-      // La profondita varia al piu quanto lo spostamento: oltre quel margine la compenetrazione e reale.
-      if (distance >= -(DEGENERATE_PROBE_METERS + CONTACT_NUMERICAL_EPSILON) || (deepest !== null && distance >= deepest)) continue;
-      if (other.intersectsShape(ZERO_GRAVITY, otherRotation, moving, probe, rotation)) deepest = distance;
-    }
-    return deepest;
-  }
-
   /** Raggio conservativo intorno al pivot per broad phase e massimo spostamento rotazionale. */
   private colliderRadius(collider: RAPIER.Collider): number {
     const cached = this.colliderRadii.get(collider.handle);
@@ -286,19 +261,24 @@ export class PhysicsWorld {
   private normalizedShape(collider: RAPIER.Collider): RAPIER.Shape | null {
     const cached = this.normalizedShapes.get(collider.handle);
     if (cached) return cached;
-    const source = collider.shape;
-    let scaled: RAPIER.Shape;
-    if (source.type === this.rapier.ShapeType.Cuboid) {
-      const half = (source as RAPIER.Cuboid).halfExtents;
-      scaled = new this.rapier.Cuboid(half.x * 100, half.y * 100, half.z * 100);
-    } else if (source.type === this.rapier.ShapeType.Ball) {
-      scaled = new this.rapier.Ball((source as RAPIER.Ball).radius * 100);
-    } else if (source.type === this.rapier.ShapeType.ConvexPolyhedron) {
-      const convex = source as RAPIER.ConvexPolyhedron;
-      scaled = new this.rapier.ConvexPolyhedron(convex.vertices.map(value => value * 100), convex.indices);
-    } else return null;
-    this.normalizedShapes.set(collider.handle, scaled);
+    const scaled = normalizeShape(this.rapier, collider.shape);
+    if (scaled) this.normalizedShapes.set(collider.handle, scaled);
     return scaled;
+  }
+
+  /**
+   * Restituisce la copia normalizzata dell'hull della presa, la stessa usata da validatePose,
+   * per query forma-forma esterne al mondo (ombre di altre vie).
+   */
+  normalizedHoldShape(object: KinematicPhysicsObject): RAPIER.Shape | null {
+    this.ensureActive();
+    return this.normalizedShape(object.collider);
+  }
+
+  /** Raggio conservativo dell'hull intorno al pivot, per la broad phase delle query esterne al mondo. */
+  holdRadius(object: KinematicPhysicsObject): number {
+    this.ensureActive();
+    return this.colliderRadius(object.collider);
   }
 
   /**
@@ -474,4 +454,111 @@ function validateTriMesh(triMesh: WallTriMeshData): void {
   if (triMesh.indices.some((index) => index >= vertexCount)) {
     throw new Error('Il TriMesh contiene indici fuori intervallo.');
   }
+}
+
+/** Fattore di scala delle copie normalizzate usate nelle query fra prese convesse. */
+export const HOLD_SHAPE_SCALE = 100;
+
+/** Misura del contatto fra due hull di prese, in metri, con l'esito delle verifiche di coerenza. */
+export interface HoldPairContact {
+  /** Distanza firmata (negativa se compenetrati); vale la prediction se le forme sono piu lontane. */
+  readonly distance: number;
+  readonly intersects: boolean;
+  /** Risposte native discordi: la misura non e certificabile e va trattata come incerta. */
+  readonly contradictory: boolean;
+}
+
+/** Rileva le risposte contraddittorie fra query di contatto e di intersezione oltre l'epsilon numerico. */
+export function isContradictoryContact(found: boolean, distance: number, intersects: boolean): boolean {
+  return (intersects && (!found || distance > CONTACT_NUMERICAL_EPSILON))
+    || (distance < -CONTACT_NUMERICAL_EPSILON && !intersects);
+}
+
+/**
+ * Misura il contatto fra due hull di prese gia normalizzati (scala HOLD_SHAPE_SCALE), con pose in metri.
+ * Unica implementazione condivisa da validatePose e dal controllo delle ombre: stessa normalizzazione,
+ * stessa conferma con intersectsShape e stessa sonda per il caso degenere a retro complanare.
+ */
+export function measureHoldPairContact(
+  other: RAPIER.Shape,
+  otherTranslation: RAPIER.Vector,
+  otherRotation: RAPIER.Rotation,
+  moving: RAPIER.Shape,
+  movingTranslation: RAPIER.Vector,
+  movingRotation: RAPIER.Rotation,
+  prediction: number,
+): HoldPairContact {
+  const relative = new Vector3().copy(movingTranslation).sub(otherTranslation).multiplyScalar(HOLD_SHAPE_SCALE);
+  const contact = other.contactShape(ZERO_GRAVITY, otherRotation, moving, relative, movingRotation, prediction * HOLD_SHAPE_SCALE);
+  let distance = contact ? contact.distance / HOLD_SHAPE_SCALE : prediction;
+  // Le query di contatto possono produrre profondita spurie su triangoli molto allungati.
+  // Un contatto negativo deve essere confermato dalla query nativa di intersezione.
+  let intersects = other.intersectsShape(ZERO_GRAVITY, otherRotation, moving, relative, movingRotation);
+  // Due hull con retro complanare (stesso pannello) degenerano GJK/EPA: distanza ~0 anche se compenetrati.
+  if (Math.abs(distance) <= CONTACT_NUMERICAL_EPSILON) {
+    const probed = probeDegenerateContact(other, otherRotation, moving, relative, movingRotation);
+    if (probed !== null) {
+      distance = probed;
+      intersects = true;
+    }
+  }
+  return { distance, intersects, contradictory: isContradictoryContact(contact !== null, distance, intersects) };
+}
+
+/**
+ * Applica a una coppia di prese la stessa regola di validatePose: compenetrazione oltre la tolleranza
+ * fra prese (1 mm), oppure misura contraddittoria che validatePose rifiuta come incerta.
+ */
+export function holdPairViolatesTolerance(contact: HoldPairContact): boolean {
+  return contact.contradictory || contact.distance + HOLD_PENETRATION_TOLERANCE_METERS < -CONTACT_NUMERICAL_EPSILON;
+}
+
+/**
+ * Distingue il semplice contatto dalla compenetrazione quando la query diretta riporta distanza ~0.
+ * Ripete il contatto su pose spostate di pochi micrometri in direzioni non complanari e restituisce
+ * la penetrazione piu profonda confermata dall'intersezione, oppure null se le forme si toccano soltanto.
+ */
+function probeDegenerateContact(
+  other: RAPIER.Shape,
+  otherRotation: RAPIER.Rotation,
+  moving: RAPIER.Shape,
+  relative: Vector3,
+  rotation: RAPIER.Rotation,
+): number | null {
+  let deepest: number | null = null;
+  for (const direction of DEGENERATE_PROBE_DIRECTIONS) {
+    const probe = relative.clone().addScaledVector(direction, DEGENERATE_PROBE_METERS * HOLD_SHAPE_SCALE);
+    const contact = other.contactShape(ZERO_GRAVITY, otherRotation, moving, probe, rotation, 0);
+    if (!contact) continue;
+    const distance = contact.distance / HOLD_SHAPE_SCALE;
+    // La profondita varia al piu quanto lo spostamento: oltre quel margine la compenetrazione e reale.
+    if (distance >= -(DEGENERATE_PROBE_METERS + CONTACT_NUMERICAL_EPSILON) || (deepest !== null && distance >= deepest)) continue;
+    if (other.intersectsShape(ZERO_GRAVITY, otherRotation, moving, probe, rotation)) deepest = distance;
+  }
+  return deepest;
+}
+
+/** Crea la copia scalata di un hull convesso da vertici e indici precalcolati, senza aggiungerla al mondo. */
+export function scaledConvexShape(
+  rapier: RapierApi,
+  vertices: ArrayLike<number>,
+  indices: ArrayLike<number> | null | undefined,
+): RAPIER.Shape {
+  const scaled = new Float32Array(vertices.length);
+  for (let index = 0; index < vertices.length; index += 1) scaled[index] = vertices[index] * HOLD_SHAPE_SCALE;
+  return new rapier.ConvexPolyhedron(scaled, indices ? Uint32Array.from(indices) : null);
+}
+
+/** Copia normalizzata delle forme supportate dalle query convex/convex; null per le altre. */
+function normalizeShape(rapier: RapierApi, source: RAPIER.Shape): RAPIER.Shape | null {
+  if (source.type === rapier.ShapeType.Cuboid) {
+    const half = (source as RAPIER.Cuboid).halfExtents;
+    return new rapier.Cuboid(half.x * HOLD_SHAPE_SCALE, half.y * HOLD_SHAPE_SCALE, half.z * HOLD_SHAPE_SCALE);
+  }
+  if (source.type === rapier.ShapeType.Ball) return new rapier.Ball((source as RAPIER.Ball).radius * HOLD_SHAPE_SCALE);
+  if (source.type === rapier.ShapeType.ConvexPolyhedron) {
+    const convex = source as RAPIER.ConvexPolyhedron;
+    return scaledConvexShape(rapier, convex.vertices, convex.indices);
+  }
+  return null;
 }

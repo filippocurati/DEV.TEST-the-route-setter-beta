@@ -68,8 +68,22 @@ export async function generateGuideImage(
   const dimensions = calculateExportDimensions(viewportWidth, viewportHeight);
   const exportCamera = interactiveCamera.clone();
   exportCamera.updateMatrixWorld(true);
-  const renderer = new WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+  const blob = await renderSceneToJpeg(scene, exportCamera, interactiveRenderer, dimensions, GUIDE_JPEG_QUALITY);
+  return { ...dimensions, blob, camera: snapshotCamera(exportCamera) };
+}
 
+/**
+ * Renderizza la scena con la camera indicata su un renderer temporaneo delle dimensioni richieste,
+ * copiando le impostazioni colore del renderer interattivo; il renderer temporaneo e sempre rilasciato.
+ */
+export async function renderSceneToJpeg(
+  scene: Scene,
+  camera: PerspectiveCamera,
+  interactiveRenderer: WebGLRenderer,
+  dimensions: ExportDimensions,
+  quality: number,
+): Promise<Blob> {
+  const renderer = new WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
   try {
     renderer.outputColorSpace = interactiveRenderer.outputColorSpace;
     renderer.toneMapping = interactiveRenderer.toneMapping;
@@ -78,9 +92,8 @@ export async function generateGuideImage(
     renderer.shadowMap.type = interactiveRenderer.shadowMap.type;
     renderer.setPixelRatio(1);
     renderer.setSize(dimensions.width, dimensions.height, false);
-    renderer.render(scene, exportCamera);
-    const blob = await canvasToJpeg(renderer.domElement);
-    return { ...dimensions, blob, camera: snapshotCamera(exportCamera) };
+    renderer.render(scene, camera);
+    return await canvasToJpeg(renderer.domElement, quality);
   } finally {
     try {
       renderer.dispose();
@@ -102,11 +115,11 @@ export function downloadGuideImage(blob: Blob, fileName = 'the-route-setter-guid
 }
 
 /** Converte il canvas in JPEG alla qualità vincolata, fallendo se il browser non produce il blob. */
-function canvasToJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
+function canvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
       else reject(new Error('Il browser non ha generato l’immagine JPG.'));
-    }, 'image/jpeg', GUIDE_JPEG_QUALITY);
+    }, 'image/jpeg', quality);
   });
 }
