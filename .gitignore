@@ -458,3 +458,6 @@ dist/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Dati locali dell'anagrafica vie (RouteStorage, default nella radice asset accanto a holds): mai versionati.
+routes-data/

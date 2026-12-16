@@ -10,15 +10,23 @@ public static class ApiErrors
 {
     private static readonly object ErrorKey = new();
 
-    /// <summary>Crea e registra una sola correlazione per ogni richiesta fallita.</summary>
-    public static ErrorResponse Create(HttpContext context, int status, Exception? exception = null, ILogger? logger = null)
+    /// <summary>
+    /// Crea e registra una sola correlazione per ogni richiesta fallita.
+    /// Il messaggio facoltativo deve essere un testo sicuro per l'utente; senza, si usa il testo standard dello stato.
+    /// </summary>
+    public static ErrorResponse Create(
+        HttpContext context,
+        int status,
+        Exception? exception = null,
+        ILogger? logger = null,
+        string? message = null)
     {
         if (context.Items.TryGetValue(ErrorKey, out var existing) && existing is ErrorResponse error)
         {
             return error;
         }
 
-        var response = new ErrorResponse(Guid.NewGuid().ToString("N"), context.TraceIdentifier, status switch
+        var response = new ErrorResponse(Guid.NewGuid().ToString("N"), context.TraceIdentifier, message ?? status switch
         {
             400 => "La richiesta non e valida.",
             401 => "Autenticazione richiesta.",

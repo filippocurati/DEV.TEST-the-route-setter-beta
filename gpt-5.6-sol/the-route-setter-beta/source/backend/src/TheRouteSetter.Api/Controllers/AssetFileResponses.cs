@@ -34,4 +34,15 @@ internal static class AssetFileResponses
         var entityTag = new EntityTagHeaderValue($"\"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}\"");
         return controller.PhysicalFile(asset.Path, asset.ContentType, file.LastWriteTimeUtc, entityTag, enableRangeProcessing: true);
     }
+
+    /// <summary>
+    /// Converte un'immagine dell'anagrafica vie in una risposta con rivalidazione obbligatoria della cache.
+    /// Gli URL nei JSON portano gia il parametro v per il cache busting.
+    /// </summary>
+    public static IActionResult ToImageResult(this ControllerBase controller, StoredImage image)
+    {
+        controller.Response.Headers.CacheControl = "no-cache";
+        var entityTag = new EntityTagHeaderValue($"\"{image.LastModified.UtcTicks:x}-{image.Content.Length:x}\"");
+        return controller.File(image.Content, image.ContentType, image.LastModified, entityTag);
+    }
 }

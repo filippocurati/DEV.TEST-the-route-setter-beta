@@ -2,10 +2,12 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.OpenApi.Models;
 using Serilog;
+using TheRouteSetter.Api.Controllers;
 using TheRouteSetter.Api.Middleware;
 using TheRouteSetter.Api.Services.Assets;
 using TheRouteSetter.Api.Services.ConvexHull;
 using TheRouteSetter.Api.Services.Logging;
+using TheRouteSetter.Api.Services.Routes;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,18 +16,23 @@ builder.Host.UseSerilog((context, _, configuration) =>
     preserveStaticLogger: true);
 
 builder.Services
-    .AddControllers(options => options.Filters.Add<SafeErrorResultFilter>())
+    .AddControllers(options =>
+    {
+        options.Filters.Add<SafeErrorResultFilter>();
+        options.Filters.Add<RouteOperationExceptionFilter>();
+    })
     .ConfigureApiBehaviorOptions(options => options.SuppressMapClientErrors = true)
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
+    options.OperationFilter<BinaryRequestBodyOperationFilter>();
     options.OperationFilter<SafeErrorOperationFilter>();
     options.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "The Route Setter API",
         Version = "v1",
-        Description = "API per il catalogo locale degli asset di arrampicata indoor."
+        Description = "API per il catalogo locale degli asset di arrampicata indoor e per l'anagrafica delle vie."
     });
 
     var xmlDocumentation = Path.Combine(
@@ -42,6 +49,8 @@ builder.Services.AddSingleton<AssetDirectoryReader>();
 builder.Services.AddSingleton<IAssetCatalogService, FileSystemAssetCatalogService>();
 builder.Services.AddSingleton<ISensitiveDataSanitizer, SensitiveDataSanitizer>();
 builder.Services.AddSingleton<IFrontendLogService, FrontendLogService>();
+builder.Services.Configure<RouteStorageOptions>(builder.Configuration.GetSection(RouteStorageOptions.SectionName));
+builder.Services.AddSingleton<IRouteStore, FileSystemRouteStore>();
 builder.Services.AddHostedService<ColliderGenerationWorker>();
 
 var app = builder.Build();
@@ -56,9 +65,8 @@ app.UseStatusCodePages(async statusContext =>
 });
 app.Use(async (context, next) =>
 {
-    if (HttpMethods.IsPost(context.Request.Method)
-        && context.Request.Path.Equals("/api/logs", StringComparison.OrdinalIgnoreCase)
-        && context.Request.ContentLength > 32768)
+    // Log 32 KB, foto di zona 10 MB, anteprima di revisione 1 MB: rifiuto preventivo sul Content-Length.
+    if (RequestBodyLimits.For(context.Request) is { } limit && context.Request.ContentLength > limit)
     {
         context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
         return;
