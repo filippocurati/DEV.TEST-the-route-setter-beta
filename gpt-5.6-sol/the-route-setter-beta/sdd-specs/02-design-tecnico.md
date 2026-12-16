@@ -5,7 +5,7 @@ Questo documento descrive il design della baseline v0.0.1 e i contratti di `01-s
 
 I requisiti correnti, entro costituzione e decisioni esplicite, prevalgono su implementazione e report. Lo sviluppo di **v0.0.1 e CHIUSO e ACCETTATO dall'utente con limiti noti** (`DEC-029`); il design non converte questa accettazione in garanzie universali o correzioni tecniche. [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md) e l'unica fonte dello stato di versione, rischi, eccezioni ed evidenze. Le attenzioni accettate non bloccano la chiusura; gli esiti originali di fase restano storici.
 
-Le sezioni seguenti includono le correzioni successive alla chiusura registrate in `DEC-030` e `DEC-031` (2026-12-09): lettura GLB e collider backend, inserimento nel campo visivo, orientamento di aggancio, drag con offset, camera, rimozione del codice legacy. Nomi di file, classi e API citati corrispondono al codice corrente.
+Le sezioni seguenti includono le correzioni successive alla chiusura registrate in `DEC-030` e `DEC-031` (2026-12-09): lettura GLB e collider backend, inserimento nel campo visivo, orientamento di aggancio, drag con offset, camera, rimozione del codice legacy. La sezione 13 descrive l'anagrafica vie di `DEC-033` (2026-12-16), che introduce persistenza server, router delle viste ed editor estratto in una vista. Nomi di file, classi e API citati corrispondono al codice corrente.
 
 ## 1. Architettura
 
@@ -17,7 +17,8 @@ Browser:
 - UI catalogo/comandi;
 - stato sessione e istanze;
 - export immagine;
-- client REST.
+- client REST;
+- router hash delle viste, anagrafica vie ed editor di una revisione (§13).
 
 Backend ASP.NET Core Web API:
 - discovery asset;
@@ -25,7 +26,8 @@ Backend ASP.NET Core Web API:
 - serving file statici;
 - generazione/invalidazione Convex Hull;
 - gestione errori;
-- logging Serilog JSON.
+- logging Serilog JSON;
+- archivio dell'anagrafica vie su file JSON (§13).
 
 ## 2. Stack vincolato
 
@@ -44,24 +46,34 @@ Struttura delle cartelle sorgente (percorsi relativi a `source`); gli asset `mai
 ```text
 /backend
   /src/TheRouteSetter.Api
-    /Controllers      HoldsController, WallController, LogsController, SystemController, AssetFileResponses
+    /Controllers      HoldsController, WallController, LogsController, SystemController, AssetFileResponses,
+                      ZonesController, RoutesController
     /Middleware       ApiErrors (+ SafeErrorResultFilter), ExceptionHandlingMiddleware,
                       RequestCorrelationMiddleware, SafeErrorOperationFilter
-    /Models           AssetModels (HoldManifest, HoldStatus, ...)
+    /Models           AssetModels (HoldManifest, HoldStatus, ...), RouteModels
     /Services
       /Assets         FileSystemAssetCatalogService, AssetDirectoryReader, AssetStorageOptions
       /ConvexHull     ColliderGenerationWorker, ColliderJobStore, FileSystemColliderProcessor,
                       SharpGltfVertexReader, MiConvexHullBuilder, ColliderModels, ColliderContracts
       /Logging        BoundedAsyncSink, FrontendLogService, LogFileRetention, SafeJsonLogFormatter,
                       SensitiveDataSanitizer, ServerLoggingConfiguration
+      /Routes         IRouteStore, FileSystemRouteStore, RouteStorageOptions, RouteValidation,
+                      RouteOperationException, ImageSignatures
     Program.cs
   /tests/TheRouteSetter.Api.Tests   (+ /Support)
 
 /frontend
   /public             physics-config.json
   /src
-    main.ts           bootstrap, catalogo DOM, collegamento HoldOverlay/scena/export
-    /api              http.ts, holdApi.ts, wallApi.ts
+    main.ts           avvio di AppShell
+    /app              appShell.ts, router.ts, viewFactory.ts, view.ts, statusRules.ts,
+                      unsavedTracker.ts, dialogs.ts, dom.ts
+    /registry         homeView.ts, zonesView.ts, zoneView.ts, routeDetailView.ts, newRouteView.ts,
+                      registryPage.ts
+    /editor           editorView.ts (catalogo DOM, collegamento HoldOverlay/scena/export,
+                      salvataggio), ghostPreference.ts
+    /routes           routeTypes.ts (stato scena della via, ombre, compenetrazioni)
+    /api              http.ts, holdApi.ts, wallApi.ts, routeApi.ts
     /catalog          sessionCatalog.ts, holdDetailsModal.ts
     /config           physicsConfig.ts
     /errors           AppError.ts, ErrorReporter.ts
@@ -71,8 +83,8 @@ Struttura delle cartelle sorgente (percorsi relativi a `source`); gli asset `mai
     /interaction      holdOverlay.ts, interactionTypes.ts, targetSampling.ts
     /physics          physicsWorld.ts, snapMath.ts, rapierRuntime.ts, transformSync.ts
     /scene            wallScene.ts, wallLoader.ts, wallTriMesh.ts, spawnCandidates.ts
-  /tests              catalog, config, errors, export, input, interaction, physics, scene,
-                      e2e, performance
+  /tests              api, app, catalog, config, errors, export, input, interaction, physics, scene,
+                      e2e (+ /support), performance
 
 /scripts              gate documentazione e tracciabilita
 ```
@@ -103,7 +115,7 @@ Discovery (`FileSystemAssetCatalogService`): nome cartella con regex case-sensit
 
 `ColliderGenerationWorker.StartAsync` accoda i modelli scoperti come `Pending`, quindi chiama `CompleteInitialDiscovery`. Da quel momento `ColliderJobStore.GetStatus` restituisce `Failed` per un ID mai accodato, anche se la directory torna leggibile o contiene un collider non verificato; prima conserva i fallback `Missing`/`Ready`. Gli stati espliciti noti prevalgono sempre. Il worker consuma il backlog iniziale e termina quando vuoto, senza hot reload o riaccodamento automatico di ID nuovi.
 
-`source/frontend/src/catalog/sessionCatalog.ts` conserva una sola promessa del manifest e una cache di object URL delle preview. I metadati originali non vengono mutati: una mappa readiness separata sovrappone soltanto stato/URL collider e motivo del fallimento in `availableHolds`. `fetchHoldManifest` e `fetchHoldReadiness` di `api/holdApi.ts` validano array, ID univoci `Hold<number>`, stati, URL coerenti relativi a `/api/` e `colliderFailureReason` stringa o `null`, tramite `api/http.ts` (readiness con fetch `no-store`). In `main.ts` il manifest viene richiesto in parallelo alla creazione della scena: un suo errore e mostrato nel pannello catalogo dopo il caricamento della parete, non lo blocca; la card di una presa `Failed` mostra `colliderFailureReason`.
+`source/frontend/src/catalog/sessionCatalog.ts` conserva una sola promessa del manifest e una cache di object URL delle preview. I metadati originali non vengono mutati: una mappa readiness separata sovrappone soltanto stato/URL collider e motivo del fallimento in `availableHolds`. `fetchHoldManifest` e `fetchHoldReadiness` di `api/holdApi.ts` validano array, ID univoci `Hold<number>`, stati, URL coerenti relativi a `/api/` e `colliderFailureReason` stringa o `null`, tramite `api/http.ts` (readiness con fetch `no-store`). In `editor/editorView.ts` (`main.ts` fino a `DEC-033`) il manifest viene richiesto in parallelo alla creazione della scena: un suo errore e mostrato nel pannello catalogo dopo il caricamento della parete, non lo blocca; la card di una presa `Failed` mostra `colliderFailureReason`.
 
 Il watcher parte dopo `1 s`, senza richieste concorrenti; programma il successivo controllo `1 s` dopo la conclusione del precedente. Interroga l'endpoint solo finche almeno una hold gia nel manifest e `Pending`/`Missing` e applica aggiornamenti solo a queste hold. `Ready`/`Failed` sono terminali per la sessione; nuove hold eventualmente presenti nella risposta non vengono aggiunte al manifest. Il callback `onChange` aggiorna il catalogo solo quando cambia readiness/URL, senza refetch dei metadati/preview e senza eager-load GLB. Su errore mantiene lo stato precedente, notifica il reporter e ritenta con backoff `2, 4, 8, 16, 30 s`, azzerato dopo fetch riuscita; timeout per richiesta `10 s`. `dispose` cancella timer, abortisce la richiesta e rilascia le preview; nessun aggiornamento tardivo dopo distruzione. Nessun legame con frame o mouse move. Il codice attuale ritenta anche errori di parsing del payload, non solo errori di rete.
 
@@ -429,7 +441,7 @@ La UI non e suddivisa in un componente per ciascun controllo: due moduli concent
 - `HoldOverlay` (`interaction/holdOverlay.ts`): unico overlay DOM della hold selezionata. Contiene il popup `role="toolbar"` (`Dettagli`, `Aggancia`, `Sgancia`, `Ruota`, `Sposta`, `Rimuovi`), le quattro frecce di movimento, le due frecce circolari di rotazione, l'indicatore DOM della traiettoria del drag e l'hint `Escape`. Gestisce click, soglia click/drag di `4 px`, pointer capture, coalescing RAF degli aggiornamenti, cancellazione e posizionamento (`layoutHoldControls`, §8.4). Non modifica lo stato fisico: delega ogni comando tramite l'interfaccia `HoldOverlayActions` e si aggiorna con `update(snapshot)` a ogni `InteractionSnapshot`.
 - `createWallScene` (`scene/wallScene.ts`): restituisce il `WallSceneController` e contiene macchina a stati delle modalita (`setMode`), selezione ed evidenziazione, coordinamento OrbitControls, targeting con shadow 3D nel `previewGroup`, sessioni `TransformDragSession`, click incrementali, validazioni fisiche, spawn ed export. Il drag libero sulla mesh e il targeting sono gestiti dai listener del canvas della scena.
 - `HoldDetailsModal` (`catalog/holdDetailsModal.ts`): viewer 3D on-demand condiviso fra card del catalogo e azione `Dettagli` del popup.
-- `main.ts`: crea il DOM di catalogo e menu superiore, istanzia `HoldOverlay` collegando `HoldOverlayActions` al controller della scena (`remove` usa `removeHold` e rilascia la presa nel `SessionCatalog`), inoltra i risultati al feedback e abilita `Genera immagine` dallo snapshot.
+- `editor/editorView.ts` (prima di `DEC-033` in `main.ts`): crea il DOM di catalogo e menu superiore, istanzia `HoldOverlay` collegando `HoldOverlayActions` al controller della scena (`remove` usa `removeHold` e rilascia la presa nel `SessionCatalog`), inoltra i risultati al feedback e abilita `Genera immagine` dallo snapshot.
 
 Tipi condivisi in `interaction/interactionTypes.ts` (`InteractionMode`, `MoveDirection`, `RotationDirection`, `SceneActionResult`, `TargetPreview`, `DragPreview`, `InteractionSnapshot`); campionamento e clustering del targeting in `interaction/targetSampling.ts`.
 
@@ -519,9 +531,9 @@ I contratti seguenti restano richiesti; le limitazioni di copertura, logging e d
 
 `errors/AppError.ts` contiene `AppError`, `toAppError` e validazione della correlazione. Solo un `AppError` creato dal codice applicativo conserva il messaggio pubblico; gli errori sconosciuti non vengono letti tramite `message`, `stack`, `cause` o proprieta custom. Messaggio e contesto sono limitati/sanitizzati; il contesto frontend ammette soltanto `operation`, `resource`, `status`, `errorClass`, `event`, inclusi nell'allowlist backend descritta sotto.
 
-Il modulo HTTP e `source/frontend/src/api/http.ts`. `fetchJson`, `fetchBytes` e `fetchBlob` normalizzano rete, HTTP e lettura della risposta; una risposta remota anche formalmente JSON non rende affidabile il suo `message`. La UI usa il messaggio locale e conserva soltanto `errorId`/`requestId` validati, con fallback dell'ID richiesta dall'header. Gli schemi applicativi richiedono validazione del chiamante: gli helper generici non certificano qualsiasi DTO.
+Il modulo HTTP e `source/frontend/src/api/http.ts`. `fetchJson`, `fetchBytes` e `fetchBlob` normalizzano rete, HTTP e lettura della risposta; una risposta remota anche formalmente JSON non rende affidabile il suo `message`. La UI usa il messaggio locale e conserva soltanto `errorId`/`requestId` validati, con fallback dell'ID richiesta dall'header. Gli schemi applicativi richiedono validazione del chiamante: gli helper generici non certificano qualsiasi DTO. Eccezione dichiarata (`DEC-033`): un `HttpErrorPolicy` opzionale permette ai client dell'anagrafica di mostrare il `message` del server solo per gli status elencati (`400`, `409`) e solo se e testo semplice breve, oppure di sostituire il messaggio per status specifici (`404`, `413`); senza policy il comportamento resta invariato.
 
-`main.ts` installa `ErrorReporter` e collega catch di bootstrap, catalogo, caricamento hold/dettagli ed export. `wallScene.ts` usa `guarded` per callback canvas, render, camera e resize: su guasto interrompe il flusso compromesso, tenta cleanup e notifica in sicurezza, non promette recupero completo della scena. Listener globali `error` (capture) e `unhandledrejection` coprono errori sfuggiti ai catch senza `preventDefault`; errori sincroni/asincroni della callback di notifica sono contenuti per evitare ricorsione. `REQ-ERR-004` continua a richiedere categorie JS, REST/HTTP, model load/parsing, Three.js, Rapier, export e UI: la loro presenza nel tipo `ErrorCategory` non prova copertura o classificazione esaustiva, e alcuni percorsi restano `Unknown`.
+`app/appShell.ts` (avviato da `main.ts`) installa `ErrorReporter` e i listener globali; `editor/editorView.ts` collega catch di bootstrap, catalogo, caricamento hold/dettagli ed export. `wallScene.ts` usa `guarded` per callback canvas, render, camera e resize: su guasto interrompe il flusso compromesso, tenta cleanup e notifica in sicurezza, non promette recupero completo della scena. Listener globali `error` (capture) e `unhandledrejection` coprono errori sfuggiti ai catch senza `preventDefault`; errori sincroni/asincroni della callback di notifica sono contenuti per evitare ricorsione. `REQ-ERR-004` continua a richiedere categorie JS, REST/HTTP, model load/parsing, Three.js, Rapier, export e UI: la loro presenza nel tipo `ErrorCategory` non prova copertura o classificazione esaustiva, e alcuni percorsi restano `Unknown`.
 
 ### 10.2 Reporter bounded
 
@@ -582,3 +594,30 @@ Regola aggiornamenti:
 - aggiornamenti ammessi solo tramite PR dedicata;
 - obbligo di suite test completa verde prima del merge;
 - aggiornamento lockfile e nota di compatibilita in documentazione tecnica.
+
+## 13. Anagrafica vie (`DEC-033`)
+
+### 13.1 Backend
+
+`ZonesController` e `RoutesController` delegano a `IRouteStore`, registrato come singleton `FileSystemRouteStore` e configurato da `RouteStorageOptions` (`RouteStorage:RootPath`, risolto rispetto al content root; default `../../../../routes-data`, cioe accanto a `holds`). Il formato e i limiti dei contratti sono descritti in [backend-contracts.md](../docs/backend-contracts.md), sezione Anagrafica Vie.
+
+- Disco: `zones/{zoneId}/zone.json`, `photo.<ext>`, `routes/{routeId}/route.json`, `revisions/{n}/revision.json`, `preview.jpg`. ID validati con regex prima di comporre un percorso; un ID non valido equivale a una risorsa inesistente (404).
+- Scritture: file temporaneo e sostituzione atomica sotto un `SemaphoreSlim` per processo; le eliminazioni rinominano prima la cartella e la rimuovono dopo, ignorando in lettura le cartelle eliminate solo in parte. Non e previsto l'accesso di piu processi alla stessa cartella.
+- Validazione (`RouteValidation`): nome `1..80` e descrizione `0..2000` dopo trim; prese con `holdId` `HoldN` unico, numeri finiti, quaternione e vettori di lunghezza corretta, massimo `500`; immagini riconosciute dai magic byte (`ImageSignatures`).
+- Regole di stato e versioni come in `REQ-VIE-004..006` e `REQ-VIE-010`; i 409 e i 400 portano messaggi italiani sicuri nel contratto `ErrorResponse`.
+
+### 13.2 Frontend: shell e viste
+
+`main.ts` avvia `AppShell` (`app/appShell.ts`), che installa `ErrorReporter`, ascolta `hashchange` e monta una vista alla volta tramite `viewFactory.ts`. `router.ts` converte hash e rotte (`#/`, `#/zone`, `#/zone/{id}`, `#/nuova-via[/{zoneId}]`, `#/vie/{id}`, `#/vie/{id}/revisioni/{n}`); ID non conformi producono la vista "non trovato". Ogni vista implementa `AppView` (`dispose`, `canLeave` facoltativo): prima di un cambio di hash la shell chiede `canLeave` e, se rifiutato, ripristina l'URL con `history.replaceState` senza rimontare. `pagehide` smonta la vista; un `pageshow` da back/forward cache ricarica la pagina.
+
+Le viste dell'anagrafica (`registry/*`) leggono i dati con `api/routeApi.ts`, che valida ogni risposta (forma, ID, stati, URL `/api/` relativi) e rifiuta ID non validi prima del fetch. Il DOM e creato con `document.createElement`, `textContent` e attributi; le azioni ammesse per stato vengono da `app/statusRules.ts`, le conferme da `app/dialogs.ts` (`<dialog>` nativo).
+
+### 13.3 Frontend: editor
+
+`editor/editorView.ts` contiene l'editor estratto da `main.ts`, con lo stesso markup e lo stesso collegamento catalogo/overlay/scena/export (§8.1), piu barra della via, salvataggio, ombre e completamento.
+
+- Avvio: in parallelo dettaglio via, revisione e prese delle altre vie; poi `physics-config.json`, manifest, `createWallScene`, `restoreState` sulla scena vuota e allineamento di `SessionCatalog` alle prese ripristinate. Una revisione non `InCorso` usa `setReadOnly(true)` e un pannello con l'elenco delle prese al posto del catalogo.
+- Modifiche: `UnsavedTracker` (`app/unsavedTracker.ts`) confronta `changeCount()` della scena con il valore dell'ultimo salvataggio; `beforeunload` e `canLeave` usano il suo stato.
+- Salvataggio: `exportState()`, `PUT` del contenuto con `expectedVersion`, quindi `generateRoutePreview()` e `PUT` dell'anteprima. Il fallimento della sola anteprima e un avviso separato; un 409 non viene inviato al reporter ed e mostrato con il messaggio del server.
+- Ombre: `toGhostRoutes` (`editor/ghostPreference.ts`) converte `placed-holds` in `GhostRoute`; `setGhostRoutes`, `setGhostVisibility`, `ghostConflicts` e `onGhostConflictsChange` della scena (§8.2 esteso) alimentano pulsante, contatore e blocco del completamento. La preferenza e salvata con la chiave `theRouteSetter.showOtherRoutes`.
+- Smontaggio: `dispose` rimuove i listener globali registrati dalla vista (`keydown`, `blur`, `beforeunload`), annulla l'overlay, chiude i dettagli e rilascia scena, catalogo e object URL; nessuna richiesta di rete durante drag o pointermove.

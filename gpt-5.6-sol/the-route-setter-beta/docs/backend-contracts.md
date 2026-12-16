@@ -78,6 +78,32 @@ La ricevuta HTTP 202 contiene esattamente `{ "errorId": string|null, "requestId"
 
 HTTP 202 e accettazione best effort, non conferma di persistenza: filtro di livello e saturazione della coda possono scartare eventi. Il consumer esegue I/O e retention fuori dal produttore; a saturazione scarta gli eventi in arrivo senza attesa I/O, allo shutdown drena quelli accettati.
 
+## Anagrafica Vie
+
+Introdotta da `DEC-033`. I servizi sono `ZonesController` e `RoutesController` su `IRouteStore`, implementato da `FileSystemRouteStore` nella cartella `RouteStorage.RootPath` (variabile `RouteStorage__RootPath`). JSON camelCase, stati come stringhe `InCorso`, `Completata`, `Montata`, `Smontata`. Gli ID di zona e via sono generati dal server (GUID formato `N`, 32 cifre esadecimali minuscole) e validati prima di ogni accesso al disco: un ID non valido o inesistente risponde 404.
+
+| Oggetto | Campi |
+|---|---|
+| Zona | `id`, `name` (1..80 caratteri dopo trim), `description` (0..2000), `photoUrl` o null, `routeCount`, `createdAt`, `updatedAt`. |
+| Sommario via | `id`, `zoneId`, `name`, `description`, `status`, `openRevision` (`number`, `status`) o null, `currentRevision`, `previewUrl` o null, `holdCount`, `createdAt`, `updatedAt`. |
+| Dettaglio via | Sommario piu `revisions[]` con `number`, `status`, `version`, `holdCount`, `previewUrl`, `supersededBy`, `createdAt`, `updatedAt`, `statusHistory[]` (`status`, `at`). |
+| Revisione | `routeId`, `number`, `status`, `version`, date, `statusHistory`, `supersededBy`, `camera` (`position`, `target`) o null, `holds[]`. |
+| Presa salvata | `holdId` (`HoldN`, unico nella revisione), `physicalState` (`detached`/`attached`), `position[3]`, `rotation[4]` (quaternione x,y,z,w), `attachmentNormal[3]`/`contactPoint[3]`/`contactFeatureId` o null, `twistRadians`. Numeri finiti, massimo 500 prese; altrimenti 400. |
+| Prese posate | `placed-holds`: `routeId`, `routeName`, `revision`, `status`, `holds[]` delle revisioni `Completata`/`Montata` delle altre vie della zona; `no-store`. |
+
+`status` della via e quello della revisione montata se esiste, altrimenti dell'ultima revisione; `holdCount` e `previewUrl` si riferiscono alla revisione aperta se esiste. Gli URL di foto e anteprime sono percorsi relativi `/api/...` con query di cache busting.
+
+Regole applicate dal server, con 409 e messaggio italiano sicuro in caso di violazione:
+
+- transizioni ammesse soltanto `InCorso -> Completata` (rifiutata se una presa e `detached`), `Completata -> InCorso`, `Completata -> Montata` (la precedente montata diventa `Smontata` con `supersededBy`), `Montata -> Smontata` (rifiutata se esiste una revisione aperta);
+- solo una revisione `InCorso` accetta contenuto e anteprima;
+- nuova revisione solo da una via con revisione `Montata` e senza revisioni aperte: nasce `InCorso` copiando contenuto e anteprima della montata;
+- eliminazione di vie mai montate, di revisioni aperte con numero maggiore di 1 e di zone senza vie.
+
+Concorrenza ottimistica: ogni PUT di contenuto e ogni cambio di stato richiedono `expectedVersion`; la `version` della revisione aumenta di 1 a ogni scrittura del contenuto e a ogni cambio di stato, non al PUT dell'anteprima. Ordine dei controlli sul contenuto: 404, 400, 409 di stato, 409 di versione. Limiti: contenuto 2 MB, anteprima JPEG 1 MB, foto zona JPEG/PNG/WebP 10 MB con tipo verificato dai magic byte (400 se non riconosciuto, 413 oltre il limite). PUT foto restituisce la zona aggiornata, PUT anteprima il sommario della revisione.
+
+Persistenza: `zones/{zoneId}/zone.json` e `photo.<ext>`, `zones/{zoneId}/routes/{routeId}/route.json`, `revisions/{n}/revision.json` e `preview.jpg`; scritture atomiche (file temporaneo e sostituzione) serializzate da un lock per processo. Non e previsto l'accesso concorrente di piu istanze del backend alla stessa cartella. I test di integrazione usano una cartella temporanea per factory (`RouteApiIntegrationTests`).
+
 ## Errori HTTP
 
 Eccezioni propagate, binding/validazione MVC, risultati di errore, risorse/route mancanti, metodi/media type non supportati e richieste troppo grandi condividono nella pipeline applicativa:

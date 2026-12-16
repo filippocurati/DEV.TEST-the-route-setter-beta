@@ -167,3 +167,37 @@ Limiti noti emersi dalle prove e non corretti:
 | Una sola parete, nessun hot reload | Una installazione serve una sola parete (`main-wall`); una presa aggiunta a backend avviato resta `Failed` ("Presa non rilevata all'avvio") fino al riavvio del backend |
 
 Questi limiti sono registrati per la prossima rivalutazione; non sono stati accettati come nuova release ne trasformati in requisiti.
+
+## Aggiornamenti Successivi: Anagrafica Vie (branch anagrafica-vie, 2026-12-16)
+
+Questa sezione si aggiunge allo storico senza modificarlo. `DEC-033`, approvata dall'utente il 2026-12-16, introduce l'anagrafica vie con persistenza server: rivede `C4` e `REQ-ARC-005` e aggiunge `REQ-VIE-001..015`. La riga "Persistenza e accessi" della baseline v0.0.1 resta lo stato della chiusura; oggi le tracciature sono salvate dal backend su richiesta esplicita, mentre account e autenticazione restano assenti.
+
+Interventi:
+
+- backend: `ZonesController`, `RoutesController` e `FileSystemRouteStore` su file JSON nella cartella `RouteStorage.RootPath` (default `routes-data`, esclusa da git), stati e transizioni delle revisioni, concorrenza `expectedVersion`, foto di zona e anteprime delle revisioni;
+- scena: esportazione e ripristino dello stato della via, sola lettura, anteprima 640x480, ombre delle altre vie con compenetrazioni calcolate fuori dalle query dell'editor;
+- frontend: shell con router hash, viste dell'anagrafica (home, zone, zona, dettaglio via, nuova via), editor estratto in una vista con salvataggio manuale, indicatore e conferme, pulsante delle ombre e blocco del completamento;
+- test: unit `tests/app`, `tests/api`, `tests/scene/routeScene.test.ts`, integrazione backend `RouteApiIntegrationTests.cs`, E2E `anagrafica.spec.ts` e `route-editor.spec.ts`; gli E2E usano un archivio vie temporaneo e le spec dell'editor preesistenti aprono una via creata via API.
+
+Esiti eseguiti dall'agente il 2026-12-16 sulla workstation di sviluppo (Chromium Playwright headless, asset locali del workspace), non dall'utente ne su Chrome Stable:
+
+| Verifica | Esito |
+|---|---|
+| `dotnet test .\TheRouteSetter.sln` | `236/236` superati |
+| `npm test` (Vitest) | `694` test: `649` superati, `45` falliti tutti in `tests/physics/realWall.test.ts`, gia falliti prima dell'intervento: lo SHA-256 della parete locale (`main-wall`, asset ignorato da git) e i collider rigenerati localmente non coincidono con quelli attesi dal test |
+| `npm run build` | Superato; resta l'avviso Vite sul chunk oltre 500 kB |
+| `npm run test:e2e` (porte alternative) | `68` test: `55` superati, `13` falliti. I `9` nuovi test passano. I `13` falliti (catalog, errors, selection-input, snap, startup) falliscono anche sul commit di partenza eseguito con gli stessi asset locali (`59` test, `14` falliti, incluso `compatibility.spec.ts` che ora passa): il catalogo locale ha 8 prese e asset diversi da quelli attesi dalle spec |
+| `npm run test:traceability` | `116/116` requisiti attivi con record, `117` ID dichiarati |
+| `npm run test:docs` | JSDoc `495/495` in `44` file, `11` documenti, `10` diagrammi |
+
+Il backend avviato dagli E2E rigenera `holds/Hold1/collider.json` e `holds/Hold2/collider.json` perche i GLB locali differiscono da quelli versionati; i file sono stati ripristinati da git dopo le esecuzioni. Non e un effetto dell'anagrafica.
+
+Limiti noti e punti aperti:
+
+| Limite | Conseguenza |
+|---|---|
+| Nessuna autenticazione | Chiunque raggiunga l'API legge e modifica l'anagrafica; restringere l'accesso al proxy |
+| Un solo processo per cartella dati | Il lock delle scritture e per processo: due istanze del backend sulla stessa `routes-data` non sono supportate |
+| Regola provvisoria sulle prese condivise | Lo stesso modello `HoldN` puo stare su piu vie; da rivalutare quando sara definito il vincolo sui set di prese (`DEC-033`) |
+| Ombre e compenetrazioni | Limitate alle revisioni `Completata`/`Montata` della stessa zona; lo stesso modello in due vie e trattato come due oggetti fisici distinti |
+| Verifiche non eseguite | Chrome Stable, Edge, Firefox, layout su dispositivi mobili reali, deploy di produzione con permessi della cartella dati, benchmark prestazionale con l'anagrafica |

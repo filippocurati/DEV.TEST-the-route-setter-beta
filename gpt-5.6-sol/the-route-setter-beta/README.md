@@ -2,7 +2,9 @@
 
 Applicazione web per progettare tracciature di arrampicata indoor su una parete 3D, usando prese GLB locali e collider Convex Hull pre-calcolati.
 
-**Release v0.0.1 CHIUSA per accettazione dell'utente, con limiti noti accettati.** Il riferimento unico per stato, perimetro supportato, evidenze e punti di attenzione e lo [stato della versione](sdd-specs/06-stato-versione-v0.0.1.md). La chiusura non e una certificazione universale; i report delle fasi conservano gli esiti storici. Le correzioni successive alla v0.0.1 (`DEC-030`, `DEC-031`) e i nuovi limiti noti sono nella sezione finale dello stesso documento.
+**Release v0.0.1 CHIUSA per accettazione dell'utente, con limiti noti accettati.** Il riferimento unico per stato, perimetro supportato, evidenze e punti di attenzione e lo [stato della versione](sdd-specs/06-stato-versione-v0.0.1.md). La chiusura non e una certificazione universale; i report delle fasi conservano gli esiti storici. Le correzioni successive alla v0.0.1 (`DEC-030`..`DEC-033`) e i nuovi limiti noti sono nelle sezioni finali dello stesso documento.
+
+Dal `DEC-033` le vie sono salvate dal backend in un'anagrafica di zone, vie e revisioni con stato (`In corso`, `Completata`, `Montata`, `Smontata`): la pagina iniziale permette di tracciare una nuova via o aprire l'anagrafica. I dati sono file JSON nella cartella `RouteStorage.RootPath` (default `routes-data` accanto a `holds`, esclusa da git; variabile `RouteStorage__RootPath`). In produzione usare una cartella persistente, scrivibile dal servizio e inclusa nel backup: dettagli nella [guida applicativa](docs/applicazione.md).
 
 Gli asset devono rispettare le convenzioni descritte nella guida (metri, `Y` verso l'alto, fronte `+Z`, pivot sul retro delle prese, GLB senza compressione Draco/meshopt): l'applicazione segnala gli asset non conformi ma non li corregge.
 
@@ -37,6 +39,7 @@ Aprire `http://127.0.0.1:5173`. Swagger è disponibile su `http://localhost:5080
 
 - [Guida applicativa e architettura](docs/applicazione.md)
 - [Test automatici e benchmark](docs/test-automatici.md)
+- [Contratti backend, inclusa l'anagrafica vie](docs/backend-contracts.md)
 - [Checklist documentale](docs/checklist-fase-12.md)
 - [Specifiche SDD](sdd-specs/00-costituzione.md)
 - [Tracciabilità requisiti](sdd-specs/04-tracciabilita.md)
@@ -52,6 +55,8 @@ npm test
 npm run test:e2e
 npm run test:traceability
 ```
+
+`npm run test:e2e` avvia un backend con un archivio vie temporaneo e vuoto, rimosso a fine esecuzione: la `routes-data` reale non viene toccata.
 
 Il benchmark split-phase richiede una sessione desktop con accelerazione hardware; metodo ed evidenze precedenti sono descritti nella guida test, senza ricertificazione implicita:
 

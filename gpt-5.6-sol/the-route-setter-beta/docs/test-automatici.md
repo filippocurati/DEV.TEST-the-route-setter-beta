@@ -40,7 +40,8 @@ La suite copre:
 - Convex Hull mancante, riusato e rigenerato dopo cambio hash;
 - validazione geometrica del collider;
 - middleware errori e correlation ID;
-- logging asincrono, sanitizzazione e retention.
+- logging asincrono, sanitizzazione e retention;
+- anagrafica vie (`DEC-033`): `RouteApiIntegrationTests` su zone, vie, revisioni, transizioni di stato, concorrenza `expectedVersion`, foto/anteprime e limiti, con `RouteStorage` in una cartella temporanea della factory.
 
 CON01/CON03/CON05 aggiungono readiness con worker reale, discovery isolata e terminale, contratti HTTP/MVC e 416, log frontend correlati, logger HTTP Serilog via DI, livelli/override, sanitizzazione avversaria, saturazione/drain e retention per eta/mezzanotte simulata. Schema e limiti in [contratti backend](backend-contracts.md). Test in-memory non equivalgono a soak multi-giorno, ACL reali o enforcement chunked su Kestrel.
 
@@ -71,6 +72,7 @@ La suite copre:
 Le regressioni aggiunte si riferiscono ai requisiti esistenti `REQ-FIS-003`, `REQ-FIS-011..014` e `REQ-TST-006..007`:
 
 - `tests/physics/poseValidation.test.ts`: baseline esplicita parete `1 mm`, soglie separate parete `1..10 mm` (default `5 mm`) e hold immutabile `1 mm`, epsilon invariato `2e-6 m`; minimo per contatto `distance + tolerance`, anche con ordine candidati invertito e contatto governante diverso dal piu profondo, diagnostica `toleranceMeters`, endpoint e intervalli. Restano diedri a 90 gradi, entrambi i lati, winding invertiti e trasformazioni rigide; ostacoli sottili fra endpoint liberi, sweep da partenza separata fermato prima del primo contatto anche verso il pavimento, pavimento/pinna nello stesso TriMesh con contatto iniziale, rotazione di un grado con ostacolo a meta arco, contatto tangente e distacco; esiti contraddittori marcati `uncertain`, broadphase con 40 collider lontani senza query narrowphase aggiuntive, determinismo, rimozione ostacolo e assenza di mutazioni o rete nelle query.
+- Anagrafica vie (`DEC-033`): `tests/app/router.test.ts` (rotte hash e ID), `tests/app/statusRules.test.ts` (azioni ammesse per stato di revisione e via), `tests/app/unsavedTracker.test.ts` (indicatore di modifiche non salvate), `tests/app/ghostPreference.test.ts` (preferenza ombre, problemi di completamento, etichette), `tests/api/routeApi.test.ts` (validazione delle risposte, ID prima del fetch, messaggi di errore pubblici, foto) e `tests/scene/routeScene.test.ts` (esportazione/ripristino, sola lettura, ombre e compenetrazioni nella scena).
 - `tests/physics/realWall.test.ts`: SHA-256 della parete reale invariata, coerenza hash GLB/collider originali Hold1/Hold2, ripetibilita di raycast, normali e validita delle pose laterali e sui tre pannelli frontali. Alcune pose laterali sono attese invalide: il test non dichiara agganciabile ogni punto del modello.
 - `tests/config/physicsConfig.test.ts`: JSON stretto, numero finito `1..10` inclusi e decimali (`7.5`), default `5 mm`, hold sempre `1 mm`, rifiuto di chiavi sconosciute/valori non numerici o fuori range; fetch alla base URL con `cache: 'no-store'`, una richiesta per caricamento, errori HTTP/rete/parsing gestiti senza dettagli grezzi o fallback silenzioso.
 - Regressione diagnostica finale in `poseValidation.test.ts`, nei due ordini broadphase: una violazione hold confermata prevale su una parete incerta; `blocker`, `colliderHandle`, `penetrationMeters`, `toleranceMeters` e `uncertain: false` restano coerenti con la hold, anche per il percorso. Rimossa la hold, la parete incerta torna governante con `uncertain: true` e percorso irrisolto, senza essere accettata perche entro tolleranza.
@@ -131,6 +133,17 @@ npm run test:e2e
 ```
 
 I nomi sono validati, i duplicati eliminati e un browser richiesto ma assente fallisce senza skip silenzioso. `chrome`/`msedge` usano i canali installati; `firefox` usa il runtime Playwright, non automaticamente Firefox Stable. `E2E_BACKEND_COMMAND` permette un host gia compilato; `E2E_REUSE_SERVER=true` e esplicito, non il default. Porte configurabili tramite `E2E_FRONTEND_PORT`/`E2E_BACKEND_PORT`.
+
+### Anagrafica Vie Negli E2E
+
+Dal `DEC-033` l'editor si apre da una revisione. `playwright.config.ts` e `playwright.performance.config.ts` creano per ogni esecuzione una cartella temporanea vuota (`route-setter-e2e-*` nella temp di sistema, `scripts/e2e-route-storage.mjs`), la passano al backend come `RouteStorage__RootPath` e la rimuovono nel global teardown: gli E2E non leggono ne scrivono la `routes-data` reale. Con `E2E_REUSE_SERVER=true` il backend gia avviato usa la propria configurazione e va avviato su una cartella di prova.
+
+Le spec dell'editor preesistenti aprono l'editor con `openRouteEditor` di `tests/e2e/support/routeFixtures.ts`, che crea zona e via via API e naviga alla revisione 1; le asserzioni non sono cambiate. Spec dedicate:
+
+- `anagrafica.spec.ts`: flusso completo home -> nuova zona con foto -> nuova via -> editor -> salvataggio -> schede; ciclo di stati con nuova revisione e sostituzione della montata; eliminazioni ammesse e rifiutate.
+- `route-editor.spec.ts`: pulsante delle ombre (`aria-pressed`, preferenza, rosso, contatore a ombre nascoste); completamento bloccato da compenetrazione e da prese non agganciate; modifiche non salvate (indicatore, conferma di uscita, indietro del browser, `beforeunload`, conflitto di versione 409); prese non ripristinabili con conferma; uscita e rientro ripetuti nell'editor.
+
+`E2E_SCREENSHOT_DIR` facoltativa fa salvare a queste spec le schermate delle viste principali nella cartella indicata; senza variabile non viene scritto nulla.
 
 Suite definitive complete: **57/57** per ciascuno di Chromium `125.0.6422.26`, Chrome `152.0.7977.76` e Firefox Playwright `125.0.1` (build pinned 1449), zero fail/skip/flaky/retry. Eseguite sequenzialmente in headless, un worker, nessuna esclusione grep, trace abilitati, server API Release ricompilato e root asset indipendenti. Gli E2E usano Vite dev server; la build di produzione e verificata separatamente. La regressione stream JPEG Firefox e passata nella nuova suite: il precedente `56 pass / 1 fail` non e piu l'esito corrente. Questo e l'esito storico della chiusura v0.0.1, non lo stato corrente: per le modifiche successive (`DEC-030`/`DEC-031`) e le relative verifiche vedi la sezione "Aggiornamenti Successivi Alla v0.0.1" dello [stato della versione](../sdd-specs/06-stato-versione-v0.0.1.md).
 
@@ -251,7 +264,7 @@ Il comando deve terminare senza differenze dopo `npm ci` e `dotnet restore --loc
 
 ## Risultati Correnti
 
-La tabella riporta gli esiti storici della chiusura v0.0.1, non lo stato corrente: per le modifiche successive (`DEC-030`/`DEC-031`) e le relative verifiche vedi la sezione "Aggiornamenti Successivi Alla v0.0.1" dello [stato della versione](../sdd-specs/06-stato-versione-v0.0.1.md).
+La tabella riporta gli esiti storici della chiusura v0.0.1, non lo stato corrente: per le modifiche successive (`DEC-030`..`DEC-033`) e le relative verifiche vedi la sezione "Aggiornamenti Successivi Alla v0.0.1" dello [stato della versione](../sdd-specs/06-stato-versione-v0.0.1.md).
 
 | Gate | Esito e provenienza |
 |---|---|

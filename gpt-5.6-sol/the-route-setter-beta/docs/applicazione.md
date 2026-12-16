@@ -8,7 +8,7 @@ Il target ufficiale e solo Google Chrome Stable desktop con WebGL 2.0; la versio
 
 TheRouteSetter consente di comporre una tracciatura di arrampicata su una parete tridimensionale. Il browser visualizza la parete e il catalogo locale, crea le istanze delle prese, gestisce la fisica Rapier, il targeting, le trasformazioni e l'esportazione JPG. Il backend ASP.NET Core scopre e distribuisce gli asset, genera i collider Convex Hull mancanti e gestisce logging server ed errori applicativi. Il frontend inoltra al server riepiloghi diagnostici sicuri tramite un reporter globale e applicativo con coda volatile limitata, senza logging di rete per frame.
 
-Non esistono account, autenticazione o persistenza delle tracciature. Lo stato della composizione vive esclusivamente nella sessione browser.
+Dal `DEC-033` le tracciature sono persistite dal backend in un'anagrafica di zone, vie e revisioni, salvata come file JSON nella cartella configurata da `RouteStorage.RootPath` (vedi Anagrafica Vie). Il salvataggio e manuale (`Salva`): le modifiche non salvate vivono solo nella pagina e un reload, un'uscita o la chiusura della scheda le perde, previa conferma. Non esistono account ne autenticazione: chiunque raggiunga l'applicazione puo leggere e modificare l'anagrafica.
 
 ## Baseline E UX Attiva
 
@@ -38,6 +38,8 @@ flowchart LR
   API --> AC[Asset catalog]
   API --> HW[Convex Hull worker]
   API --> LOG[Serilog]
+  API --> RS[Route store JSON]
+  RS --> RDATA[(routes-data)]
   AC --> WALL[(main-wall)]
   AC --> HOLDS[(holds/Hold-number)]
   HW --> HOLDS
@@ -67,9 +69,13 @@ flowchart TD
   FE --> SCENE[scene]
   FE --> INTERACTION[interaction]
   FE --> EXPORT[export]
+  FE --> APP[app: router e shell]
+  FE --> REGISTRY[registry: viste anagrafica]
+  FE --> EDITOR[editor: vista editor]
+  FE --> ROUTES[routes: tipi stato via]
 ```
 
-Gli asset sono esterni a `source`. Le cartelle delle prese devono rispettare `Hold<number>`. I sorgenti applicativi e di test sono contenuti in `source`; la documentazione stabile è in `docs`.
+Gli asset sono esterni a `source`. Anche l'archivio delle vie (`routes-data` per default, ignorato da git) e esterno a `source`. Le cartelle delle prese devono rispettare `Hold<number>`. I sorgenti applicativi e di test sono contenuti in `source`; la documentazione stabile è in `docs`.
 
 ## API
 
@@ -84,9 +90,13 @@ flowchart LR
   B -->|GET /api/holds/id/collider| HC
   B -->|GET /api/holds/id/assets/fileName| HC
   B -->|POST /api/logs: coda limitata| LC[LogsController]
+  B -->|/api/zones/...| ZC[ZonesController]
+  B -->|/api/routes/...| RC[RoutesController]
   HC --> AS[IAssetCatalogService]
   WC --> AS
   LC --> LS[IFrontendLogService]
+  ZC --> RS[IRouteStore]
+  RC --> RS
 ```
 
 | Metodo | Percorso | Scopo |
@@ -100,6 +110,16 @@ flowchart LR
 | `GET` | `/api/holds/{id}/collider` | Documento JSON del Convex Hull pronto. |
 | `GET` | `/api/holds/{id}/assets/{fileName}` | Asset opzionale appartenente alla presa. |
 | `POST` | `/api/logs` | Eventi sanitizzati dal reporter frontend; ricevuta HTTP 202 correlata, accettazione best effort. |
+| `GET`, `POST` | `/api/zones` | Elenco zone; creazione `{ name, description }` (201). |
+| `GET`, `PUT`, `DELETE` | `/api/zones/{zoneId}` | Lettura, modifica dati, eliminazione (409 se la zona contiene vie). |
+| `GET`, `PUT` | `/api/zones/{zoneId}/photo` | Foto della zona: corpo binario JPEG/PNG/WebP, massimo 10 MB (400/413). |
+| `GET`, `POST` | `/api/zones/{zoneId}/routes` | Sommari delle vie; creazione di una via con revisione 1 `InCorso` vuota (201). |
+| `GET` | `/api/zones/{zoneId}/placed-holds?excludeRouteId=` | Prese delle revisioni `Completata`/`Montata` delle altre vie della zona (ombre), `no-store`. |
+| `GET`, `PUT`, `DELETE` | `/api/routes/{routeId}` | Dettaglio con revisioni; modifica dati; eliminazione solo se la via non e mai stata montata. |
+| `POST` | `/api/routes/{routeId}/revisions` | Nuova revisione `InCorso` copiata dalla montata (201). |
+| `GET`, `PUT`, `DELETE` | `/api/routes/{routeId}/revisions/{n}` | Contenuto `{ camera, holds }`; PUT con `expectedVersion` (409 su versione o stato), massimo 2 MB. |
+| `GET`, `PUT` | `/api/routes/{routeId}/revisions/{n}/preview` | Anteprima JPEG, massimo 1 MB, scrivibile solo su revisione `InCorso`. |
+| `POST` | `/api/routes/{routeId}/revisions/{n}/status` | Cambio di stato `{ target, expectedVersion }`; restituisce il dettaglio via aggiornato. |
 
 Swagger UI e esposta su `/swagger`; il documento OpenAPI e `/swagger/v1/swagger.json`. Nella pipeline applicativa, eccezioni, binding/validazione MVC, risorse/route mancanti e status di errore condividono `ErrorResponse` con `errorId`, `requestId` e messaggio non tecnico. HTTP 416 conserva `Content-Range` e restituisce lo stesso JSON sicuro; i range validi restano HTTP 206. Risposte gia iniziate e rifiuti del trasporto/proxy precedenti alla pipeline non possono essere riscritti con questo contratto. Limiti dei payload, correlazione e schema sono nei [contratti backend](backend-contracts.md).
 
@@ -184,6 +204,39 @@ flowchart TD
   PREVIEW --> ESC
 ```
 
+Il diagramma descrive l'editor. Dal `DEC-033` l'editor si apre da una revisione dell'anagrafica (sezione seguente); `Avvio pagina` corrisponde all'apertura della vista editor.
+
+### Anagrafica Vie
+
+La pagina iniziale chiede se tracciare una nuova via o aprire l'anagrafica. La navigazione usa l'hash dell'URL (`#/`, `#/zone`, `#/zone/{id}`, `#/nuova-via`, `#/vie/{id}`, `#/vie/{id}/revisioni/{n}`), quindi indietro/avanti del browser e i link funzionano senza configurazione del server statico.
+
+```mermaid
+flowchart TD
+  HOME[Home] -->|Traccia una nuova via| NEW[Zona esistente o nuova, nome e descrizione]
+  HOME -->|Apri l'anagrafica| ZONES[Schede delle zone]
+  ZONES --> ZONE[Schede delle vie della zona e Storico]
+  NEW --> EDIT[Editor revisione 1 InCorso]
+  ZONE --> DETAIL[Dettaglio via e revisioni]
+  DETAIL -->|Apri l'editor o Visualizza| EDIT
+  EDIT -->|Salva| SAVED[Contenuto e anteprima salvati]
+  EDIT -->|Completa la via| CHECK{Compenetrazioni o prese non agganciate?}
+  CHECK -->|Si| BLOCK[Bloccata: elenco prese e vie, ombre attive]
+  CHECK -->|No| DONE[Completata]
+  DONE -->|Riapri| EDIT
+  DONE -->|Monta| MOUNTED[Montata: sola lettura]
+  MOUNTED -->|Crea nuova revisione| EDIT
+  MOUNTED -->|Smonta| HISTORY[Smontata: solo storico]
+```
+
+- **Zone**: schede affiancate con foto, nome, descrizione e numero di vie, piu `Nuova zona`. La foto (JPEG, PNG o WebP fino a 10 MB) si sceglie con anteprima locale e viene inviata come corpo binario; il server ne verifica il tipo dai primi byte. Una zona si elimina solo se vuota.
+- **Vie della zona**: schede con anteprima generata automaticamente, nome, descrizione e stato (`In corso`, `Completata`, `Montata`, `Smontata`); le vie smontate sono nella sezione `Storico`.
+- **Dettaglio via**: dati modificabili, tutte le revisioni consultabili con anteprima, stato e cronologia degli stati, azioni ammesse dallo stato. Una revisione `Montata` non si modifica: `Crea nuova revisione` ne copia il contenuto in una nuova revisione `InCorso`; quando questa viene montata la precedente diventa `Smontata` (`Sostituita in parete dalla revisione n`). Dopo uno smontaggio manuale la via resta solo come storico. Si eliminano soltanto vie mai montate e revisioni aperte successive alla prima.
+- **Editor**: solo una revisione `InCorso` e modificabile; le altre si aprono in sola lettura, con l'elenco delle prese al posto del catalogo. `Salva` invia lo stato della scena con la versione attesa, poi genera e invia l'anteprima 640x480: se solo l'anteprima fallisce il contenuto risulta comunque salvato e la pagina lo dice. Se un'altra scheda ha salvato nel frattempo (HTTP 409) nulla viene sovrascritto e le modifiche restano nella pagina. L'indicatore `Modifiche non salvate`, la conferma all'uscita (`Resta nell'editor`, `Esci senza salvare`, `Salva ed esci`) e l'avviso del browser su reload/chiusura proteggono le modifiche locali. Le prese salvate che non si possono ricaricare (assenti dal catalogo o collider non pronto) sono elencate; salvare in quel caso richiede una conferma esplicita perche verrebbero perse.
+- **Ombre delle altre vie**: il pulsante a due stati `Mostra altre vie` (`aria-pressed`) mostra o nasconde le prese delle revisioni `Completata` e `Montata` delle altre vie della stessa zona. Le ombre hanno un materiale neutro, non sono selezionabili, non entrano nella fisica dell'editor, nell'export ne nell'anteprima; diventano rosse quando compenetrano una presa della via. Il contatore delle compenetrazioni resta visibile anche a ombre nascoste; l'ultima scelta e ricordata nel browser (`localStorage`).
+- **Completamento**: `Completa la via` salva, ricarica le prese delle altre vie e blocca il passaggio a `Completata` se ci sono compenetrazioni o prese non agganciate, elencando prese e vie coinvolte e attivando le ombre. Il backend rifiuta comunque una revisione con prese non agganciate.
+
+La regola che consente la stessa presa (stesso modello `HoldN`) in vie diverse e provvisoria (`DEC-033`): dentro una revisione resta una sola istanza per modello.
+
 ### Catalogo E Dettagli
 
 Il manifest viene caricato una volta per sessione e validato come la readiness (ID `HoldN` univoci, stati noti, URL relativi a `/api/`); i suoi valori entrano nelle card solo come testo o attributi, mai come HTML. Se `/api/holds` fallisce o non e valido la parete viene caricata comunque e il pannello mostra l'errore del catalogo al posto delle card. Le preview sono richieste subito alla creazione delle card (`eager`), anche fuori viewport, e memorizzate nella cache di sessione; non sono lazy su visibilita o click. L'immagine e contenuta nel riquadro della card qualunque sia la sua dimensione. Un guasto di caricamento preview viene segnalato al reporter e mantiene il fallback della card. GLB e collider sono invece caricati on demand: il GLB quando si aprono i dettagli o si usa una presa, il collider quando la si inserisce in scena. I modelli con lo stesso URL condividono download, parsing, geometrie e texture tramite reference counting finche esistono riferimenti attivi.
@@ -241,6 +294,7 @@ flowchart LR
     HASH[Hash e invalidazione]
     ERR[Error contract]
     LOG[Logging Serilog]
+    STORE[Anagrafica JSON: stati, versioni, foto, anteprime]
   end
   subgraph Frontend
     CATALOG[Catalogo sessione]
@@ -249,7 +303,13 @@ flowchart LR
     UX[Macchina a stati UX]
     PREVIEW[Shadow e drag endpoint-only]
     IMAGE[Export JPG]
+    REG[Viste anagrafica e salvataggio]
+    GHOST[Ombre e compenetrazioni]
   end
+  STORE --> REG
+  REG --> STORE
+  REG --> GHOST
+  GHOST --> RAPIER
   DISC --> CATALOG
   SERVE --> THREE
   HULL --> RAPIER
@@ -331,13 +391,16 @@ Il backend legge `source/backend/src/TheRouteSetter.Api/appsettings.json`:
 - `AssetStorage.HoldsDirectory`: directory delle prese;
 - `Logging.FilePath`: pattern file Serilog;
 - `Logging.RetentionDays`: retention, valore predefinito 7;
-- `Logging.QueueCapacity`: capacità della coda asincrona.
+- `Logging.QueueCapacity`: capacità della coda asincrona;
+- `RouteStorage.RootPath`: cartella dell'anagrafica vie (zone, vie, revisioni, foto e anteprime). Il default di sviluppo e `routes-data` nella radice degli asset, accanto a `holds`; un percorso relativo e risolto rispetto al content root del backend, la cartella e creata alla prima scrittura ed e esclusa da git.
 
-Le variabili d'ambiente ASP.NET Core possono sovrascrivere i valori con la sintassi `Sezione__Chiave`, per esempio `AssetStorage__RootPath`.
+Struttura su disco: `zones/{zoneId}/zone.json` e `photo.<ext>`, `zones/{zoneId}/routes/{routeId}/route.json`, `zones/{zoneId}/routes/{routeId}/revisions/{n}/revision.json` e `preview.jpg`. Gli ID sono generati dal server (32 cifre esadecimali minuscole) e validati prima di ogni accesso al disco; le scritture sono atomiche (file temporaneo e sostituzione). Per un backup copiare l'intera cartella a backend fermo.
+
+Le variabili d'ambiente ASP.NET Core possono sovrascrivere i valori con la sintassi `Sezione__Chiave`, per esempio `AssetStorage__RootPath` o `RouteStorage__RootPath`.
 
 Il frontend usa:
 
-- `E2E_FRONTEND_PORT`, `E2E_BACKEND_PORT`, `E2E_BACKEND_COMMAND`, `E2E_REUSE_SERVER` per la suite E2E;
+- `E2E_FRONTEND_PORT`, `E2E_BACKEND_PORT`, `E2E_BACKEND_COMMAND`, `E2E_REUSE_SERVER` per la suite E2E; il backend avviato da Playwright riceve sempre un `RouteStorage__RootPath` temporaneo e vuoto, rimosso a fine esecuzione, quindi gli E2E non toccano la `routes-data` reale. Con `E2E_REUSE_SERVER=true` il backend gia avviato usa invece la propria configurazione: avviarlo con un `RouteStorage__RootPath` di prova. `E2E_SCREENSHOT_DIR` facoltativa salva le schermate delle viste principali;
 - `E2E_BROWSERS`: matrice opzionale separata da virgole, default `chromium`; valori `chromium,chrome,msedge,firefox`, senza skip silenzioso se il browser richiesto manca;
 - `PERF_FRONTEND_PORT`, `PERF_BACKEND_PORT`, `PERF_BACKEND_COMMAND`, `PERF_BROWSER`, `PERF_HEADLESS`, `PERF_DURATION_MS`, `PERF_HOLD_COUNT` e `PERF_SMOKE` per il benchmark. Lo smoke ridotto non certifica il profilo hardware; comandi e metodo split-phase in [test automatici](test-automatici.md).
 
@@ -353,13 +416,13 @@ Il file sorgente da modificare e `source/frontend/public/physics-config.json`. C
 
 Il valore e un numero JSON in millimetri da `1` a `10` inclusi. Sono ammessi decimali, ad esempio `7.5`, con punto e senza virgolette: non `"5"` o `7,5`. Nessun commento, virgola finale o chiave aggiuntiva. La tolleranza fra prese e sempre `1 mm` e non ha una chiave modificabile; l'epsilon resta `2e-6 m`.
 
-Il frontend richiede il file una sola volta al bootstrap con `cache: 'no-store'`, prima di creare la scena. Non lo importa nel bundle e non lo rilegge durante le interazioni. La configurazione resta fissa per quella sessione; solo una nuova apertura/reload applica il valore cambiato. File mancante, errore HTTP/rete, JSON malformato o valore invalido impediscono l'avvio senza ripiegare silenziosamente su `5 mm`: compare un errore gestito nella pagina, non un'eccezione `pageerror` non gestita. Correggere il file servito e ricaricare.
+Il frontend richiede il file una sola volta a ogni apertura della vista editor con `cache: 'no-store'`, prima di creare la scena. Non lo importa nel bundle e non lo rilegge durante le interazioni. La configurazione resta fissa finche l'editor resta aperto; una nuova apertura dell'editor o un reload applica il valore cambiato. File mancante, errore HTTP/rete, JSON malformato o valore invalido impediscono l'avvio senza ripiegare silenziosamente su `5 mm`: compare un errore gestito nella pagina, non un'eccezione `pageerror` non gestita. Correggere il file servito e ricaricare.
 
-**Prima di modificare il file, esportare l'eventuale vista da conservare con `Genera immagine`.** Il reload perde tutte le prese e lo stato della sessione. Il JPG salva soltanto un riferimento visivo: non e una sessione editabile e non permette di ripristinare la tracciatura. Vite puo ricaricare automaticamente la pagina non appena si modifica un file in `public`, quindi non attendere il reload manuale per esportare.
+**Prima di modificare il file, salvare la revisione aperta con `Salva`.** Il reload perde soltanto le modifiche non salvate: la revisione salvata si riapre dall'anagrafica con le prese nella posa salvata. Vite puo ricaricare automaticamente la pagina non appena si modifica un file in `public`, quindi non attendere il reload manuale per salvare. `Genera immagine` resta disponibile per un riferimento visivo JPG, che non e una sessione editabile.
 
 In sviluppo, con `npm run dev` gia avviato:
 
-1. Esportare prima dell'edit se serve un riferimento della sessione corrente.
+1. Salvare la revisione aperta prima dell'edit.
 2. Modificare il numero in `source/frontend/public/physics-config.json` e verificare il JSON.
 3. Ricaricare la pagina se Vite non l'ha gia ricaricata; controllare il valore attivo in console come indicato in Avvio Debug.
 
@@ -368,7 +431,7 @@ Non occorrono riavvio del backend, riavvio del frontend, compilazione o nuova in
 In produzione, il codice che introduce questa funzionalita richiede prima la normale installazione delle dipendenze (`npm ci`), build (`npm run build`) e distribuzione iniziali. Dopo tale deploy:
 
 1. Individuare il `dist/physics-config.json` effettivamente distribuito e servito dal sito (alla base URL dell'applicazione).
-2. Dopo l'eventuale export, modificarne il numero e ricaricare la pagina. Con un server statico non servono rebuild o riavvio del server/backend.
+2. Dopo aver salvato la revisione aperta, modificarne il numero e ricaricare la pagina. Con un server statico non servono rebuild o riavvio del server/backend.
 3. Riportare il valore permanente in `source/frontend/public/physics-config.json`: il build successivo copia `public` e sovrascrive il file in `dist`.
 
 Modificare soltanto `source/frontend/public/physics-config.json` non cambia un deploy esistente: occorre ricompilare/distribuire oppure copiare quel JSON nella posizione servita. Configurare server statico, reverse proxy e CDN/cache affinche rispettino `Cache-Control: no-store` per `physics-config.json`; il `no-store` della fetch browser non sostituisce la configurazione degli intermediari. In DevTools Network verificare che la risposta contenga il nuovo valore.
@@ -384,7 +447,7 @@ Evidenza prodotta durante l'implementazione `DEC-026`: su una build di produzion
 | `5 mm` | Default raccomandato sulla base delle pose reali verificate. |
 | `7.5 mm`, `10 mm` | Prove esplorative; non una garanzia di risoluzione su tutte le superfici. |
 
-Confrontare gli stessi punti, click `+/-1 cm` e twist `+/-1 grado`, annotando il valore attivo e il motivo del rifiuto. Ogni reload azzera la sessione: esportare prima di ciascun edit. I risultati reali verificati sono in `docs/test-automatici.md`; non modificare soglia hold, limite angolare o gap per queste prove.
+Confrontare gli stessi punti, click `+/-1 cm` e twist `+/-1 grado`, annotando il valore attivo e il motivo del rifiuto. Ogni reload perde le modifiche non salvate: salvare la revisione prima di ciascun edit. I risultati reali verificati sono in `docs/test-automatici.md`; non modificare soglia hold, limite angolare o gap per queste prove.
 
 ## Avvio Live
 
@@ -437,7 +500,7 @@ $env:Logging__FilePath = 'D:\RouteSetter\logs\log-.json'
 dotnet .\TheRouteSetter.Api.dll --urls http://127.0.0.1:5080
 ```
 
-`AssetStorage__RootPath` deve essere assoluto e contenere `main-wall` e `holds`. L'identita del servizio deve poter leggere gli asset e creare/sostituire i `collider.json` nelle cartelle delle prese, oltre a scrivere e rimuovere i file nella directory log per la retention. Non riusare il `RootPath` relativo di sviluppo. Configurare directory di lavoro, variabili e avvio/riavvio nel gestore di servizi della piattaforma; il comando sopra da solo non installa un servizio.
+`AssetStorage__RootPath` deve essere assoluto e contenere `main-wall` e `holds`. Impostare anche `RouteStorage__RootPath` (per esempio `$env:RouteStorage__RootPath = 'D:\RouteSetter\routes-data'`) su una cartella assoluta, persistente, esterna alla directory di publish e inclusa nel backup: contiene l'intera anagrafica e un nuovo deploy non deve sovrascriverla. L'identita del servizio deve poter creare, scrivere, rinominare ed eliminare file e cartelle al suo interno (scritture atomiche ed eliminazioni). Una sola istanza del backend deve usare la cartella: il lock delle scritture e per processo. L'identita del servizio deve poter leggere gli asset e creare/sostituire i `collider.json` nelle cartelle delle prese, oltre a scrivere e rimuovere i file nella directory log per la retention. Non riusare il `RootPath` relativo di sviluppo. Configurare directory di lavoro, variabili e avvio/riavvio nel gestore di servizi della piattaforma; il comando sopra da solo non installa un servizio.
 
 Servire `dist` con un server statico e inoltrare `/api/` alla API sulla stessa origine, mantenendo il prefisso. Esempio minimo Nginx, con percorsi da adattare:
 
@@ -461,7 +524,7 @@ server {
 }
 ```
 
-L'esempio non configura TLS: predisporre HTTPS e le regole di rete prima dell'esposizione pubblica. Nessuna autenticazione e aggiunta dall'applicazione; valutare le restrizioni di accesso al proxy. `/swagger` non e inoltrato dall'esempio: verificarlo sull'origine backend oppure pubblicarlo esplicitamente secondo la policy dell'ambiente. Controllare sul sito distribuito pagina iniziale, `/api/system/health`, `/api/holds`, `/api/wall` e `physics-config.json`; verificare download GLB/collider, supporto range e scrittura log con l'identita effettiva del servizio. L'API non serve automaticamente il frontend statico e il proxy Vite non esiste in produzione.
+L'esempio non configura TLS: predisporre HTTPS e le regole di rete prima dell'esposizione pubblica. Nessuna autenticazione e aggiunta dall'applicazione; valutare le restrizioni di accesso al proxy, tanto piu che l'anagrafica e modificabile da chiunque raggiunga l'API. Il proxy deve ammettere corpi fino a 10 MB per `PUT /api/zones/{id}/photo` (in Nginx `client_max_body_size 10m;`). `/swagger` non e inoltrato dall'esempio: verificarlo sull'origine backend oppure pubblicarlo esplicitamente secondo la policy dell'ambiente. Controllare sul sito distribuito pagina iniziale, `/api/system/health`, `/api/holds`, `/api/wall` e `physics-config.json`; verificare download GLB/collider, supporto range e scrittura log con l'identita effettiva del servizio. L'API non serve automaticamente il frontend statico e il proxy Vite non esiste in produzione.
 
 ## Avvio Debug
 
@@ -495,7 +558,7 @@ Con il file iniziale, `window.__ROUTE_SETTER_SCENE__.collisionTolerancesMm` rest
 
 Il middleware di correlazione assegna un identificatore alla richiesta; la pipeline produce il contratto sicuro della sezione API quando puo ancora scrivere la risposta. Serilog scrive JSON tramite consumer asincrono con coda limitata, livelli .NET `Trace..None` e override per prefisso di categoria. Il logger di completamento HTTP usa l'istanza dell'host tramite DI. La retention usa l'eta `LastWriteTimeUtc` e il pattern configurato, all'avvio e al cambio giorno anche senza eventi tramite timer idle, non il semplice numero di file.
 
-`AppError` e gli helper HTTP separano messaggio pubblico, categoria e identificativi validati dai dettagli tecnici. `main.ts` collega i catch applicativi e gli eventi globali `error`/`unhandledrejection` a `ErrorReporter`; gli handler globali non sopprimono la diagnostica nativa del browser. Il reporter conserva al massimo `20` eventi e `100` chiavi di deduplica per `30 s`, con un invio alla volta, throttle `1 s`, timeout `5 s` e massimo `3` tentativi; il proprio trasporto non genera segnalazioni ricorsive. Nessun log persistente nel browser, payload grezzo o rete per frame. Anche i guasti preview caricata dal catalogo vengono segnalati; `lastActionResult.reason` e `lastPoseDiagnostic` restano invece diagnostica locale volatile.
+`AppError` e gli helper HTTP separano messaggio pubblico, categoria e identificativi validati dai dettagli tecnici; per le API dell'anagrafica il messaggio del server e mostrato solo per gli status dichiarati (400 e 409) e se e testo semplice, mentre 404 e 413 hanno messaggi fissi del client. `AppShell` (avviato da `main.ts`) collega i catch applicativi e gli eventi globali `error`/`unhandledrejection` a `ErrorReporter`; gli handler globali non sopprimono la diagnostica nativa del browser. Il reporter conserva al massimo `20` eventi e `100` chiavi di deduplica per `30 s`, con un invio alla volta, throttle `1 s`, timeout `5 s` e massimo `3` tentativi; il proprio trasporto non genera segnalazioni ricorsive. Nessun log persistente nel browser, payload grezzo o rete per frame. Anche i guasti preview caricata dal catalogo vengono segnalati; `lastActionResult.reason` e `lastPoseDiagnostic` restano invece diagnostica locale volatile.
 
 L'avvio fallisce in modo chiuso se configurazione, parete o inizializzazione non sono recuperabili. Dopo un guasto irreversibile di rendering/callback, la scena ferma i frame e rifiuta ulteriori comandi, aggiunte ed export: non prosegue a modificare una composizione non piu visibile. Gli errori locali recuperabili mantengono rollback e operazioni indipendenti. Questo comportamento non promette recupero universale da ogni eccezione. La sanitizzazione e ricorsiva e il contesto browser usa una allowlist; dati personali arbitrari non etichettati non sono riconoscibili con garanzia assoluta: inviare solo riepiloghi diagnostici.
 
@@ -505,6 +568,8 @@ L'avvio fallisce in modo chiuso se configurazione, parete o inizializzazione non
 - Configurazione fisica non valida/non disponibile: controllare la risposta di `physics-config.json`, numero `1..10` senza virgolette, punto decimale, nessun commento o altra chiave. Correggere il file effettivamente servito, controllare cache/proxy e ricaricare; nessun fallback automatico. Questo caso non richiede una correzione generale del backend.
 - Presa senza pulsante `Utilizza`: verificare `colliderStatus` e `colliderFailureReason` nel manifest e la presenza di `collider.json`.
 - Presa assente dal catalogo: cercare nel log di avvio i `Warning` della discovery (nome cartella diverso da `Hold<numero>`, nessun `.glb`) e il percorso della radice asset registrato a `Information`.
+- Anagrafica vuota dopo un riavvio o un deploy: verificare nel log di avvio la riga `Archivio vie:` con il percorso effettivo e il valore di `RouteStorage__RootPath`.
+- Salvataggio rifiutato con "La via e stata modificata nel frattempo" (HTTP 409): la revisione e stata salvata o ha cambiato stato altrove; nulla viene sovrascritto, le modifiche restano solo nella pagina e vanno riportate dopo aver riaperto la revisione.
 - Errori proxy frontend: verificare che il backend ascolti sulla porta `5080` o impostare `E2E_BACKEND_PORT` coerentemente.
 - WebGL non disponibile: aggiornare driver/browser e verificare l'accelerazione hardware.
 - Benchmark a pochi FPS in headless: eseguire headed; SwiftShader e il throttling RAF non certificano il profilo hardware.

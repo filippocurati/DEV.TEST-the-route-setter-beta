@@ -8,7 +8,7 @@ Le fasi 0-9 sono una baseline storica congelata. Le regole `C16..C21`, introdott
 
 La costituzione vincola `app_definition.md` e i requisiti correnti; le decisioni esplicite ne chiariscono la prevalenza. Il design distingue soluzione richiesta e codice osservato. Codice e report non derogano implicitamente ai requisiti.
 
-Per approvazione esplicita dell'utente (`DEC-029`), lo sviluppo di **v0.0.1 e CHIUSO e ACCETTATO con limiti noti**. Sono approvati il supporto ufficiale solo Chrome (`C12`) e le eccezioni di release, senza rimuovere i requisiti funzionali o dichiarare risolti i limiti. [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md) e l'unica fonte di stato, rischi, eccezioni ed evidenze; le attenzioni accettate non sono blocchi di chiusura. `DEC-028` resta valida per prefisso dei click e indici hull; gli esiti originali di fase restano storici. Le correzioni successive alla chiusura (`DEC-030`, `DEC-031`) rispettano questi principi: in particolare gli asset devono gia rispettare unita e sistema di riferimento di `C9` (l'applicazione li segnala, non li corregge) e i collider restano generati dal backend (`C7`).
+Per approvazione esplicita dell'utente (`DEC-029`), lo sviluppo di **v0.0.1 e CHIUSO e ACCETTATO con limiti noti**. Sono approvati il supporto ufficiale solo Chrome (`C12`) e le eccezioni di release, senza rimuovere i requisiti funzionali o dichiarare risolti i limiti. [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md) e l'unica fonte di stato, rischi, eccezioni ed evidenze; le attenzioni accettate non sono blocchi di chiusura. `DEC-028` resta valida per prefisso dei click e indici hull; gli esiti originali di fase restano storici. L'anagrafica vie (`DEC-033`) rivede esplicitamente `C4`. Le correzioni successive alla chiusura (`DEC-030`, `DEC-031`) rispettano questi principi: in particolare gli asset devono gia rispettare unita e sistema di riferimento di `C9` (l'applicazione li segnala, non li corregge) e i collider restano generati dal backend (`C7`).
 
 ---
 
@@ -23,8 +23,11 @@ Il backend non contiene Rapier e non esegue simulazione fisica interattiva.
 Nessuna chiamata per frame, mouse move o aggiornamenti continui di posizione.
 Il watcher readiness seriale con intervallo base `1 s`, limitato a `Pending`/`Missing`, e il reporter errori bounded/throttled sono indipendenti dal loop grafico e fisico; non autorizzano traffico per interazione continua.
 
-**C4 - Nessuna persistenza tracciature.**
-Nessun salvataggio/storicizzazione di sessioni, prese posizionate o layout via.
+**C4 - Persistenza tracciature solo lato server e su richiesta esplicita.**
+Revisione approvata dall'utente il 2026-12-16 (`DEC-033`), che sostituisce la precedente regola "nessuna persistenza tracciature".
+Le vie sono salvate dal backend come file JSON nella cartella configurata (`RouteStorage.RootPath`), organizzate in zone, vie e revisioni con stato e storico; nessun database.
+Il salvataggio e esplicito (`Salva`); nessun salvataggio automatico, nessuna persistenza della tracciatura nel browser (resta ammessa solo la preferenza di visualizzazione delle ombre) e nessuna chiamata di salvataggio durante l'interazione continua (`C3`).
+Le modifiche non salvate restano nella pagina e non vanno perse senza conferma dell'utente.
 
 **C5 - Nessuna autenticazione in questa versione.**
 Non introdurre login, token, ruoli o autorizzazione applicativa.
