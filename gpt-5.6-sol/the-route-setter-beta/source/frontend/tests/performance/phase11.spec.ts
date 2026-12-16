@@ -3,6 +3,7 @@ import {
   certificationBlockers, classifyRenderer, installInputObservers, parsePerformanceConfig, percentile,
   readBrowserTelemetry, summarizeResponsiveness,
 } from '../../scripts/con07-tooling';
+import { holdsApi, workspaceUrl } from '../e2e/support/holdSets';
 
 const environment = (
   globalThis as typeof globalThis & { process?: { env?: Record<string, string | undefined> } }
@@ -28,16 +29,17 @@ for (const scenario of [
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.addInitScript(installInputObservers);
     let sourceModels: Array<Record<string, unknown>> = [];
-    await page.route(/\/api\/holds(?:\?.*)?$/, async (route) => {
+    await page.route((url) => url.pathname === holdsApi(), async (route) => {
       const response = await route.fetch();
       sourceModels = await response.json() as Array<Record<string, unknown>>;
       expect(sourceModels.length).toBeGreaterThanOrEqual(2);
       await route.fulfill({ response, json: Array.from({ length: scenario.holds }, (_, index) => ({
-        ...sourceModels[index % sourceModels.length], id: holdId(index),
+        // name null: catalogo e messaggi mostrano l'id sintetico, come attendono le asserzioni.
+        ...sourceModels[index % sourceModels.length], id: holdId(index), name: null,
       })) });
     });
 
-    await page.goto('/?performance=1');
+    await page.goto(workspaceUrl(undefined, '?performance=1'));
     await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
     const runtime = await page.evaluate(readBrowserTelemetry);
     const preflight = { mode: config.mode, browserVersion: browser.version(), project: testInfo.project.name,

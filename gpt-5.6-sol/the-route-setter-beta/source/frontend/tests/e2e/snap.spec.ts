@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
+import { holdName, workspaceUrl } from './support/holdSets';
 
 test.describe('aggancio contestuale 9UX', () => {
   test.beforeEach(async ({ page }) => {
     test.setTimeout(180_000);
-    await page.goto('/');
+    await page.goto(workspaceUrl());
     await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
     await page.locator('[data-hold-id="Hold1"]').getByRole('button', { name: 'Utilizza' }).click();
-    await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });
+    await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold1')} aggiunta alla scena.`, { timeout: 120_000 });
   });
 
   test('aggancia direttamente al target e riapre il popup attached', async ({ page }) => {

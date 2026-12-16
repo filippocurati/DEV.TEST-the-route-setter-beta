@@ -151,6 +151,27 @@ La configurazione E2E non imposta `screenshot`: nessuno screenshot di fallimento
 
 La matrice automatica non estende il supporto ufficiale oltre Chrome; un pass del runtime bundled non certifica il browser Stable corrente, ne un subset certifica tutta l'applicazione.
 
+### Fixture Set Prese
+
+L'interfaccia usa solo le API dei Set prese, quindi la suite lavora su un set di base deterministico e mai sulla cartella `hold-sets` reale ne sui set dimostrativi:
+
+- `playwright.config.ts` imposta per il backend `AssetStorage__HoldSetsDirectory` su `source/.e2e-data/e2e/hold-sets` (ignorata da git; il benchmark usa `source/.e2e-data/performance/hold-sets`). La radice asset resta quella configurata, quindi la parete arriva sempre da `main-wall`.
+- Il comando del webServer backend esegue prima `node tests/e2e/support/prepare-hold-sets.mjs`, che svuota la cartella e crea il set `e2e-base` (`set.json` con descrizione `Set E2E di base` e colore `#E6A25C`) copiando le prese reali `holds/Hold1` e `holds/Hold2` (GLB, `PREV_*.png`, `collider.json`) con gli stessi id: geometrie e id sono quelli su cui sono tarati snap, fisica ed export. Solo dopo parte `dotnet run` (o `E2E_BACKEND_COMMAND`). La preparazione non puo stare nel `globalSetup`: Playwright avvia i webServer prima del `globalSetup` e il backend accoda i collider dei set solo nella discovery iniziale.
+- Il `globalSetup` (`tests/e2e/support/globalSetup.ts`) non modifica dati: verifica via API che il backend servito esponga `e2e-base` con le prese `Hold1:hold1` e `Hold2:hold2` e attende i collider `Ready`. Con `E2E_REUSE_SERVER=true` il server gia avviato deve essere stato lanciato con la stessa variabile e la cartella preparata dallo script; altrimenti la suite si ferma subito con un messaggio esplicito.
+- La cartella sta fuori da `source/frontend`: su Windows il watcher di Vite tiene aperte le cartelle osservate e il backend non riuscirebbe a rinominarle quando elimina set o prese (HTTP 500). Non sta nemmeno sotto `test-results`, che Playwright svuota a ogni esecuzione.
+- `tests/e2e/support/holdSets.ts` centralizza id del set, nomi delle prese (`hold1`, `hold2`, dal nome del file GLB), URL `/#/tracciatura/e2e-base` e percorsi API; `tests/e2e/support/setFixtures.ts` crea set temporanei con descrizione univoca (prefisso `E2E temporaneo`), carica GLB reali dal dettaglio set e ripulisce dopo ogni test i soli set con quel prefisso. Il set di base non viene mai modificato.
+
+Gli spec storici aprono direttamente lo spazio di lavoro del set di base e verificano le stesse asserzioni di prima sui percorsi `/api/hold-sets/e2e-base/holds/...`; i testi mostrati usano il nome della presa (`hold1 aggiunta alla scena.`, `Dettagli hold2`), mentre `data-hold-id` e lo snapshot di scena restano `Hold1`/`Hold2`. Spec dedicati ai Set prese, sul backend reale:
+
+| Spec | Copertura |
+|---|---|
+| `home.spec.ts` | Home con le due scelte, navigazione con link, avanti/indietro, nessuna scena WebGL fuori dallo spazio di lavoro, hash sconosciuti o non validi normalizzati su `#/`. |
+| `set-registry.spec.ts` | Creazione con validazione (descrizione vuota o di soli spazi, nessuna richiesta al backend), descrizione ripulita e colore maiuscolo salvati, annullamento, modifica dalla card, eliminazione solo dopo conferma, set inesistente in anagrafica. |
+| `set-detail.spec.ts` | Upload di due GLB reali con `setInputFiles` piu un file non GLB scartato e riepilogato; miniature PNG servite dal backend (`image/png`, firma PNG) e colorate col set; collider fino a `Pronto`; modale 3D con canvas; eliminazione presa. Cambio colore: anteprime rigenerate, byte serviti diversi, immagini in pagina ricaricate col nuovo colore anche dopo reload. |
+| `tracing-sets.spec.ts` | Scelta del set, set vuoto non selezionabile, catalogo limitato alle prese del set scelto con intestazione del set attivo e caricamento di modello/collider del set; `Cambia set` e `Home` ricaricano la pagina; set inesistente con avviso e ritorno alla scelta. |
+
+Esito dell'integrazione Set prese, eseguito dall'agente in locale (Chromium Playwright `125.0.6422.26`, headless, un worker), due esecuzioni complete consecutive con lo stesso esito: **68/73** superati. La suite conta ora **73** test in **16** file (59 storici in 12 file piu 14 nuovi in 4 file). I 5 falliti (`compatibility.spec.ts`, `selection-input.spec.ts` "sposta e ruota tramite gizmo...", "mantiene reattivi click ripetuti...", "annulla drag rotazione con Escape..." e `snap.spec.ts` "annulla il targeting con Escape...") falliscono identici anche sul codice di partenza `13a6404` con gli stessi asset locali: il click sulla posizione proiettata di `Hold1` non la seleziona (`selectedHoldId` resta `null`). Sono quindi preesistenti e legati agli asset locali correnti (i GLB di `holds/Hold1` e `holds/Hold2` non corrispondono piu ai `collider.json` versionati, come segnala anche `tests/physics/realWall.test.ts`), non alla migrazione. Sullo stesso codice di partenza, con le 8 prese presenti in `holds`, fallivano anche altri 9 test che si attendono 2 prese: la fixture a due prese li riporta all'intento originale. Nella stessa verifica: backend Release `171/171` con build a 0 warning; Vitest `549/596` in 22 file, con i soli 47 fallimenti di `tests/physics/realWall.test.ts` (hash della parete e collider reali locali diversi da quelli bloccati), identici sul codice di partenza.
+
 ## Gate Aggregato
 
 Dalla cartella `source/frontend`:

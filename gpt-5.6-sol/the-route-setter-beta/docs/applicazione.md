@@ -8,7 +8,9 @@ Il target ufficiale e solo Google Chrome Stable desktop con WebGL 2.0; la versio
 
 TheRouteSetter consente di comporre una tracciatura di arrampicata su una parete tridimensionale. Il browser visualizza la parete e il catalogo locale, crea le istanze delle prese, gestisce la fisica Rapier, il targeting, le trasformazioni e l'esportazione JPG. Il backend ASP.NET Core scopre e distribuisce gli asset, genera i collider Convex Hull mancanti e gestisce logging server ed errori applicativi. Il frontend inoltra al server riepiloghi diagnostici sicuri tramite un reporter globale e applicativo con coda volatile limitata, senza logging di rete per frame.
 
-Non esistono account, autenticazione o persistenza delle tracciature. Lo stato della composizione vive esclusivamente nella sessione browser.
+Le prese sono organizzate in **Set prese**: gruppi con descrizione e colore comune, gestiti dall'anagrafica dell'applicazione e salvati dal backend in `hold-sets/<setId>`. In tracciatura si lavora con un solo set alla volta e tutte le sue prese sono mostrate con il colore del set.
+
+Non esistono account, autenticazione o persistenza delle tracciature. Lo stato della composizione vive esclusivamente nella sessione browser; i set e le loro prese sono invece persistiti dal backend.
 
 ## Baseline E UX Attiva
 
@@ -30,20 +32,24 @@ Il primo gruppo (`DEC-025`) riguarda tolleranza/diedri, continuita dei click, di
 
 ```mermaid
 flowchart LR
-  U[Utente] --> UI[UI DOM]
+  U[Utente] --> UI[UI DOM e router hash]
   UI --> SC[WallScene three.js]
+  UI --> TH[Miniature WebGL offscreen]
   SC --> RP[Rapier WASM]
   UI --> API[ASP.NET Core API]
   SC --> API
   API --> AC[Asset catalog]
+  API --> HS[Hold set service]
   API --> HW[Convex Hull worker]
   API --> LOG[Serilog]
   AC --> WALL[(main-wall)]
-  AC --> HOLDS[(holds/Hold-number)]
+  AC --> HOLDS[(holds/Hold-number legacy)]
+  HS --> SETS[(hold-sets/setId/holds/Hold-number)]
   HW --> HOLDS
+  HW --> SETS
 ```
 
-Il backend non esegue la simulazione fisica. Il frontend mantiene separate la mesh grafica Three.js e il collider Rapier. La parete usa un TriMesh statico; ogni presa usa un rigid body cinematico con Convex Hull pre-calcolato.
+Il backend non esegue la simulazione fisica e non genera immagini: le miniature PNG delle prese sono renderizzate nel browser al caricamento del GLB e inviate al backend insieme al modello. Il frontend mantiene separate la mesh grafica Three.js e il collider Rapier. La parete usa un TriMesh statico; ogni presa usa un rigid body cinematico con Convex Hull pre-calcolato.
 
 ## Struttura Dei Sorgenti
 
@@ -57,11 +63,16 @@ flowchart TD
   SRC --> FT[frontend/tests]
   SRC --> SCRIPTS[scripts]
   ROOT --> WALL[main-wall]
-  ROOT --> HOLDS[holds/Hold-number]
+  ROOT --> HOLDS[holds/Hold-number legacy]
+  ROOT --> SETS[hold-sets/setId]
+  ROOT --> TOOLS[tools/hold-generator]
   ROOT --> DOCS[docs]
   ROOT --> SDD[sdd-specs]
   ROOT --> OUT[phases-outcome]
+  FE --> APP[app: router, dialog, DOM]
+  FE --> VIEWS[views: home, anagrafica, tracciatura]
   FE --> API_TS[api]
+  FE --> HOLDS_TS[holds: colore e miniature]
   FE --> CATALOG[catalog]
   FE --> PHYS[physics]
   FE --> SCENE[scene]
@@ -69,7 +80,9 @@ flowchart TD
   FE --> EXPORT[export]
 ```
 
-Gli asset sono esterni a `source`. Le cartelle delle prese devono rispettare `Hold<number>`. I sorgenti applicativi e di test sono contenuti in `source`; la documentazione stabile è in `docs`.
+Gli asset sono esterni a `source`. Le cartelle delle prese devono rispettare `Hold<number>`, sia nella cartella legacy `holds` sia dentro ogni set (`hold-sets/<setId>/holds/Hold<number>`). I sorgenti applicativi e di test sono contenuti in `source`; la documentazione stabile è in `docs`. `hold-sets` contiene dati runtime (set creati dall'utente e set dimostrativi rigenerabili con `npm run build:demo-sets` in `tools/hold-generator`) ed e ignorata da git.
+
+Nel frontend `main.ts` avvia soltanto il router a hash (`app/router.ts`), che monta una vista per rotta: `views/homeView.ts` (`#/`), `views/setRegistryView.ts` (`#/anagrafica`), `views/setDetailView.ts` (`#/anagrafica/<setId>`), `views/tracingSetPicker.ts` (`#/tracciatura`) e `views/tracingWorkspace.ts` (`#/tracciatura/<setId>`, lo spazio di lavoro con scena, catalogo, popup ed export). `api/holdSetApi.ts` incapsula le API dei set, `holds/holdColor.ts` applica il colore del set ai materiali, `holds/holdThumbnail.ts` genera le miniature PNG con un renderer WebGL offscreen e `holds/previewRegeneration.ts` le rigenera dopo un cambio colore. `app/dialogs.ts` contiene i dialog di conferma e del form del set.
 
 ## API
 
@@ -77,7 +90,14 @@ Gli asset sono esterni a `source`. Le cartelle delle prese devono rispettare `Ho
 flowchart LR
   B[Browser] -->|GET /api/system/health| SYS[SystemController]
   B -->|GET /api/wall| WC[WallController]
-  B -->|GET /api/holds| HC[HoldsController]
+  B -->|GET POST /api/hold-sets| HSC[HoldSetsController]
+  B -->|GET PUT DELETE /api/hold-sets/setId| HSC
+  B -->|GET POST /api/hold-sets/setId/holds| HSC
+  B -->|GET /api/hold-sets/setId/holds/status| HSC
+  B -->|GET /api/hold-sets/setId/holds/id/model preview collider| HSC
+  B -->|PUT /api/hold-sets/setId/holds/id/preview| HSC
+  B -->|DELETE /api/hold-sets/setId/holds/id| HSC
+  B -.->|legacy GET /api/holds| HC[HoldsController]
   B -->|GET /api/holds/status| HC
   B -->|GET /api/holds/id/model| HC
   B -->|GET /api/holds/id/preview| HC
@@ -85,6 +105,7 @@ flowchart LR
   B -->|GET /api/holds/id/assets/fileName| HC
   B -->|POST /api/logs: coda limitata| LC[LogsController]
   HC --> AS[IAssetCatalogService]
+  HSC --> HSS[IHoldSetService]
   WC --> AS
   LC --> LS[IFrontendLogService]
 ```
@@ -93,7 +114,14 @@ flowchart LR
 |---|---|---|
 | `GET` | `/api/system/health` | Disponibilità del backend. |
 | `GET` | `/api/wall` | Modello GLB della parete con supporto range. |
-| `GET` | `/api/holds` | Manifest leggero delle prese, senza contenuto GLB; include `colliderFailureReason`. |
+| `GET`, `POST` | `/api/hold-sets` | Elenco dei set (`id`, `description`, `color`, `holdCount`, `createdAt`) e creazione con `{ description, color }`. |
+| `GET`, `PUT`, `DELETE` | `/api/hold-sets/{setId}` | Lettura, modifica di descrizione/colore ed eliminazione del set con le sue prese. |
+| `GET` | `/api/hold-sets/{setId}/holds` | Manifest del set: come quello legacy piu `name` (nome del GLB senza estensione). |
+| `GET` | `/api/hold-sets/{setId}/holds/status` | Readiness `no-store` dei collider del set. |
+| `POST` | `/api/hold-sets/{setId}/holds` | Upload multipart di un GLB (`model`) con miniatura PNG opzionale (`preview`); collider generato a runtime. |
+| `GET` | `/api/hold-sets/{setId}/holds/{id}/model`, `/preview`, `/collider` | Modello, miniatura e collider della presa del set, con la stessa semantica degli endpoint legacy. |
+| `PUT`, `DELETE` | `/api/hold-sets/{setId}/holds/{id}/preview`, `/api/hold-sets/{setId}/holds/{id}` | Sostituzione della miniatura (rigenerazione dopo un cambio colore) ed eliminazione della presa. |
+| `GET` | `/api/holds` | Legacy: manifest leggero delle prese di `holds`, senza contenuto GLB; include `colliderFailureReason`. Non usato dalla UI. |
 | `GET` | `/api/holds/status` | Readiness `no-store`: solo `id`, `colliderStatus`, `colliderUrl`, `colliderFailureReason`. |
 | `GET` | `/api/holds/{id}/model` | Modello GLB caricato on demand. |
 | `GET` | `/api/holds/{id}/preview` | Immagine catalogo opzionale. |
@@ -101,7 +129,7 @@ flowchart LR
 | `GET` | `/api/holds/{id}/assets/{fileName}` | Asset opzionale appartenente alla presa. |
 | `POST` | `/api/logs` | Eventi sanitizzati dal reporter frontend; ricevuta HTTP 202 correlata, accettazione best effort. |
 
-Swagger UI e esposta su `/swagger`; il documento OpenAPI e `/swagger/v1/swagger.json`. Nella pipeline applicativa, eccezioni, binding/validazione MVC, risorse/route mancanti e status di errore condividono `ErrorResponse` con `errorId`, `requestId` e messaggio non tecnico. HTTP 416 conserva `Content-Range` e restituisce lo stesso JSON sicuro; i range validi restano HTTP 206. Risposte gia iniziate e rifiuti del trasporto/proxy precedenti alla pipeline non possono essere riscritti con questo contratto. Limiti dei payload, correlazione e schema sono nei [contratti backend](backend-contracts.md).
+Swagger UI e esposta su `/swagger`; il documento OpenAPI e `/swagger/v1/swagger.json`. Nella pipeline applicativa, eccezioni, binding/validazione MVC, risorse/route mancanti e status di errore condividono `ErrorResponse` con `errorId`, `requestId` e messaggio non tecnico. HTTP 416 conserva `Content-Range` e restituisce lo stesso JSON sicuro; i range validi restano HTTP 206. Risposte gia iniziate e rifiuti del trasporto/proxy precedenti alla pipeline non possono essere riscritti con questo contratto. Limiti dei payload, correlazione e schema, compresa la sezione Set Prese, sono nei [contratti backend](backend-contracts.md). Gli endpoint `api/holds/*` restano disponibili ma la UI usa solo `api/hold-sets/*`.
 
 ## Lifecycle Della Presa
 
@@ -154,10 +182,32 @@ Il lifecycle mantiene una sola presa e una sola sessione drag attive, con cleanu
 
 ## Flusso UI
 
+L'applicazione usa un router a hash. All'apertura mostra la home con due scelte; lo spazio di lavoro 3D esiste solo dopo la scelta di un set.
+
 ```mermaid
 flowchart TD
-  START[Avvio pagina] --> CONFIG{Configurazione fisica valida?}
-  CONFIG -->|Si| LOAD[Carica manifest e parete]
+  HOME["Home #/"] -->|Anagrafica set prese| REG["Elenco set #/anagrafica"]
+  HOME -->|Tracciatura| PICK["Scelta set #/tracciatura"]
+  REG -->|Nuovo set: descrizione e colore| DET["Dettaglio set #/anagrafica/setId"]
+  REG -->|Apri| DET
+  REG -->|Modifica / Elimina con conferma| REG
+  DET -->|Upload GLB e miniature| DET
+  DET -->|Cambio colore: rigenera miniature| DET
+  DET -->|Dettagli 3D / Elimina presa| DET
+  PICK -->|Set con prese| WS["Spazio di lavoro #/tracciatura/setId"]
+  PICK -.->|Set vuoto: non selezionabile| PICK
+  WS -->|Cambia set: ricarica pagina| PICK
+  WS -->|Home: ricarica pagina| HOME
+  WS -.->|Set inesistente: avviso| PICK
+  UNKNOWN[Hash sconosciuto] --> HOME
+```
+
+Nello spazio di lavoro il flusso di tracciatura resta quello storico:
+
+```mermaid
+flowchart TD
+  START[Avvio spazio di lavoro del set] --> CONFIG{Configurazione fisica valida?}
+  CONFIG -->|Si| LOAD[Carica set, manifest del set e parete]
   CONFIG -->|No| ERROR[Errore in pagina: avvio bloccato]
   LOAD --> READY[Catalogo e scena pronti]
   READY --> USE[Utilizza]
@@ -184,11 +234,21 @@ flowchart TD
   PREVIEW --> ESC
 ```
 
+### Home, Anagrafica E Scelta Del Set
+
+La home (`#/`) offre `Anagrafica set prese` e `Tracciatura`; un hash non riconosciuto viene normalizzato su `#/` senza nuove voci di cronologia. Le viste di anagrafica non creano scene WebGL persistenti e si smontano liberando timer, richieste e dialog.
+
+- **Elenco set** (`#/anagrafica`): card con campione colore, descrizione, numero di prese e data. `Nuovo set` apre un form con descrizione obbligatoria (1-200 caratteri dopo il trim, validata anche dal backend) e colore `#RRGGBB` (salvato maiuscolo); dopo la creazione si apre il dettaglio. `Modifica` ed `Elimina` agiscono sulla card; l'eliminazione chiede conferma e rimuove anche tutte le prese del set.
+- **Dettaglio set** (`#/anagrafica/<setId>`): area di caricamento (selettore file multiplo o trascinamento) che accetta solo `.glb` fino a `50 MB` con intestazione `glTF`; i file non validi sono scartati e riepilogati senza interrompere il lotto. Per ogni GLB valido il browser genera una miniatura PNG `512x384` con il colore del set (un solo renderer WebGL offscreen per lotto) e la invia insieme al modello; il backend la salva come `PREV_<nome>.png`. La griglia mostra miniatura, nome della presa (nome del file GLB senza estensione) e stato del collider (`In attesa`, `In elaborazione`, `Pronto`, `Fallito` con motivo), aggiornato con polling degli stati finche esistono collider in elaborazione. Il click sulla miniatura apre il modale 3D con il colore del set; `×` elimina la presa dopo conferma.
+- **Cambio colore**: modificando il colore di un set con prese, il browser scarica ogni modello, rigenera la miniatura con il nuovo colore e la sostituisce sul backend (`PUT .../preview`); l'esito riporta le anteprime aggiornate e quelle eventualmente non aggiornate. Le immagini mostrate vengono ricaricate con un parametro di versione, quindi non resta in pagina una miniatura del colore precedente.
+- **Scelta del set** (`#/tracciatura`): i set senza prese sono visibili ma non selezionabili, con un collegamento all'anagrafica. La scelta apre `#/tracciatura/<setId>`.
+- **Spazio di lavoro**: l'intestazione mostra il set attivo (campione colore e descrizione) con `Cambia set` e `Home`. Entrare, uscire o cambiare set ricarica la pagina: WebGL, Rapier e i listener globali non sopravvivono alla sessione precedente. Un set inesistente riporta alla scelta del set con un avviso. Il catalogo laterale mostra solo le prese del set scelto e la scena applica il colore del set ai materiali di tutte le prese (colore base, senza texture base ne colori per vertice; normal e roughness invariate).
+
 ### Catalogo E Dettagli
 
-Il manifest viene caricato una volta per sessione e validato come la readiness (ID `HoldN` univoci, stati noti, URL relativi a `/api/`); i suoi valori entrano nelle card solo come testo o attributi, mai come HTML. Se `/api/holds` fallisce o non e valido la parete viene caricata comunque e il pannello mostra l'errore del catalogo al posto delle card. Le preview sono richieste subito alla creazione delle card (`eager`), anche fuori viewport, e memorizzate nella cache di sessione; non sono lazy su visibilita o click. L'immagine e contenuta nel riquadro della card qualunque sia la sua dimensione. Un guasto di caricamento preview viene segnalato al reporter e mantiene il fallback della card. GLB e collider sono invece caricati on demand: il GLB quando si aprono i dettagli o si usa una presa, il collider quando la si inserisce in scena. I modelli con lo stesso URL condividono download, parsing, geometrie e texture tramite reference counting finche esistono riferimenti attivi.
+Il manifest del set (`/api/hold-sets/<setId>/holds`) viene caricato una volta per sessione e validato come la readiness (ID `HoldN` univoci, stati noti, URL relativi a `/api/`); i suoi valori entrano nelle card solo come testo o attributi, mai come HTML. Se il manifest del set fallisce o non e valido la parete viene caricata comunque e il pannello mostra l'errore del catalogo al posto delle card. Le preview sono richieste subito alla creazione delle card (`eager`), anche fuori viewport, e memorizzate nella cache di sessione; non sono lazy su visibilita o click. L'immagine e contenuta nel riquadro della card qualunque sia la sua dimensione. Un guasto di caricamento preview viene segnalato al reporter e mantiene il fallback della card. GLB e collider sono invece caricati on demand: il GLB quando si aprono i dettagli o si usa una presa, il collider quando la si inserisce in scena. I modelli con lo stesso URL condividono download, parsing, geometrie e texture tramite reference counting finche esistono riferimenti attivi.
 
-Solo finche esistono prese `Pending`/`Missing`, il catalogo richiede `/api/holds/status` serialmente: intervallo iniziale `1 s`, timeout `10 s`, backoff degli errori fino a `30 s`. Aggiorna readiness, pulsante `Utilizza` e motivo del fallimento senza reload, refetch del manifest/preview o caricamento anticipato dei GLB; `Ready` e `Failed` sono terminali per il watcher; per `Failed` la card mostra sotto lo stato il testo `colliderFailureReason` fornito dal backend. Il dispose interrompe richiesta e timer. La discovery backend isola cartelle problematiche e suffissi numerici fuori range; dopo la discovery iniziale un ID mai accodato e `Failed`, non un Pending senza fine. Non e un hot reload degli asset.
+Le card mostrano il nome della presa, mentre `data-hold-id` e lo snapshot di scena usano l'id `HoldN`. Solo finche esistono prese `Pending`/`Missing`, il catalogo richiede `/api/hold-sets/<setId>/holds/status` serialmente: intervallo iniziale `1 s`, timeout `10 s`, backoff degli errori fino a `30 s`. Aggiorna readiness, pulsante `Utilizza` e motivo del fallimento senza reload, refetch del manifest/preview o caricamento anticipato dei GLB; `Ready` e `Failed` sono terminali per il watcher; per `Failed` la card mostra sotto lo stato il testo `colliderFailureReason` fornito dal backend. Il dispose interrompe richiesta e timer. La discovery backend isola cartelle problematiche e suffissi numerici fuori range; dopo la discovery iniziale un ID mai accodato e `Failed`, non un Pending senza fine. Le prese caricate dall'anagrafica sono invece accodate al worker al momento dell'upload e passano a `Ready` senza riavvio. Non e un hot reload degli asset copiati a mano.
 
 Il viewer `Dettagli` e condiviso tra catalogo e popup. Una generazione identifica l'apertura corrente: chiusura/riapertura o aperture sovrapposte non accettano risultati obsoleti. Il cleanup viene predisposto prima dei caricamenti e rilascia observer, controlli, renderer, canvas, istanza e riferimento al modello anche dopo errori intermedi. Un caricamento completato dopo la chiusura rilascia la propria risorsa senza sostituire il viewer corrente.
 
@@ -328,7 +388,8 @@ Il backend legge `source/backend/src/TheRouteSetter.Api/appsettings.json`:
 
 - `AssetStorage.RootPath`: radice che contiene `main-wall` e `holds`;
 - `AssetStorage.MainWallDirectory`: directory della parete;
-- `AssetStorage.HoldsDirectory`: directory delle prese;
+- `AssetStorage.HoldsDirectory`: directory delle prese legacy;
+- `AssetStorage.HoldSetsDirectory`: directory dei Set prese, default `hold-sets`, relativa alla radice oppure assoluta (i test E2E la puntano a una cartella temporanea con `AssetStorage__HoldSetsDirectory`);
 - `Logging.FilePath`: pattern file Serilog;
 - `Logging.RetentionDays`: retention, valore predefinito 7;
 - `Logging.QueueCapacity`: capacità della coda asincrona.
@@ -337,7 +398,7 @@ Le variabili d'ambiente ASP.NET Core possono sovrascrivere i valori con la sinta
 
 Il frontend usa:
 
-- `E2E_FRONTEND_PORT`, `E2E_BACKEND_PORT`, `E2E_BACKEND_COMMAND`, `E2E_REUSE_SERVER` per la suite E2E;
+- `E2E_FRONTEND_PORT`, `E2E_BACKEND_PORT`, `E2E_BACKEND_COMMAND`, `E2E_REUSE_SERVER` per la suite E2E (fixture dei set descritta in [test automatici](test-automatici.md));
 - `E2E_BROWSERS`: matrice opzionale separata da virgole, default `chromium`; valori `chromium,chrome,msedge,firefox`, senza skip silenzioso se il browser richiesto manca;
 - `PERF_FRONTEND_PORT`, `PERF_BACKEND_PORT`, `PERF_BACKEND_COMMAND`, `PERF_BROWSER`, `PERF_HEADLESS`, `PERF_DURATION_MS`, `PERF_HOLD_COUNT` e `PERF_SMOKE` per il benchmark. Lo smoke ridotto non certifica il profilo hardware; comandi e metodo split-phase in [test automatici](test-automatici.md).
 
@@ -406,7 +467,7 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Aprire `http://127.0.0.1:5173`. Il proxy Vite inoltra `/api` a `http://127.0.0.1:5080`.
+Aprire `http://127.0.0.1:5173`: compare la home. Il proxy Vite inoltra `/api` a `http://127.0.0.1:5080`. Senza set in `hold-sets` l'anagrafica e vuota: creare un set e caricare i GLB, oppure generare i set dimostrativi con `npm run build:demo-sets` in `tools/hold-generator` e riavviare il backend.
 
 ## Produzione
 
@@ -426,7 +487,7 @@ npm ci
 npm run build
 ```
 
-Distribuire il contenuto di `source/publish/api` nella directory API e quello di `source/frontend/dist` nella directory del sito statico, incluso `physics-config.json`. Il publish indicato richiede il runtime ASP.NET Core 8 sul server. Distribuire separatamente `main-wall` e `holds`: non assumere che il publish includa gli asset esterni.
+Distribuire il contenuto di `source/publish/api` nella directory API e quello di `source/frontend/dist` nella directory del sito statico, incluso `physics-config.json`. Il publish indicato richiede il runtime ASP.NET Core 8 sul server. Distribuire separatamente `main-wall`, `holds` e `hold-sets`: non assumere che il publish includa gli asset esterni.
 
 Esempio Windows, dalla directory API pubblicata, con directory asset e log gia predisposte:
 
@@ -437,7 +498,7 @@ $env:Logging__FilePath = 'D:\RouteSetter\logs\log-.json'
 dotnet .\TheRouteSetter.Api.dll --urls http://127.0.0.1:5080
 ```
 
-`AssetStorage__RootPath` deve essere assoluto e contenere `main-wall` e `holds`. L'identita del servizio deve poter leggere gli asset e creare/sostituire i `collider.json` nelle cartelle delle prese, oltre a scrivere e rimuovere i file nella directory log per la retention. Non riusare il `RootPath` relativo di sviluppo. Configurare directory di lavoro, variabili e avvio/riavvio nel gestore di servizi della piattaforma; il comando sopra da solo non installa un servizio.
+`AssetStorage__RootPath` deve essere assoluto e contenere `main-wall` e `holds`. L'identita del servizio deve poter leggere gli asset e creare/sostituire i `collider.json` nelle cartelle delle prese, creare, rinominare ed eliminare cartelle e file in `hold-sets` (set, upload, anteprime), oltre a scrivere e rimuovere i file nella directory log per la retention. Non riusare il `RootPath` relativo di sviluppo. Configurare directory di lavoro, variabili e avvio/riavvio nel gestore di servizi della piattaforma; il comando sopra da solo non installa un servizio.
 
 Servire `dist` con un server statico e inoltrare `/api/` alla API sulla stessa origine, mantenendo il prefisso. Esempio minimo Nginx, con percorsi da adattare:
 
@@ -461,7 +522,7 @@ server {
 }
 ```
 
-L'esempio non configura TLS: predisporre HTTPS e le regole di rete prima dell'esposizione pubblica. Nessuna autenticazione e aggiunta dall'applicazione; valutare le restrizioni di accesso al proxy. `/swagger` non e inoltrato dall'esempio: verificarlo sull'origine backend oppure pubblicarlo esplicitamente secondo la policy dell'ambiente. Controllare sul sito distribuito pagina iniziale, `/api/system/health`, `/api/holds`, `/api/wall` e `physics-config.json`; verificare download GLB/collider, supporto range e scrittura log con l'identita effettiva del servizio. L'API non serve automaticamente il frontend statico e il proxy Vite non esiste in produzione.
+L'esempio non configura TLS: predisporre HTTPS e le regole di rete prima dell'esposizione pubblica. Nessuna autenticazione e aggiunta dall'applicazione; valutare le restrizioni di accesso al proxy. `/swagger` non e inoltrato dall'esempio: verificarlo sull'origine backend oppure pubblicarlo esplicitamente secondo la policy dell'ambiente. Controllare sul sito distribuito pagina iniziale, `/api/system/health`, `/api/hold-sets`, `/api/wall` e `physics-config.json`; verificare download GLB/collider, supporto range e scrittura log con l'identita effettiva del servizio. L'API non serve automaticamente il frontend statico e il proxy Vite non esiste in produzione.
 
 ## Avvio Debug
 
@@ -503,7 +564,9 @@ L'avvio fallisce in modo chiuso se configurazione, parete o inizializzazione non
 
 - `Parete non disponibile`: verificare `AssetStorage.RootPath`, la cartella `main-wall` e `GET /api/wall`.
 - Configurazione fisica non valida/non disponibile: controllare la risposta di `physics-config.json`, numero `1..10` senza virgolette, punto decimale, nessun commento o altra chiave. Correggere il file effettivamente servito, controllare cache/proxy e ricaricare; nessun fallback automatico. Questo caso non richiede una correzione generale del backend.
-- Presa senza pulsante `Utilizza`: verificare `colliderStatus` e `colliderFailureReason` nel manifest e la presenza di `collider.json`.
+- Presa senza pulsante `Utilizza`: verificare `colliderStatus` e `colliderFailureReason` nel manifest del set e la presenza di `collider.json`.
+- Set non elencato: verificare `set.json` (descrizione non vuota, colore `#RRGGBB`) e il nome della cartella (`[a-z0-9-]`); le cartelle scartate producono un `Warning` nel log. Un set copiato a mano dopo l'avvio ha i collider `Failed` finche il backend non viene riavviato.
+- Eliminazione di set o prese in errore HTTP 500 su Windows: un altro processo tiene aperte le cartelle di `hold-sets` (es. un watcher sul file system); chiuderlo e riprovare.
 - Presa assente dal catalogo: cercare nel log di avvio i `Warning` della discovery (nome cartella diverso da `Hold<numero>`, nessun `.glb`) e il percorso della radice asset registrato a `Information`.
 - Errori proxy frontend: verificare che il backend ascolti sulla porta `5080` o impostare `E2E_BACKEND_PORT` coerentemente.
 - WebGL non disponibile: aggiornare driver/browser e verificare l'accelerazione hardware.

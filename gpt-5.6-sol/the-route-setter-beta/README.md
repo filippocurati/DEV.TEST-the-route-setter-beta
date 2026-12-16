@@ -33,6 +33,21 @@ npm run dev -- --host 127.0.0.1
 
 Aprire `http://127.0.0.1:5173`. Swagger è disponibile su `http://localhost:5080/swagger`.
 
+## Set Prese
+
+All'apertura la home propone due percorsi:
+
+- **Anagrafica set prese** (`#/anagrafica`): crea, modifica ed elimina i set (descrizione e colore). Nel dettaglio di un set si caricano i modelli GLB (anche più file insieme o trascinandoli); il browser genera la miniatura PNG di ogni presa con il colore del set, il backend calcola il collider e la griglia mostra lo stato fino a `Pronto`. Cambiando colore le miniature vengono rigenerate.
+- **Tracciatura** (`#/tracciatura`): si sceglie un set con almeno una presa e si apre lo spazio di lavoro 3D, il cui catalogo contiene solo le prese di quel set, mostrate con il suo colore. `Cambia set` torna alla scelta.
+
+I dati vivono nella cartella `hold-sets/` della radice asset (`hold-sets/<setId>/set.json` e `holds/Hold<n>/` con GLB, `PREV_<nome>.png` e `collider.json`); la posizione si cambia con `AssetStorage:HoldSetsDirectory` (variabile `AssetStorage__HoldSetsDirectory`). La cartella è ignorata da git. Per rigenerare i set dimostrativi, dalla cartella `tools/hold-generator`:
+
+```powershell
+npm run build:demo-sets
+```
+
+poi riavviare il backend, che legge i set copiati su disco e ne prepara i collider solo all'avvio. Dettagli nella [guida applicativa](docs/applicazione.md) e nei [contratti backend](docs/backend-contracts.md).
+
 ## Documentazione
 
 - [Guida applicativa e architettura](docs/applicazione.md)

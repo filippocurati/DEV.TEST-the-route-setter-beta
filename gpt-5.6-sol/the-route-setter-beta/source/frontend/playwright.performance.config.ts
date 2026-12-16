@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test';
 import { parsePerformanceConfig } from './scripts/con07-tooling';
+import { holdSetsFixtureDirectory, prepareHoldSetsCommand } from './tests/e2e/support/holdSets';
 
 const environment = (
   globalThis as typeof globalThis & { process?: { env?: Record<string, string | undefined> } }
@@ -8,9 +9,12 @@ const frontendPort = Number(environment?.PERF_FRONTEND_PORT ?? 5174);
 const backendPort = Number(environment?.PERF_BACKEND_PORT ?? 5081);
 const dotnetCommand = environment?.DOTNET_COMMAND ?? 'dotnet';
 const performance = parsePerformanceConfig(environment);
+// Stessa fixture dei test E2E (set di base con le prese reali), in una cartella temporanea separata.
+const holdSetsDirectory = holdSetsFixtureDirectory('performance');
 
 export default defineConfig({
   testDir: './tests/performance',
+  globalSetup: './tests/e2e/support/globalSetup.ts',
   timeout: 15 * 60_000,
   workers: 1,
   retries: 0,
@@ -29,8 +33,9 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: environment?.PERF_BACKEND_COMMAND
-        ?? `"${dotnetCommand}" run --no-launch-profile --project ../backend/src/TheRouteSetter.Api/TheRouteSetter.Api.csproj --urls http://127.0.0.1:${backendPort}`,
+      command: `${prepareHoldSetsCommand(holdSetsDirectory)} && ${environment?.PERF_BACKEND_COMMAND
+        ?? `"${dotnetCommand}" run --no-launch-profile --project ../backend/src/TheRouteSetter.Api/TheRouteSetter.Api.csproj --urls http://127.0.0.1:${backendPort}`}`,
+      env: { AssetStorage__HoldSetsDirectory: holdSetsDirectory },
       url: `http://127.0.0.1:${backendPort}/api/system/health`,
       reuseExistingServer: false,
       timeout: 120_000,
