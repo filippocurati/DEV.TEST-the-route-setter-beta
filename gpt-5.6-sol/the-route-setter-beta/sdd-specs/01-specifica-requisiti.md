@@ -259,6 +259,7 @@ Uso SharpGLTF.
 
 **REQ-HUL-006 - Consumo collider dal frontend.**
 - Criteri: nessun calcolo hull nel frontend.
+- Coerenza modello/collider: il frontend richiede GLB di parete e prese, collider e anteprime con `cache: 'no-cache'` (richiesta condizionale: il browser rivalida anche una copia ritenuta fresca e riusa il `304`; mai `no-store` sui GLB). Prima di mettere in scena una presa (aggiunta dal catalogo, ripristino di una via, ombra di un'altra via) confronta lo SHA-256 dei byte del GLB ricevuto, calcolato una sola volta per download, con il `sourceHash` del collider (`REQ-HUL-003`). Se differiscono la presa non entra in scena: dall'aggiunta torna nel catalogo, nel ripristino e nelle ombre finisce fra le prese saltate; in entrambi i casi compare il messaggio "Il modello grafico della presa <id> non corrisponde alla sua geometria fisica (collider): la presa non viene usata. Ricarica la pagina; se il problema persiste riavvia il server." e il modello rifiutato esce dalla cache dei modelli. Dove `crypto.subtle` non esiste (contesto non sicuro, es. `http` su indirizzo di rete) la verifica e saltata senza bloccare l'uso e la mancanza e segnalata una sola volta per pagina al reporter errori. Il viewer `Dettagli` carica solo il modello e non applica la verifica.
 
 **REQ-HUL-007 - Guardrail CI behavior-driven.**
 La pipeline deve fallire se non e rispettato il comportamento hull richiesto.

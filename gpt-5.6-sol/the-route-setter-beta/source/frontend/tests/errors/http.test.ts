@@ -83,6 +83,27 @@ describe('trasporto sicuro CON02', () => {
   });
 });
 
+describe('rivalidazione della cache degli asset', () => {
+  it.each([
+    ['GLB della presa', () => fetchBinaryAsset('/api/holds/Hold1/model'), '/api/holds/Hold1/model', new Uint8Array([1])],
+    ['GLB della parete', () => fetchWallModel(), '/api/wall', new Uint8Array([1])],
+    ['collider', () => fetchHoldCollider('/api/holds/Hold1/collider'), '/api/holds/Hold1/collider', JSON.stringify(collider)],
+  ])('richiede %s con cache no-cache (richiesta condizionale, mai no-store)', async (_name, load, url, body) => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(body));
+    vi.stubGlobal('fetch', fetchMock);
+    await load();
+    expect(fetchMock).toHaveBeenCalledWith(url, expect.objectContaining({ cache: 'no-cache' }));
+  });
+
+  it('inoltra il segnale di annullamento insieme alla modalita di cache', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(new Uint8Array([1])));
+    vi.stubGlobal('fetch', fetchMock);
+    const signal = new AbortController().signal;
+    await fetchBinaryAsset('/api/holds/Hold1/model', signal);
+    expect(fetchMock).toHaveBeenCalledWith('/api/holds/Hold1/model', { signal, cache: 'no-cache' });
+  });
+});
+
 describe('schema del manifest del catalogo', () => {
   const ready = {
     id: 'Hold1', previewUrl: '/api/holds/Hold1/preview', modelUrl: '/api/holds/Hold1/model',

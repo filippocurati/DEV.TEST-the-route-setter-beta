@@ -1,5 +1,5 @@
 import { AppError } from '../errors/AppError';
-import { fetchBytes, fetchJson } from './http';
+import { ASSET_CACHE_MODE, fetchBytes, fetchJson } from './http';
 
 /** Stato del collider comunicato dal manifest backend. */
 export type ColliderStatus = 'Missing' | 'Pending' | 'Ready' | 'Failed';
@@ -54,17 +54,17 @@ function hasValidReadiness(row: unknown, exactColliderUrl = true): row is HoldRe
     && (colliderFailureReason === undefined || colliderFailureReason === null || typeof colliderFailureReason === 'string');
 }
 
-/** Scarica un asset binario verificando lo stato HTTP. */
+/** Scarica un asset binario verificando lo stato HTTP e rivalidando sempre la copia in cache del browser. */
 export async function fetchBinaryAsset(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
-  return fetchBytes(url, 'Impossibile caricare la risorsa richiesta.', { signal });
+  return fetchBytes(url, 'Impossibile caricare la risorsa richiesta.', { signal, cache: ASSET_CACHE_MODE });
 }
 
-/** Scarica il collider pre-calcolato senza eseguire calcoli geometrici nel browser. */
+/** Scarica il collider pre-calcolato senza calcoli geometrici nel browser, rivalidando la copia in cache. */
 export async function fetchHoldCollider(
   url: string,
   signal?: AbortSignal,
 ): Promise<HoldColliderDocument> {
-  const document = await fetchJson(url, 'Impossibile caricare la geometria fisica della presa.', { signal });
+  const document = await fetchJson(url, 'Impossibile caricare la geometria fisica della presa.', { signal, cache: ASSET_CACHE_MODE });
   validateColliderDocument(document);
   return document;
 }

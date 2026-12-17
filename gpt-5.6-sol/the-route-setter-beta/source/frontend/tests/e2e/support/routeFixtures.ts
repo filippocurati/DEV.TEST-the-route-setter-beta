@@ -188,3 +188,15 @@ export async function setRevisionStatusApi(request: APIRequestContext, routeId: 
   const response = await request.post(`/api/routes/${routeId}/revisions/${revision}/status`, { data: { target, expectedVersion: version } });
   expect(response.status(), `passaggio a ${target}`).toBe(200);
 }
+
+/**
+ * Simula un GLB non coerente con il collider (ad esempio una copia vecchia nella cache del browser):
+ * le richieste del modello di `holdId` ricevono i byte del modello di `otherHoldId`, mentre il collider resta quello vero.
+ */
+export async function serveModelOfOtherHold(page: Page, holdId: string, otherHoldId: string): Promise<void> {
+  await page.route(`**/api/holds/${holdId}/model`, async (route) => {
+    const other = await page.request.get(`/api/holds/${otherHoldId}/model`);
+    expect(other.ok(), `modello sostitutivo ${otherHoldId}`).toBe(true);
+    await route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: await other.body() });
+  });
+}

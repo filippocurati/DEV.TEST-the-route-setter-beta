@@ -1,5 +1,5 @@
 import { fetchHoldManifest, fetchHoldReadiness, type HoldManifest } from '../api/holdApi';
-import { fetchBlob } from '../api/http';
+import { ASSET_CACHE_MODE, fetchBlob } from '../api/http';
 
 /** Stato catalogo mantenuto esclusivamente in memoria per la sessione browser. */
 export class SessionCatalog {
@@ -79,7 +79,7 @@ export class SessionCatalog {
 
     let preview = this.previewPromises.get(hold.id);
     if (!preview) {
-      preview = fetchBlob(hold.previewUrl, 'Impossibile caricare anteprima della presa.')
+      preview = fetchBlob(hold.previewUrl, 'Impossibile caricare anteprima della presa.', { cache: ASSET_CACHE_MODE })
         .then(blob => this.disposed ? null : URL.createObjectURL(blob))
         .catch(error => { if (!this.disposed) this.onError(error); return null; });
       this.previewPromises.set(hold.id, preview);

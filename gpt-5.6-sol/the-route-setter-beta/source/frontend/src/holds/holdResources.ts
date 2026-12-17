@@ -2,11 +2,17 @@ import { Box3, Group, LoadingManager, Material, Mesh, Object3D, Texture, Vector3
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fetchBinaryAsset, type HoldManifest } from '../api/holdApi';
 import { AppError, toAppError } from '../errors/AppError';
+import { compareModelFingerprint, computeModelFingerprint } from './modelFingerprint';
 
 /** Modello catalogo riutilizzabile, separato dalle trasformazioni delle istanze in scena. */
 export interface HoldModelResource {
   readonly definition: HoldManifest;
   readonly template: Group;
+  /**
+   * Impronta `sha256:<hex>` dei byte GLB effettivamente ricevuti, calcolata una sola volta per download;
+   * null se il browser non espone `crypto.subtle` e la coerenza con il collider non e verificabile.
+   */
+  readonly sourceFingerprint: string | null;
   /** Clona la gerarchia grafica mantenendo condivise geometrie, materiali e texture. */
   createInstance(): Group;
   /** Decrementa i riferimenti e libera le risorse GPU soltanto all'ultimo utilizzatore. */
@@ -16,21 +22,31 @@ export interface HoldModelResource {
 /** Modello condiviso e conteggio delle risorse catalogo che ne mantengono la proprieta. */
 interface CachedModel {
   readonly template: Group;
+  readonly sourceFingerprint: string | null;
   references: number;
 }
 
 const modelCache = new Map<string, Promise<CachedModel>>();
+/** Promessa di cache da cui deriva ciascuna risorsa, per poterla escludere se il modello viene rifiutato. */
+const resourceOrigins = new WeakMap<HoldModelResource, Promise<CachedModel>>();
+
+/** Rimuove la voce di cache soltanto se e ancora quella indicata, senza toccare un download piu recente. */
+function evictCachedModel(url: string, entry: Promise<CachedModel>): void {
+  if (modelCache.get(url) === entry) modelCache.delete(url);
+}
 
 /** Carica on-demand un GLB e crea la risorsa modello del catalogo. */
 export async function loadHoldModel(definition: HoldManifest): Promise<HoldModelResource> {
   let cachedPromise = modelCache.get(definition.modelUrl);
   if (!cachedPromise) {
-    cachedPromise = fetchBinaryAsset(definition.modelUrl).then(async (bytes) => {
+    const entry: Promise<CachedModel> = fetchBinaryAsset(definition.modelUrl).then(async (bytes) => {
       const modelUrl = new URL(definition.modelUrl, window.location.href);
       const assetBaseUrl = `${modelUrl.pathname.slice(0, modelUrl.pathname.lastIndexOf('/') + 1)}assets/`;
       const manager = new LoadingManager();
       let resourceFailed = false;
       assertSupportedGlb(bytes);
+      // Impronta dei byte ricevuti, una volta per download: condivisa da tutte le istanze del modello.
+      const sourceFingerprint = await computeModelFingerprint(bytes);
       // GLTFLoader puo risolvere il modello anche quando una texture non viene caricata.
       manager.onError = () => { resourceFailed = true; };
       const gltf = await new GLTFLoader(manager).parseAsync(bytes, assetBaseUrl);
@@ -38,20 +54,23 @@ export async function loadHoldModel(definition: HoldManifest): Promise<HoldModel
         disposeObject3D(gltf.scene);
         throw new AppError('Impossibile caricare le risorse del modello della presa.', { category: 'AssetLoad' });
       }
-      return { template: gltf.scene, references: 0 };
+      return { template: gltf.scene, sourceFingerprint, references: 0 };
     }).catch((error) => {
-      modelCache.delete(definition.modelUrl);
+      evictCachedModel(definition.modelUrl, entry);
       throw toAppError(error, 'Impossibile leggere il modello della presa.', { category: 'AssetLoad' });
     });
+    cachedPromise = entry;
     modelCache.set(definition.modelUrl, cachedPromise);
   }
-  const cached = await cachedPromise;
+  const origin = cachedPromise;
+  const cached = await origin;
   cached.references += 1;
   let disposed = false;
 
-  return {
+  const resource: HoldModelResource = {
     definition,
     template: cached.template,
+    sourceFingerprint: cached.sourceFingerprint,
     createInstance: () => {
       const instance = cached.template.clone(true);
       instance.name = `${definition.id}:instance`;
@@ -63,12 +82,36 @@ export async function loadHoldModel(definition: HoldManifest): Promise<HoldModel
       disposed = true;
       cached.references -= 1;
       if (cached.references === 0) {
-        modelCache.delete(definition.modelUrl);
+        evictCachedModel(definition.modelUrl, origin);
         disposeObject3D(cached.template);
       }
     },
   };
+  resourceOrigins.set(resource, origin);
+  return resource;
 }
+
+/**
+ * Verifica che il GLB ricevuto sia quello da cui il backend ha calcolato il collider (`sourceHash`).
+ * In caso di differenza esclude subito il modello dalla cache (il prossimo caricamento lo riscarica)
+ * e lancia un errore pubblico; il chiamante resta responsabile di `dispose()` sulla risorsa.
+ * Restituisce `unverifiable` quando l'impronta non e calcolabile nel browser.
+ */
+export function assertModelMatchesCollider(model: HoldModelResource, colliderSourceHash: string): 'match' | 'unverifiable' {
+  const check = compareModelFingerprint(model.sourceFingerprint, colliderSourceHash);
+  if (check !== 'mismatch') return check;
+  const origin = resourceOrigins.get(model);
+  if (origin) evictCachedModel(model.definition.modelUrl, origin);
+  throw new AppError(
+    `Il modello grafico della presa ${model.definition.id} non corrisponde alla sua geometria fisica (collider): `
+      + 'la presa non viene usata. Ricarica la pagina; se il problema persiste riavvia il server.',
+    { category: 'AssetLoad', context: { resource: model.definition.id, event: 'model-collider-mismatch' } },
+  );
+}
+
+/** Messaggio segnalato una sola volta quando il browser non consente di verificare modello e collider. */
+export const UNVERIFIABLE_MODEL_MESSAGE = 'Verifica di coerenza fra modello grafico e geometria fisica delle prese non disponibile: '
+  + 'il browser la consente solo in un contesto sicuro (https o localhost). Le prese vengono caricate senza verifica.';
 
 /** Centra e inquadra un modello all'interno di una scena di dettaglio. */
 export function normalizeForPreview(object: Object3D): { center: Vector3; size: Vector3 } {

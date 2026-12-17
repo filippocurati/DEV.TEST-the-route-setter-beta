@@ -60,6 +60,8 @@ describe('catalogo di sessione', () => {
 
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/holds')).toHaveLength(1);
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/holds/Hold1/preview')).toHaveLength(1);
+    // L'anteprima rivalida la copia in cache del browser (richiesta condizionale).
+    expect(fetchMock).toHaveBeenCalledWith('/api/holds/Hold1/preview', expect.objectContaining({ cache: 'no-cache' }));
     expect(fetchMock).not.toHaveBeenCalledWith('/api/holds/Hold1/model');
   });
 

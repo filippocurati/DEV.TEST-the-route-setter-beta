@@ -40,7 +40,16 @@ import type {
   RouteSceneState,
 } from '../routes/routeTypes';
 import { parseCameraPlacement, parseHoldPlacement, toHoldPlacement, type ParsedHoldPlacement } from './routeState';
-import { assertPlausibleHoldCollider, disposeObject3D, loadHoldModel, type HoldModelResource } from '../holds/holdResources';
+import {
+  assertModelMatchesCollider,
+  assertPlausibleHoldCollider,
+  disposeObject3D,
+  loadHoldModel,
+  UNVERIFIABLE_MODEL_MESSAGE,
+  type HoldModelResource,
+} from '../holds/holdResources';
+import { takeUnverifiableNotice } from '../holds/modelFingerprint';
+import { AppError } from '../errors/AppError';
 import { ROTATION_STEP_RADIANS, TRANSLATION_STEP_METERS } from '../input/holdCommands';
 import type {
   InteractionMode,
@@ -1716,6 +1725,11 @@ export async function createWallScene(
       if (disposed || failed) throw new Error('La scena non e disponibile.');
       const colliderDocument = await loadCollider(colliderUrl);
       if (disposed || failed) throw new Error('La scena non e disponibile.');
+      // Grafica e fisica devono derivare dallo stesso GLB: un modello diverso (es. copia vecchia in cache)
+      // non entra in scena. Senza crypto.subtle la verifica e saltata e segnalata una sola volta.
+      if (assertModelMatchesCollider(model, colliderDocument.sourceHash) === 'unverifiable' && takeUnverifiableNotice()) {
+        reportSafely(new AppError(UNVERIFIABLE_MODEL_MESSAGE, { category: 'Configuration', context: { event: 'model-fingerprint-unavailable' } }));
+      }
       // Nessuna correzione automatica: pivot fuori dal retro o scala non plausibile bloccano l'inserimento.
       assertPlausibleHoldCollider(colliderDocument.vertices);
       const baseFootprint = computeBaseFootprint(colliderDocument.vertices);
@@ -1739,6 +1753,19 @@ export async function createWallScene(
       model.dispose();
       throw error;
     }
+  }
+
+  /** Inoltra al reporter della scena un errore non bloccante, senza propagare guasti del reporter. */
+  function reportSafely(error: unknown): void {
+    try { onError?.(error); } catch { /* Evita errori globali dal reporter. */ }
+  }
+
+  /**
+   * Nei caricamenti di gruppo (ripristino, ombre) le prese non caricabili finiscono fra le saltate;
+   * la non corrispondenza fra modello e collider viene anche segnalata con il suo messaggio esplicativo.
+   */
+  function reportSkippedAssetError(error: unknown): void {
+    if (error instanceof AppError && error.context.event === 'model-collider-mismatch') reportSafely(error);
   }
 
   /** Notifica un osservatore isolandone gli errori, che restano segnalati senza bloccare la scena. */
@@ -2191,7 +2218,7 @@ export async function createWallScene(
         const loaded = await Promise.all(entries.map(async (entry) => {
           if (!entry.parsed || !entry.definition) return null;
           try { return await loadHoldAssets(entry.definition); }
-          catch { return null; }
+          catch (error) { reportSkippedAssetError(error); return null; }
         }));
         if (disposed || failed) {
           loaded.forEach((assets) => assets?.model.dispose());
@@ -2293,7 +2320,7 @@ export async function createWallScene(
       }
       const loaded = await Promise.all(jobs.map(async (job) => {
         try { return await loadHoldAssets(job.definition); }
-        catch { return null; }
+        catch (error) { reportSkippedAssetError(error); return null; }
       }));
       // Una chiamata piu recente o il rilascio della scena rendono obsoleto questo caricamento.
       if (disposed || failed || generation !== ghostGeneration) {

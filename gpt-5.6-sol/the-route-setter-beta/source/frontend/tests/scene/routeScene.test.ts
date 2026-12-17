@@ -7,6 +7,7 @@ import { PhysicsWorld } from '../../src/physics/physicsWorld';
 import { DEFAULT_PHYSICS_CONFIG } from '../../src/config/physicsConfig';
 import { fetchHoldCollider, type HoldColliderDocument, type HoldManifest } from '../../src/api/holdApi';
 import type { GhostRoute, HoldPlacement, RouteSceneState } from '../../src/routes/routeTypes';
+import { AppError } from '../../src/errors/AppError';
 
 const mocks = vi.hoisted(() => ({ renderers: [] as any[], controls: [] as any[] }));
 
@@ -91,7 +92,7 @@ vi.mock('../../src/api/holdApi', async importOriginal => ({
 
 /** Cubo 20x20x10 cm con retro sul piano locale z=0, coerente con il modello grafico. */
 const CUBE: HoldColliderDocument = {
-  sourceHash: 'sha256:test',
+  sourceHash: `sha256:${'a'.repeat(64)}`,
   vertices: [-.1, -.1, 0, .1, -.1, 0, .1, .1, 0, -.1, .1, 0, -.1, -.1, .1, .1, -.1, .1, .1, .1, .1, -.1, .1, .1],
   indices: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7],
 };
@@ -112,7 +113,7 @@ let frames: Map<number, FrameRequestCallback>;
 function model(definition: HoldManifest): HoldModelResource {
   const template = new Group();
   template.add(new Mesh(new BoxGeometry(.2, .2, .1).translate(0, 0, .05), new MeshStandardMaterial({ color: 0x3366ff })));
-  const resource = { definition, template, createInstance: vi.fn(() => template.clone(true)), dispose: vi.fn() };
+  const resource = { definition, template, sourceFingerprint: CUBE.sourceHash, createInstance: vi.fn(() => template.clone(true)), dispose: vi.fn() };
   models.push(resource);
   return resource;
 }
@@ -728,5 +729,76 @@ describe('comandi della via dopo un guasto irreversibile', () => {
     expect(changes).not.toHaveBeenCalled();
     expect(conflicts).not.toHaveBeenCalled();
     models.forEach(resource => expect(resource.dispose).not.toHaveBeenCalled());
+  });
+});
+
+describe('coerenza fra modello grafico e collider', () => {
+  /** Impronta valida ma diversa dal sourceHash del collider CUBE. */
+  const OTHER = `sha256:${'b'.repeat(64)}`;
+  const MISMATCH = /Il modello grafico della presa Hold2 non corrisponde alla sua geometria fisica \(collider\): la presa non viene usata\. Ricarica la pagina; se il problema persiste riavvia il server\./;
+
+  /** Scena con reporter degli errori non bloccanti e Hold2 servita con un GLB diverso da quello del collider. */
+  async function mismatchedScene() {
+    const reporter = vi.fn();
+    vi.mocked(loadHoldModel).mockImplementation(async (definition) => {
+      const resource = model(definition);
+      return definition.id === 'Hold2' ? Object.assign(resource, { sourceFingerprint: OTHER }) : resource;
+    });
+    const controller = await createWallScene(new ElementStub() as unknown as HTMLElement, new ElementStub() as unknown as HTMLElement,
+      DEFAULT_PHYSICS_CONFIG, reporter);
+    controllers.push(controller);
+    return { controller, reporter };
+  }
+
+  it('rifiuta l aggiunta di una presa il cui GLB non corrisponde al collider e rilascia il modello', async () => {
+    const { controller, reporter } = await mismatchedScene();
+    const failure = await controller.addHold(HOLDS[1]).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AppError);
+    expect((failure as AppError).publicMessage).toMatch(MISMATCH);
+    expect((failure as AppError).category).toBe('AssetLoad');
+    expect(controller.hasHold('Hold2')).toBe(false);
+    expect(debug().holdInstanceIds).toEqual([]);
+    expect(debug().rigidBodyCount).toBe(1);
+    expect(models[0].dispose).toHaveBeenCalledOnce();
+    // L'errore arriva al chiamante dell'aggiunta (catalogo), non anche al reporter della scena.
+    expect(reporter).not.toHaveBeenCalled();
+    // Una presa coerente resta inseribile.
+    await controller.addHold(HOLDS[0]);
+    expect(controller.hasHold('Hold1')).toBe(true);
+  });
+
+  it('salta nel ripristino e nelle ombre la presa non corrispondente, segnalandone il motivo', async () => {
+    const { controller, reporter } = await mismatchedScene();
+    const result = await controller.restoreState({ camera: null, holds: [attachedAt('Hold1', 0, 0), attachedAt('Hold2', 1, 0)] }, HOLDS);
+    expect(result).toEqual({ restored: ['Hold1'], skipped: ['Hold2'] });
+    expect(debug().holdInstanceIds).toEqual(['Hold1']);
+    await controller.setGhostRoutes([ghostRoute('r2', [attachedAt('Hold2', 0, 1), attachedAt('Hold3', 2, 0)])], HOLDS);
+    expect(controller.ghostSkipped()).toEqual([{ routeId: 'r2', routeName: 'Via r2', holdId: 'Hold2' }]);
+    expect(debug().ghostCount).toBe(1);
+    // Ogni modello rifiutato e rilasciato (nessun riferimento perso); quelli in uso restano.
+    models.filter(resource => resource.definition.id === 'Hold2').forEach(resource => expect(resource.dispose).toHaveBeenCalledOnce());
+    expect(models.filter(resource => resource.definition.id === 'Hold2')).toHaveLength(2);
+    models.filter(resource => resource.definition.id !== 'Hold2').forEach(resource => expect(resource.dispose).not.toHaveBeenCalled());
+    expect(reporter).toHaveBeenCalledTimes(2);
+    reporter.mock.calls.forEach(([error]) => expect((error as AppError).publicMessage).toMatch(MISMATCH));
+  });
+
+  it('senza crypto.subtle carica le prese senza verifica e lo segnala una sola volta', async () => {
+    const reporter = vi.fn();
+    vi.mocked(loadHoldModel).mockImplementation(async (definition) => Object.assign(model(definition), { sourceFingerprint: null }));
+    const controller = await createWallScene(new ElementStub() as unknown as HTMLElement, new ElementStub() as unknown as HTMLElement,
+      DEFAULT_PHYSICS_CONFIG, reporter);
+    controllers.push(controller);
+    await controller.addHold(HOLDS[0]);
+    await controller.addHold(HOLDS[1]);
+    await controller.setGhostRoutes([ghostRoute('r2', [attachedAt('Hold3', 2, 0)])], HOLDS);
+    expect(controller.hasHold('Hold1')).toBe(true);
+    expect(controller.hasHold('Hold2')).toBe(true);
+    expect(debug().ghostCount).toBe(1);
+    expect(reporter).toHaveBeenCalledOnce();
+    expect(reporter.mock.calls[0][0]).toMatchObject({
+      category: 'Configuration',
+      publicMessage: expect.stringContaining('contesto sicuro (https o localhost)'),
+    });
   });
 });

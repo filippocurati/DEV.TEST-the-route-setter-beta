@@ -60,6 +60,13 @@ function isPublicText(value: string): boolean {
   return value.trim().length > 0 && value.length <= 300 && !/[<>/\\@]|https?:/i.test(value);
 }
 
+/**
+ * Modalita di cache per gli asset di parete e prese (GLB, collider, anteprime): il browser rivalida sempre
+ * con il server anche una copia che considera ancora fresca, con una richiesta condizionale (304 se invariata).
+ * Evita che un modello sostituito sul server resti in uso dalla cache mentre il collider e gia quello nuovo.
+ */
+export const ASSET_CACHE_MODE: RequestCache = 'no-cache';
+
 /** Il chiamante valida lo schema del documento; questo livello gestisce trasporto e parsing JSON. */
 export async function fetchJson<T = unknown>(
   url: string,
