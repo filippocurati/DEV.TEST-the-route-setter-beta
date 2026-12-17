@@ -52,8 +52,15 @@ vi.mock('three', async importOriginal => {
           ghosts: scene.getObjectByName('RouteGhostGroup')?.visible ?? null,
           previews: scene.getObjectByName('HoldPreviewGroup')?.visible ?? null,
         });
+        // Materiali delle prese della via effettivamente disegnati (evidenziazioni comprese).
+        const materials: Record<string, unknown> = {};
+        scene.traverse((object: any) => {
+          if (object.isMesh && typeof object.userData.holdModelId === 'string') materials[object.userData.holdModelId] = object.material;
+        });
+        this.holdMaterials.push(materials);
       });
       visibility: Array<{ ghosts: boolean | null; previews: boolean | null }> = [];
+      holdMaterials: Array<Record<string, unknown>> = [];
       dispose = vi.fn();
       forceContextLoss = vi.fn();
       setPixelRatio = vi.fn();
@@ -154,6 +161,46 @@ function attachedAt(holdId: string, x: number, y: number): HoldPlacement {
 /** Ombra di una via con le prese indicate. */
 function ghostRoute(routeId: string, holds: HoldPlacement[]): GhostRoute {
   return { routeId, routeName: `Via ${routeId}`, holds };
+}
+
+/** Consuma i frame pendenti e restituisce la scena passata all'ultimo rendering interattivo. */
+function sceneOf(renderer: { render: { mock: { calls: unknown[][] } } }): Scene {
+  frame();
+  return renderer.render.mock.calls.at(-1)![0] as Scene;
+}
+
+/** Prima mesh sotto l'oggetto che soddisfa il predicato. */
+function findMesh(root: Scene, predicate: (object: Mesh) => boolean): Mesh {
+  let found: Mesh | undefined;
+  root.traverse((object) => { if (!found && object instanceof Mesh && predicate(object)) found = object; });
+  return found!;
+}
+
+/** Mesh della presa della via indicata. */
+function holdMesh(scene: Scene, id: string): Mesh {
+  return findMesh(scene, (mesh) => mesh.userData.holdModelId === id);
+}
+
+/** Mesh dell'ombra con chiave `routeId/holdId`. */
+function ghostMesh(scene: Scene, key: string): Mesh {
+  return findMesh(scene.getObjectByName(`ghost:${key}`) as unknown as Scene, () => true);
+}
+
+/** Materiale del modello catalogo (condiviso dalle istanze) della presa indicata. */
+function originalMaterial(id: string): MeshStandardMaterial {
+  return (models.find((resource) => resource.definition.id === id)!.template.children[0] as Mesh).material as MeshStandardMaterial;
+}
+
+/** Aspetto leggibile della presa: originale, selezione (bagliore arancio) e/o conflitto (colore virato al rosso). */
+function lookOf(scene: Scene, id: string) {
+  const material = holdMesh(scene, id).material as MeshStandardMaterial;
+  return {
+    original: material === originalMaterial(id),
+    selectedGlow: material.emissive.getHex() === 0xe6a25c,
+    conflictGlow: material.emissive.getHex() === 0xff2a1a,
+    // Conflitto: presa traslucida (si vede l ombra che compenetra) e virata al rosso dal blu del modello (0x3366ff).
+    conflictTint: material.transparent && material.opacity <= 0.5 && !material.depthWrite && material.color.r > material.color.b,
+  };
 }
 
 /** Confronta due stati serializzati con tolleranza float32. */
@@ -475,6 +522,136 @@ describe('ombre delle altre vie', () => {
     expect(debug().ghostVisible).toBe(true);
     expect(controller.selectedHoldId()).toBe('Hold1');
     expect(controller.interactionSnapshot().exporting).toBe(false);
+  });
+
+  it('disegna l ombra in conflitto sopra le prese e marca la presa della via solo a ombre visibili', async () => {
+    const { controller, renderer } = await wallScene();
+    await controller.restoreState({ camera: null, holds: [attachedAt('Hold1', 0, 0)] }, HOLDS);
+    await controller.setGhostRoutes([ghostRoute('r2', [attachedAt('Hold9', 0.05, 0), attachedAt('Hold2', 2, 0)])], HOLDS);
+    const scene = sceneOf(renderer);
+    expect(controller.ghostConflicts().map((conflict) => conflict.ghostHoldId)).toEqual(['Hold9']);
+
+    // L'ombra in conflitto e inghiottita dalla presa: niente depth test e disegno successivo alle prese.
+    const red = ghostMesh(scene, 'r2/Hold9');
+    const redMaterial = red.material as MeshStandardMaterial;
+    expect(redMaterial).toMatchObject({ depthTest: false, depthWrite: false, transparent: true });
+    expect(redMaterial.opacity).toBeGreaterThanOrEqual(0.5);
+    expect(redMaterial.color.r).toBeGreaterThan(redMaterial.color.g * 4);
+    expect(red.renderOrder).toBeGreaterThan(0);
+    const grey = ghostMesh(scene, 'r2/Hold2');
+    expect((grey.material as MeshStandardMaterial).depthTest).toBe(true);
+    expect(grey.renderOrder).toBe(0);
+
+    // Ombre nascoste: scena pulita, la presa resta con il suo aspetto originale.
+    expect(lookOf(scene, 'Hold1').original).toBe(true);
+    expect(debug().conflictHighlightedHoldIds).toEqual([]);
+    controller.setGhostVisibility(true);
+    expect(lookOf(scene, 'Hold1')).toEqual({ original: false, selectedGlow: false, conflictGlow: true, conflictTint: true });
+    expect(debug().conflictHighlightedHoldIds).toEqual(['Hold1']);
+    const marked = holdMesh(scene, 'Hold1').material as MeshStandardMaterial;
+    const disposeMarked = vi.spyOn(marked, 'dispose');
+    // Nessun nuovo materiale se l'aspetto non cambia; il modello catalogo non e alterato.
+    controller.setGhostVisibility(true);
+    expect(holdMesh(scene, 'Hold1').material).toBe(marked);
+    expect(originalMaterial('Hold1').emissive.getHex()).toBe(0x000000);
+    controller.setGhostVisibility(false);
+    expect(lookOf(scene, 'Hold1').original).toBe(true);
+    expect(disposeMarked).toHaveBeenCalledOnce();
+    expect(debug().conflictHighlightedHoldIds).toEqual([]);
+    // I conflitti restano calcolati e l'ombra resta rossa per quando verra mostrata.
+    expect(controller.ghostConflicts()).toHaveLength(1);
+    expect(red.material).toBe(redMaterial);
+  });
+
+  it('combina selezione e conflitto in ordini diversi e torna all aspetto originale rilasciando i cloni', async () => {
+    const dispose = vi.spyOn(MeshStandardMaterial.prototype, 'dispose');
+    const { controller, renderer } = await wallScene();
+    const detached: HoldPlacement = {
+      holdId: 'Hold1', physicalState: 'detached', position: [1, 1, 1], rotation: [0, 0, 0, 1],
+      attachmentNormal: null, contactPoint: null, contactFeatureId: null, twistRadians: 0,
+    };
+    await controller.restoreState({ camera: null, holds: [detached] }, HOLDS);
+    await controller.setGhostRoutes([ghostRoute('r2', [attachedAt('Hold9', 0, 0)])], HOLDS);
+    controller.setGhostVisibility(true);
+    const scene = sceneOf(renderer);
+    const derived = new Set<unknown>();
+    /** Aspetto corrente, ricordando ogni materiale derivato per verificarne il rilascio. */
+    const look = () => {
+      const material = holdMesh(scene, 'Hold1').material;
+      if (material !== originalMaterial('Hold1')) derived.add(material);
+      return lookOf(scene, 'Hold1');
+    };
+    expect(look().original).toBe(true);
+
+    // Prima la selezione, poi il conflitto creato da una mutazione confermata (aggancio sopra l'ombra).
+    pointer(renderer.domElement, 'click', screen(debug().holdScreenPositions.Hold1));
+    expect(controller.selectedHoldId()).toBe('Hold1');
+    expect(look()).toEqual({ original: false, selectedGlow: true, conflictGlow: false, conflictTint: false });
+    controller.beginAttachTargeting();
+    expect(controller.commitAttachTarget({ x: 400, y: 300 }).status).toBe('applied');
+    expect(controller.ghostConflicts()).toHaveLength(1);
+    expect(look()).toEqual({ original: false, selectedGlow: true, conflictGlow: false, conflictTint: true });
+    expect(debug().conflictHighlightedHoldIds).toEqual(['Hold1']);
+
+    // Deselezione: resta il solo segnale di conflitto; nascondere le ombre lo toglie, mostrarle lo riporta.
+    controller.clearSelection();
+    expect(look()).toEqual({ original: false, selectedGlow: false, conflictGlow: true, conflictTint: true });
+    controller.setGhostVisibility(false);
+    expect(look().original).toBe(true);
+    controller.setGhostVisibility(true);
+    expect(look().conflictGlow).toBe(true);
+
+    // Prima il conflitto, poi la selezione; il conflitto cessa (sgancio) con la presa ancora selezionata.
+    frame();
+    pointer(renderer.domElement, 'click', screen(debug().holdScreenPositions.Hold1));
+    expect(look()).toEqual({ original: false, selectedGlow: true, conflictGlow: false, conflictTint: true });
+    expect(controller.detachSelected().status).toBe('applied');
+    expect(controller.ghostConflicts()).toEqual([]);
+    expect(look()).toEqual({ original: false, selectedGlow: true, conflictGlow: false, conflictTint: false });
+    expect(debug().conflictHighlightedHoldIds).toEqual([]);
+    controller.clearSelection();
+    expect(look().original).toBe(true);
+
+    // Ogni clone creato e stato rilasciato; il materiale del modello catalogo mai.
+    const released = new Set<unknown>(dispose.mock.instances);
+    expect(derived.size).toBeGreaterThanOrEqual(5);
+    derived.forEach((material) => expect(released.has(material)).toBe(true));
+    expect(released.has(originalMaterial('Hold1'))).toBe(false);
+  });
+
+  it('rilascia l evidenza alla rimozione e al ricaricamento delle ombre che elimina il conflitto', async () => {
+    const { controller, renderer } = await wallScene();
+    await controller.restoreState({ camera: null, holds: [attachedAt('Hold1', 0, 0), attachedAt('Hold2', 1, 1)] }, HOLDS);
+    await controller.setGhostRoutes([ghostRoute('r2', [attachedAt('Hold9', 0.05, 0), attachedAt('Hold3', 1.05, 1)])], HOLDS);
+    controller.setGhostVisibility(true);
+    const scene = sceneOf(renderer);
+    expect(debug().conflictHighlightedHoldIds).toEqual(['Hold1', 'Hold2']);
+    const marked = holdMesh(scene, 'Hold2').material as MeshStandardMaterial;
+    const disposeMarked = vi.spyOn(marked, 'dispose');
+    expect(controller.removeHold('Hold2')).toBe(true);
+    expect(disposeMarked).toHaveBeenCalledOnce();
+    expect(debug().conflictHighlightedHoldIds).toEqual(['Hold1']);
+    await controller.setGhostRoutes([ghostRoute('r3', [attachedAt('Hold3', 3, 3)])], HOLDS);
+    expect(debug().conflictHighlightedHoldIds).toEqual([]);
+    expect(lookOf(scene, 'Hold1').original).toBe(true);
+  });
+
+  it('non porta l evidenza di conflitto ne la selezione nell immagine guida e nella miniatura', async () => {
+    const { controller, renderer } = await wallScene();
+    await controller.restoreState({ camera: null, holds: [attachedAt('Hold1', 0, 0)] }, HOLDS);
+    await controller.setGhostRoutes([ghostRoute('r2', [attachedAt('Hold9', 0.05, 0)])], HOLDS);
+    controller.setGhostVisibility(true);
+    const scene = sceneOf(renderer);
+    pointer(renderer.domElement, 'click', screen(debug().holdScreenPositions.Hold1));
+    expect(lookOf(scene, 'Hold1')).toMatchObject({ original: false, selectedGlow: true, conflictTint: true });
+
+    await controller.generateGuideImage();
+    expect(mocks.renderers.at(-1).holdMaterials).toEqual([{ Hold1: originalMaterial('Hold1') }]);
+    await controller.generateRoutePreview();
+    expect(mocks.renderers.at(-1).holdMaterials).toEqual([{ Hold1: originalMaterial('Hold1') }]);
+    // Al termine l'aspetto interattivo e ripristinato.
+    expect(lookOf(scene, 'Hold1')).toMatchObject({ original: false, selectedGlow: true, conflictTint: true });
+    expect(debug().conflictHighlightedHoldIds).toEqual(['Hold1']);
   });
 
   it('salta le ombre non caricabili e rilascia i modelli sostituiti o alla chiusura', async () => {

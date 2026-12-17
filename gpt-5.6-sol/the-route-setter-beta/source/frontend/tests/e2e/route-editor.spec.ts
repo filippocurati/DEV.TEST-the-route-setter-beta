@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   addHoldFromCatalog,
   attachedHold,
+  attachSelectedAtCenter,
   createRouteApi,
   createZoneApi,
   detachedHold,
@@ -70,6 +71,7 @@ test('ombre delle altre vie: pulsante a due stati, preferenza ricordata, ombra r
   state = await sceneState(page);
   expect(state.ghostVisible).toBe(true);
   expect(state.ghostConflictObjectCount).toBe(1);
+  expect(state.conflictHighlightedHoldIds).toEqual(['Hold2']);
   await screenshot(page, '10-editor-ombre');
 
   // La scelta e ricordata al ricaricamento.
@@ -105,6 +107,91 @@ test('il passaggio a Completata e bloccato da una compenetrazione con un\'altra 
   await expect(page.locator('[data-revision-status]')).toHaveText('In corso');
   expect((await fetchRouteApi(page.request, current.id)).revisions[0].status).toBe('InCorso');
   await screenshot(page, '11-completamento-bloccato');
+});
+
+test('trascinare una presa sopra un\'ombra la rende rossa, avvisa al salvataggio e blocca il completamento', async ({ page }) => {
+  test.setTimeout(360_000);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  // Via montata con una presa piccola (Hold2, 9 cm) agganciata davvero alla parete dall'editor.
+  const zone = await createZoneApi(page.request, uniqueName('Zona Trascinamento'));
+  const other = await createRouteApi(page.request, zone.id, uniqueName('Via Piccola'));
+  await page.goto(editorUrl(other.id));
+  await waitEditorReady(page);
+  await addHoldFromCatalog(page, 'Hold2');
+  await attachSelectedAtCenter(page, 'Hold2');
+  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await expect(page.locator('[data-catalog-feedback]')).toHaveText('Via salvata.', { timeout: 60_000 });
+  await setRevisionStatusApi(page.request, other.id, 1, 'Completata');
+  await setRevisionStatusApi(page.request, other.id, 1, 'Montata');
+
+  // Nuova via con una presa grande (Hold4, 38 cm) agganciata lontano dall'ombra: nessun conflitto.
+  const current = await createRouteApi(page.request, zone.id, uniqueName('Via Grande'));
+  await page.goto(editorUrl(current.id));
+  await waitEditorReady(page);
+  const counter = page.locator('[data-ghost-conflicts]');
+  const hint = page.locator('[data-ghost-conflicts-hint]');
+  await addHoldFromCatalog(page, 'Hold4');
+  await attachSelectedAtCenter(page, 'Hold4', { x: 0.5, y: 0.22 });
+  await expect(counter).toHaveAttribute('data-count', '0');
+  let state = await sceneState(page);
+  expect(state.ghostCount).toBe(1);
+  expect(state.ghostVisible).toBe(false);
+
+  // Trascinamento interattivo (Sposta) della presa grande sopra l'ombra piccola.
+  const box = (await page.locator('[data-scene-canvas]').boundingBox())!;
+  const toPixels = ([x, y]: readonly number[]) => ({ x: box.x + (x + 1) / 2 * box.width, y: box.y + (1 - y) / 2 * box.height });
+  const from = toPixels(state.holdScreenPositions.Hold4);
+  const to = toPixels(state.ghostScreenPositions[`${other.id}/Hold2`]);
+  await page.getByRole('toolbar', { name: 'Azioni presa selezionata' }).getByRole('button', { name: 'Sposta', exact: true }).click();
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 15 });
+  await page.mouse.up();
+  await expect(counter).toHaveText('1 compenetrazione con altre vie', { timeout: 30_000 });
+  await expect(counter).toHaveAttribute('data-count', '1');
+  state = await sceneState(page);
+  expect(state.lastActionResult?.status).toBe('committed');
+  expect(state.ghostConflicts).toEqual([
+    { holdId: 'Hold4', ghostRouteId: other.id, ghostRouteName: other.name, ghostHoldId: 'Hold2' },
+  ]);
+  // Ombre nascoste: scena pulita, ma il contatore avvisa e suggerisce come vedere il problema.
+  expect(state.conflictHighlightedHoldIds).toEqual([]);
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText('Attiva «Mostra altre vie» per vederle in scena.');
+  // Deselezione e zoom sul punto del conflitto: la camera non ricalcola i conflitti.
+  await page.keyboard.press('Escape');
+  await page.mouse.move(to.x, to.y);
+  for (let step = 0; step < 20; step += 1) await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(300);
+  expect((await sceneState(page)).ghostConflicts).toHaveLength(1);
+  await screenshot(page, 'fix-ombre-nascoste');
+
+  // Ombre visibili: ombra rossa disegnata sopra la presa e presa della via evidenziata in rosso.
+  await page.getByRole('button', { name: 'Mostra altre vie' }).click();
+  await expect(hint).toBeHidden();
+  state = await sceneState(page);
+  expect(state.ghostConflictObjectCount).toBe(1);
+  expect(state.conflictHighlightedHoldIds).toEqual(['Hold4']);
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.waitForTimeout(300);
+  await screenshot(page, 'fix-conflitto');
+
+  // Il salvataggio di lavoro in corso e permesso, ma l'esito dichiara le compenetrazioni.
+  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  const warning = 'La via contiene 1 compenetrazione con altre vie: non potra essere completata finche resta.';
+  await expect(page.locator('[data-catalog-feedback]')).toHaveText(`Via salvata. ${warning}`, { timeout: 60_000 });
+  const notice = page.locator('[data-route-notice]');
+  await expect(notice).toHaveAttribute('data-notice-key', 'save-conflicts');
+  await expect(notice).toContainText(warning);
+  await expect(notice.locator('li')).toHaveText([`Hold4: compenetra Hold2 della via "${other.name}".`]);
+  expect((await revisionHoldsApi(page.request, current.id, 1)).map((hold) => hold.holdId)).toEqual(['Hold4']);
+
+  // Il completamento resta bloccato finche la compenetrazione resta.
+  await page.getByRole('button', { name: 'Completa la via' }).click();
+  await expect(notice).toHaveAttribute('data-notice-key', 'complete-blocked', { timeout: 60_000 });
+  await expect(notice.locator('li')).toHaveText([`Hold4: compenetra Hold2 della via "${other.name}".`]);
+  expect((await sceneState(page)).conflictHighlightedHoldIds).toEqual(['Hold4']);
+  expect((await fetchRouteApi(page.request, current.id)).revisions[0].status).toBe('InCorso');
 });
 
 test('il passaggio a Completata e bloccato da prese non agganciate', async ({ page }) => {

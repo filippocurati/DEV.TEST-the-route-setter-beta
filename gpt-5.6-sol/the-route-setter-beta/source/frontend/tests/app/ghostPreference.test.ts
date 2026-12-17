@@ -4,6 +4,7 @@ import {
   conflictCountLabel,
   GHOST_PREFERENCE_KEY,
   readGhostPreference,
+  savedWithConflictsMessage,
   toGhostRoutes,
   writeGhostPreference,
   type PreferenceStorage,
@@ -72,5 +73,10 @@ describe('ombre e blocco del completamento', () => {
     expect(conflictCountLabel(0)).toBe('Nessuna compenetrazione con altre vie');
     expect(conflictCountLabel(1)).toBe('1 compenetrazione con altre vie');
     expect(conflictCountLabel(3)).toBe('3 compenetrazioni con altre vie');
+  });
+
+  it('avverte al salvataggio che le compenetrazioni bloccano il completamento', () => {
+    expect(savedWithConflictsMessage(1)).toBe('La via contiene 1 compenetrazione con altre vie: non potra essere completata finche resta.');
+    expect(savedWithConflictsMessage(2)).toBe('La via contiene 2 compenetrazioni con altre vie: non potra essere completata finche restano.');
   });
 });

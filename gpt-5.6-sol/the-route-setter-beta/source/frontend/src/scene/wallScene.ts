@@ -161,6 +161,8 @@ export interface WallSceneDebug {
   readonly ghostConflicts: readonly GhostConflict[];
   /** Numero di ombre con il materiale rosso di conflitto. */
   readonly ghostConflictObjectCount: number;
+  /** Prese della via evidenziate in rosso per una compenetrazione (solo a ombre visibili, mai negli export). */
+  readonly conflictHighlightedHoldIds: readonly string[];
   /** Centro proiettato (NDC) di ogni ombra, con chiave `routeId/holdId`. */
   readonly ghostScreenPositions: Readonly<Record<string, readonly number[]>>;
   /** Camera usata dall'ultima miniatura della via generata. */
@@ -288,7 +290,10 @@ interface HoldSceneInstance {
   readonly physics: KinematicPhysicsObject;
   readonly unbind: () => void;
   readonly originalMaterials: ReadonlyMap<Mesh, Material | Material[]>;
+  /** Materiali derivati (selezione e/o conflitto) attualmente assegnati, da rilasciare al cambio di aspetto. */
   readonly highlightedMaterials: Map<Mesh, Material | Material[]>;
+  /** Aspetto applicato ai materiali derivati; ORIGINAL_APPEARANCE equivale ai materiali del modello. */
+  appearance: HoldAppearance;
   physicalState: 'detached' | 'attached';
   attachmentNormal: Vector3 | null;
   currentNormal: Vector3;
@@ -303,6 +308,21 @@ interface HoldSceneInstance {
   readonly baseDiameterMeters: number;
   readonly baseFootprint: readonly Vector3[];
 }
+
+/** Evidenziazioni indipendenti di una presa della via: selezione e compenetrazione con un'ombra. */
+interface HoldAppearance {
+  readonly selected: boolean;
+  readonly conflict: boolean;
+}
+
+/** Aspetto originale del modello: nessun materiale derivato. */
+const ORIGINAL_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false });
+/** Tinta delle prese della via e delle ombre coinvolte in una compenetrazione. */
+const CONFLICT_COLOR = 0xff2a1a;
+/** Opacita della presa della via in conflitto: lascia vedere l'ombra che compenetra. */
+const CONFLICT_HOLD_OPACITY = 0.5;
+/** Ordine di disegno delle ombre in conflitto: dopo prese, ombre neutre e anteprime. */
+const GHOST_CONFLICT_RENDER_ORDER = 10;
 
 /** Asset di una presa caricati e verificati, condivisi da inserimento, ripristino e ombre. */
 interface LoadedHoldAssets {
@@ -395,7 +415,9 @@ export async function createWallScene(
   ghostGroup.visible = false;
   scene.add(ghostGroup);
   const ghostMaterial = createGhostMaterial(0x9aa0a6, 0.35);
-  const ghostConflictMaterial = createGhostMaterial(0xff3b30, 0.55);
+  // L'ombra in conflitto e per definizione dentro o dietro la presa che la compenetra:
+  // e disegnata sopra la geometria, senza depth test, per restare visibile attraverso la presa.
+  const ghostConflictMaterial = createGhostMaterial(CONFLICT_COLOR, 0.85, true);
   releases.push(() => { ghostMaterial.dispose(); ghostConflictMaterial.dispose(); });
 
   const camera = new PerspectiveCamera(42, 1, 0.01, 100_000);
@@ -481,6 +503,8 @@ export async function createWallScene(
   let ghostGeneration = 0;
   let currentGhostConflicts: readonly GhostConflict[] = Object.freeze([]);
   const ghostConflictListeners = new Set<(conflicts: readonly GhostConflict[]) => void>();
+  // Prese della via coinvolte nei conflitti correnti, aggiornate solo da refreshGhostConflicts.
+  let conflictingHoldIds: ReadonlySet<string> = new Set();
   let lastRoutePreviewCamera: WallSceneDebug['lastRoutePreviewCamera'] = null;
   releases.push(() => {
     ghostGeneration += 1;
@@ -499,7 +523,7 @@ export async function createWallScene(
     for (const instance of holdInstances.values()) {
       for (const release of [
         instance.unbind,
-        () => setHighlighted(instance, false),
+        () => setHoldAppearance(instance, ORIGINAL_APPEARANCE),
         () => instance.object.removeFromParent(),
         () => instance.model.dispose(),
       ]) {
@@ -646,6 +670,8 @@ export async function createWallScene(
       ghostSkipped: ghostSkippedHolds,
       ghostConflicts: currentGhostConflicts,
       ghostConflictObjectCount: ghosts.filter((ghost) => ghost.conflicting).length,
+      conflictHighlightedHoldIds: [...holdInstances.values()]
+        .filter((instance) => instance.appearance.conflict).map((instance) => instance.id),
       ghostScreenPositions: Object.fromEntries(ghosts.map((ghost) => {
         const projected = ghost.worldCenter.clone().project(camera);
         return [ghost.key, [projected.x, projected.y]];
@@ -966,21 +992,33 @@ export async function createWallScene(
     }
     clearTarget();
     cancelTransformDrag();
-    if (selectedHoldId) {
-      const previous = holdInstances.get(selectedHoldId);
-      if (previous) setHighlighted(previous, false);
-    }
+    const previous = selectedInstance();
     selectedHoldId = id && holdInstances.has(id) ? id : null;
-    if (selectedHoldId) {
-      const selected = holdInstances.get(selectedHoldId);
-      if (selected && !exporting) setHighlighted(selected, true);
-    }
+    if (previous) refreshHoldAppearance(previous);
+    const selected = selectedInstance();
+    if (selected) refreshHoldAppearance(selected);
     setMode('idle');
     targetPreview = null;
     notifyInteraction();
   }
 
   const selectedInstance = (): HoldSceneInstance | undefined => selectedHoldId ? holdInstances.get(selectedHoldId) : undefined;
+
+  /**
+   * Allinea l'aspetto della presa a selezione e conflitti correnti. L'evidenza di conflitto segue
+   * la visibilita delle ombre; durante gli export la presa torna sempre al suo aspetto originale.
+   */
+  function refreshHoldAppearance(instance: HoldSceneInstance): void {
+    setHoldAppearance(instance, exporting || disposed ? ORIGINAL_APPEARANCE : {
+      selected: instance.id === selectedHoldId,
+      conflict: ghostGroup.visible && conflictingHoldIds.has(instance.id),
+    });
+  }
+
+  /** Riallinea l'aspetto di tutte le prese della via (conflitti, visibilita ombre, export). */
+  function refreshAllHoldAppearances(): void {
+    for (const instance of holdInstances.values()) refreshHoldAppearance(instance);
+  }
   const result = (
     status: SceneActionResult['status'],
     message: string,
@@ -1749,8 +1787,13 @@ export async function createWallScene(
       if (ghost.conflicting === isConflicting) continue;
       ghost.conflicting = isConflicting;
       const material = isConflicting ? ghostConflictMaterial : ghostMaterial;
-      ghost.meshes.forEach((mesh) => { mesh.material = material; });
+      ghost.meshes.forEach((mesh) => {
+        mesh.material = material;
+        mesh.renderOrder = isConflicting ? GHOST_CONFLICT_RENDER_ORDER : 0;
+      });
     }
+    conflictingHoldIds = new Set(next.map((conflict) => conflict.holdId));
+    refreshAllHoldAppearances();
     if (sameGhostConflicts(currentGhostConflicts, next)) return;
     currentGhostConflicts = Object.freeze(next);
     updateDebugState();
@@ -1843,6 +1886,7 @@ export async function createWallScene(
         unbind: stagedUnbind,
         originalMaterials: captureMaterials(object),
         highlightedMaterials: new Map(),
+        appearance: ORIGINAL_APPEARANCE,
         physicalState: placement.physicalState,
         attachmentNormal: placement.attachmentNormal?.clone() ?? null,
         currentNormal: placement.currentNormal.clone(),
@@ -1947,6 +1991,7 @@ export async function createWallScene(
           unbind,
           originalMaterials: captureMaterials(object),
           highlightedMaterials: new Map(),
+          appearance: ORIGINAL_APPEARANCE,
           physicalState: 'detached',
           attachmentNormal: null,
           currentNormal: initialNormal,
@@ -1969,12 +2014,12 @@ export async function createWallScene(
         holdInstances.delete(hold.id);
         if (selectedHoldId === hold.id) selectedHoldId = previousSelection && holdInstances.has(previousSelection) ? previousSelection : null;
         for (const release of [
-          () => staged && setHighlighted(staged, false),
+          () => staged && setHoldAppearance(staged, ORIGINAL_APPEARANCE),
           () => stagedUnbind?.(),
           () => !disposed && stagedPhysics && physics.removeKinematicObject(stagedPhysics),
           () => stagedObject?.removeFromParent(),
           () => model?.dispose(),
-          () => { const selected = selectedInstance(); if (selected && !exporting) setHighlighted(selected, true); },
+          () => { const selected = selectedInstance(); if (selected) refreshHoldAppearance(selected); },
         ]) {
           try { release(); } catch { /* Conserva l'errore originale e completa il rollback. */ }
         }
@@ -1996,7 +2041,7 @@ export async function createWallScene(
         setSelection(null);
       }
       instance.unbind();
-      setHighlighted(instance, false);
+      setHoldAppearance(instance, ORIGINAL_APPEARANCE);
       physics.removeKinematicObject(instance.physics);
       instance.object.removeFromParent();
       instance.model.dispose();
@@ -2069,14 +2114,14 @@ export async function createWallScene(
       if (disposed || failed) throw new Error('La scena non e disponibile.');
       if (exporting) throw new Error('Esportazione gia in corso.');
       if (dragSession) throw new Error('Termina il trascinamento prima di generare l’immagine.');
-      const selected = selectedHoldId ? holdInstances.get(selectedHoldId) : undefined;
-      if (selected) setHighlighted(selected, false);
       const previewVisible = previewGroup.visible;
       const ghostsVisible = ghostGroup.visible;
       previewGroup.visible = false;
       // Le ombre delle altre vie sono un riferimento di lavoro, mai parte della guida esportata.
       ghostGroup.visible = false;
       exporting = true;
+      // Selezione ed evidenza dei conflitti non entrano mai nell'immagine: aspetto originale.
+      refreshAllHoldAppearances();
       try {
         notifyInteraction();
         const result = await generateGuideImage(
@@ -2093,8 +2138,7 @@ export async function createWallScene(
         exporting = false;
         previewGroup.visible = previewVisible;
         ghostGroup.visible = ghostsVisible;
-        const current = selectedInstance();
-        if (!disposed && current) setHighlighted(current, true);
+        if (!disposed) refreshAllHoldAppearances();
         notifyInteraction();
         render();
       }
@@ -2206,13 +2250,12 @@ export async function createWallScene(
       previewCamera.lookAt(new Vector3().fromArray(framing.target));
       previewCamera.updateProjectionMatrix();
       previewCamera.updateMatrixWorld(true);
-      const selected = selectedInstance();
-      if (selected) setHighlighted(selected, false);
       const previewVisible = previewGroup.visible;
       const ghostsVisible = ghostGroup.visible;
       previewGroup.visible = false;
       ghostGroup.visible = false;
       exporting = true;
+      refreshAllHoldAppearances();
       try {
         notifyInteraction();
         const blob = await renderSceneToJpeg(
@@ -2226,8 +2269,7 @@ export async function createWallScene(
         exporting = false;
         previewGroup.visible = previewVisible;
         ghostGroup.visible = ghostsVisible;
-        const current = selectedInstance();
-        if (!disposed && current) setHighlighted(current, true);
+        if (!disposed) refreshAllHoldAppearances();
         notifyInteraction();
         render();
       }
@@ -2286,6 +2328,8 @@ export async function createWallScene(
     },
     setGhostVisibility: (visible) => {
       ghostGroup.visible = visible;
+      // L'evidenza rossa delle prese della via segue la visibilita delle ombre; nessun ricalcolo dei conflitti.
+      refreshAllHoldAppearances();
       updateDebugState();
       render();
     },
@@ -2364,17 +2408,23 @@ async function findFirstAvailableSpawnCooperatively<T>(
   return null;
 }
 
-/** Materiale unico delle ombre: tinta piatta semitrasparente, senza texture ne colori del modello. */
-function createGhostMaterial(color: number, opacity: number): MeshStandardMaterial {
+/**
+ * Materiale condiviso delle ombre: tinta piatta semitrasparente, senza texture ne colori del modello.
+ * Con `overlay` (ombre in conflitto) ignora il depth buffer ed e luminoso, cosi resta visibile
+ * anche quando la presa della via lo copre o lo contiene interamente.
+ */
+function createGhostMaterial(color: number, opacity: number, overlay = false): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     color,
     transparent: true,
     opacity,
     depthWrite: false,
+    depthTest: !overlay,
     roughness: 1,
     metalness: 0,
   });
-  material.name = 'RouteGhostMaterial';
+  if (overlay) material.emissive.setHex(0x7a120c);
+  material.name = overlay ? 'RouteGhostConflictMaterial' : 'RouteGhostMaterial';
   return material;
 }
 
@@ -2568,35 +2618,59 @@ function captureMaterials(root: Group): ReadonlyMap<Mesh, Material | Material[]>
   return materials;
 }
 
-/** Evidenzia la presa clonando temporaneamente i materiali senza modificare il modello catalogo. */
-function setHighlighted(instance: HoldSceneInstance, highlighted: boolean): void {
+/**
+ * Applica alla presa l'aspetto richiesto clonando i materiali originali senza modificare il modello catalogo.
+ * I cloni derivati precedenti sono rilasciati a ogni cambio; un aspetto invariato non crea nuovi materiali.
+ */
+function setHoldAppearance(instance: HoldSceneInstance, appearance: HoldAppearance): void {
+  if (instance.appearance.selected === appearance.selected && instance.appearance.conflict === appearance.conflict) return;
+  instance.appearance = appearance.selected || appearance.conflict ? appearance : ORIGINAL_APPEARANCE;
   for (const [mesh, original] of instance.originalMaterials) {
-    if (highlighted && instance.highlightedMaterials.has(mesh)) continue;
-    if (!highlighted) {
-      const highlightedMaterial = instance.highlightedMaterials.get(mesh);
-      const highlightedList = Array.isArray(highlightedMaterial) ? highlightedMaterial : [highlightedMaterial];
-      highlightedList.forEach((material) => material?.dispose());
-      instance.highlightedMaterials.delete(mesh);
+    const previous = instance.highlightedMaterials.get(mesh);
+    (Array.isArray(previous) ? previous : previous ? [previous] : []).forEach((material) => material.dispose());
+    instance.highlightedMaterials.delete(mesh);
+    if (instance.appearance === ORIGINAL_APPEARANCE) {
       mesh.material = original;
       continue;
     }
-
-    const source = Array.isArray(original) ? original : [original];
-    const selected = source.map((material) => {
-      const clone = material.clone();
-      if ('emissive' in clone && clone.emissive instanceof Color) {
-        clone.emissive.setHex(0xe6a25c);
-        if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.45;
-      } else if ('color' in clone && clone.color instanceof Color) {
-        // Materiali unlit (senza emissive): l'evidenziazione schiarisce il colore verso la tinta di selezione.
-        clone.color.lerp(new Color(0xffd9a8), 0.45);
-      }
-      return clone;
-    });
-    const selectionMaterial = Array.isArray(original) ? selected : selected[0];
-    instance.highlightedMaterials.set(mesh, selectionMaterial);
-    mesh.material = selectionMaterial;
+    const derived = (Array.isArray(original) ? original : [original])
+      .map((material) => decorateHoldMaterial(material, appearance));
+    const value = Array.isArray(original) ? derived : derived[0];
+    instance.highlightedMaterials.set(mesh, value);
+    mesh.material = value;
   }
+}
+
+/**
+ * Clona un materiale della presa applicando le evidenziazioni su canali distinti:
+ * il conflitto rende la presa traslucida e virata al rosso (con bagliore rosso se non selezionata),
+ * cosi l'ombra rossa piena che compenetra resta leggibile al suo interno;
+ * la selezione usa il bagliore arancio o, per i materiali unlit, schiarisce il colore.
+ */
+function decorateHoldMaterial(material: Material, appearance: HoldAppearance): Material {
+  const clone = material.clone();
+  const color = 'color' in clone && clone.color instanceof Color ? clone.color : null;
+  const emissive = 'emissive' in clone && clone.emissive instanceof Color ? clone.emissive : null;
+  if (appearance.conflict) {
+    clone.transparent = true;
+    clone.opacity = Math.min(clone.opacity, CONFLICT_HOLD_OPACITY);
+    clone.depthWrite = false;
+    color?.lerp(new Color(CONFLICT_COLOR), 0.55);
+    if (emissive && !appearance.selected) {
+      emissive.setHex(CONFLICT_COLOR);
+      if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.5;
+    }
+  }
+  if (appearance.selected) {
+    if (emissive) {
+      emissive.setHex(0xe6a25c);
+      if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.45;
+    } else if (color) {
+      // Materiali unlit (senza emissive): l'evidenziazione schiarisce il colore verso la tinta di selezione.
+      color.lerp(new Color(0xffd9a8), 0.45);
+    }
+  }
+  return clone;
 }
 
 /** Posiziona camera e target in funzione del bounding box reale della parete. */

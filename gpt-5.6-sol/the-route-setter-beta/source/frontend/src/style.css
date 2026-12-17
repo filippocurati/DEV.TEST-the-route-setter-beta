@@ -86,7 +86,11 @@ h3 { font-size: 1.05rem; }
 .save-state[data-save-state='saving'] { color: #d9e1da; background: rgb(120 130 125 / 22%); }
 .save-state[data-save-state='readonly'], .save-state[data-save-state='loading'] { color: #b7c2ba; background: rgb(120 130 125 / 18%); }
 .ghost-conflicts { color: #89958e; }
-.ghost-conflicts:not([data-count='0']) { color: #ffb4aa; font-weight: 700; }
+/* Con almeno una compenetrazione il contatore diventa un avviso ben visibile. */
+.ghost-conflicts:not([data-count='0']) { display: inline-flex; align-items: center; gap: .3rem; padding: .12rem .5rem; border: 1px solid #ff6b5c; border-radius: 999px; color: #fff; background: #c8321f; font-weight: 700; box-shadow: 0 0 0 2px rgb(255 90 70 / 25%); }
+.ghost-conflicts:not([data-count='0'])::before { content: '⚠'; }
+.ghost-conflicts-hint { color: #ffb4aa; font-style: italic; }
+.ghost-conflicts-hint[hidden] { display: none; }
 .status-badge { display: inline-block; padding: .14rem .45rem; border-radius: .25rem; color: #d9e1da; background: rgb(120 130 125 / 22%); font-size: .66rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .status-badge:empty { display: none; }
 .status-badge[data-status='InCorso'] { color: #ffd79a; background: rgb(214 140 60 / 22%); }

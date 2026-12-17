@@ -55,6 +55,13 @@ export function completionProblems(detachedHoldIds: readonly string[], conflicts
   ];
 }
 
+/** Avvertenza del salvataggio di una via in corso che compenetra prese di altre vie. */
+export function savedWithConflictsMessage(count: number): string {
+  return count === 1
+    ? 'La via contiene 1 compenetrazione con altre vie: non potra essere completata finche resta.'
+    : `La via contiene ${count} compenetrazioni con altre vie: non potra essere completata finche restano.`;
+}
+
 /** Testo del contatore delle compenetrazioni con le altre vie. */
 export function conflictCountLabel(count: number): string {
   if (count === 0) return 'Nessuna compenetrazione con altre vie';

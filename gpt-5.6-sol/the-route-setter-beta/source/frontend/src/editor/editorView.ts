@@ -29,6 +29,7 @@ import {
   completionProblems,
   conflictCountLabel,
   readGhostPreference,
+  savedWithConflictsMessage,
   toGhostRoutes,
   writeGhostPreference,
 } from './ghostPreference';
@@ -67,6 +68,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   const statusBadge = requiredElement<HTMLElement>(root, '[data-revision-status]');
   const saveState = requiredElement<HTMLElement>(root, '[data-save-state]');
   const conflictCounter = requiredElement<HTMLElement>(root, '[data-ghost-conflicts]');
+  const conflictHint = requiredElement<HTMLElement>(root, '[data-ghost-conflicts-hint]');
   const notice = requiredElement<HTMLElement>(root, '[data-route-notice]');
   const details = new HoldDetailsModal(requiredElement<HTMLDialogElement>(root, '[data-details-dialog]'));
   const catalog = new SessionCatalog(error => { feedback.textContent = reporter.report(error, 'Catalog'); });
@@ -154,12 +156,23 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     scene?.setGhostVisibility(visible);
     ghostButton.setAttribute('aria-pressed', String(visible));
     writeGhostPreference(preferences, visible);
+    renderConflictHint();
   }
 
   /** Aggiorna il contatore delle compenetrazioni, visibile anche a ombre nascoste. */
   function renderConflicts(conflicts: readonly GhostConflict[]): void {
     conflictCounter.textContent = conflictCountLabel(conflicts.length);
     conflictCounter.dataset.count = String(conflicts.length);
+    renderConflictHint();
+    // L'avviso del salvataggio con compenetrazioni decade quando l'ultima viene risolta.
+    if (conflicts.length === 0 && notice.dataset.noticeKey === 'save-conflicts') clearNotice();
+  }
+
+  /** Con compenetrazioni e ombre nascoste suggerisce di attivare "Mostra altre vie" per vederle. */
+  function renderConflictHint(): void {
+    const count = Number(conflictCounter.dataset.count ?? '0');
+    conflictCounter.dataset.ghostsVisible = String(ghostsVisible);
+    conflictHint.hidden = count === 0 || ghostsVisible;
   }
 
   /** Carica le ombre delle vie Completate e Montate della zona; restituisce false se non verificabili. */
@@ -230,17 +243,27 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     } finally {
       if (!disposed) refreshControls();
     }
-    if (notice.dataset.noticeKey === 'save-error') clearNotice();
+    if (notice.dataset.noticeKey === 'save-error' || notice.dataset.noticeKey === 'save-conflicts') clearNotice();
+    // Il salvataggio di lavoro in corso e permesso anche con compenetrazioni, ma l'esito lo dichiara.
+    const conflicts = scene.ghostConflicts();
+    const conflictWarning = conflicts.length > 0 ? savedWithConflictsMessage(conflicts.length) : '';
     try {
       const preview = await scene.generateRoutePreview();
       await uploadRevisionPreview(target.routeId, target.revision, preview);
-      if (!disposed) feedback.textContent = 'Via salvata.';
+      if (!disposed) {
+        feedback.textContent = conflicts.length > 0 ? `Via salvata. ${conflictWarning}` : 'Via salvata.';
+        if (conflicts.length > 0) {
+          showNotice('warning', 'Via salvata con compenetrazioni', conflictWarning,
+            completionProblems([], conflicts), 'save-conflicts');
+        }
+      }
     } catch (error) {
       reporter.report(error, 'RoutePreview', 'Impossibile aggiornare la miniatura della via.');
       if (!disposed) {
         showNotice('warning', 'Via salvata',
-          'Le prese sono state salvate, ma la miniatura non e stata aggiornata. Verra rigenerata al prossimo salvataggio.',
-          [], 'preview-error');
+          'Le prese sono state salvate, ma la miniatura non e stata aggiornata. Verra rigenerata al prossimo salvataggio.'
+            + (conflicts.length > 0 ? ` ${conflictWarning}` : ''),
+          completionProblems([], conflicts), 'preview-error');
       }
     }
     return true;
@@ -680,6 +703,7 @@ const EDITOR_MARKUP = `
           <span class="status-badge" data-revision-status></span>
           <span class="save-state" data-save-state="loading" aria-live="polite">Caricamento...</span>
           <span class="ghost-conflicts" data-ghost-conflicts data-count="0" aria-live="polite"></span>
+          <span class="ghost-conflicts-hint" data-ghost-conflicts-hint hidden>Attiva «Mostra altre vie» per vederle in scena.</span>
         </p>
       </div>
       <nav class="topbar-actions" aria-label="Comandi tracciatura">
