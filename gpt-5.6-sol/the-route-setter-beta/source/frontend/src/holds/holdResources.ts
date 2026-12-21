@@ -2,7 +2,6 @@ import { Box3, Group, LoadingManager, Material, Mesh, Object3D, Texture, Vector3
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fetchBinaryAsset, type HoldManifest } from '../api/holdApi';
 import { AppError, toAppError } from '../errors/AppError';
-import { applyHoldColor } from './holdColor';
 
 /** Modello catalogo riutilizzabile, separato dalle trasformazioni delle istanze in scena. */
 export interface HoldModelResource {
@@ -22,21 +21,9 @@ interface CachedModel {
 
 const modelCache = new Map<string, Promise<CachedModel>>();
 
-/** Opzioni di caricamento di un modello del catalogo. */
-export interface HoldModelOptions {
-  /** Colore del set (`#RRGGBB`) applicato ai materiali; assente = materiali originali del GLB. */
-  readonly color?: string | null;
-}
-
-/** Chiave di cache: lo stesso GLB con colori diversi produce template e materiali distinti. */
-function modelCacheKey(modelUrl: string, color: string | null): string {
-  return color ? `${modelUrl}#${color.toLowerCase()}` : modelUrl;
-}
-
-/** Carica on-demand un GLB e crea la risorsa modello del catalogo, eventualmente colorata col set. */
-export async function loadHoldModel(definition: HoldManifest, options: HoldModelOptions = {}): Promise<HoldModelResource> {
-  const color = options.color ?? null;
-  const cacheKey = modelCacheKey(definition.modelUrl, color);
+/** Carica on-demand un GLB e crea la risorsa modello del catalogo con i materiali originali. */
+export async function loadHoldModel(definition: HoldManifest): Promise<HoldModelResource> {
+  const cacheKey = definition.modelUrl;
   let cachedPromise = modelCache.get(cacheKey);
   if (!cachedPromise) {
     cachedPromise = fetchBinaryAsset(definition.modelUrl).then(async (bytes) => {
@@ -52,8 +39,6 @@ export async function loadHoldModel(definition: HoldManifest, options: HoldModel
         disposeObject3D(gltf.scene);
         throw new AppError('Impossibile caricare le risorse del modello della presa.', { category: 'AssetLoad' });
       }
-      // Il template appartiene solo a questa chiave (URL + colore): colorarlo non tocca altri set.
-      if (color) applyHoldColor(gltf.scene, color);
       return { template: gltf.scene, references: 0 };
     }).catch((error) => {
       modelCache.delete(cacheKey);

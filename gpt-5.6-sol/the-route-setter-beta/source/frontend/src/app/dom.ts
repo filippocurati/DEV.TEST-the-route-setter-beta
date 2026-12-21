@@ -35,9 +35,9 @@ export function holdCountLabel(count: number): string {
   return count === 1 ? '1 presa' : `${count} prese`;
 }
 
-/** Riga riassuntiva accessibile di un set: descrizione, colore e conteggio. */
+/** Riga riassuntiva accessibile di un set: nome, colore e conteggio. */
 export function holdSetSummary(set: HoldSet): string {
-  return `${set.description}, colore ${set.color}, ${holdCountLabel(set.holdCount)}`;
+  return `${set.name}, colore ${set.color}, ${holdCountLabel(set.holdCount)}`;
 }
 
 /** Formatta la data di creazione di un set in italiano, tollerando valori non validi. */

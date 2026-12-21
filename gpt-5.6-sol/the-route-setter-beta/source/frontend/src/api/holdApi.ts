@@ -4,6 +4,16 @@ import { fetchBytes, fetchJson } from './http';
 /** Stato del collider comunicato dal manifest backend. */
 export type ColliderStatus = 'Missing' | 'Pending' | 'Ready' | 'Failed';
 
+/** Etichetta in italiano dello stato collider. */
+export function colliderStatusLabel(status: ColliderStatus): string {
+  switch (status) {
+    case 'Ready': return 'Pronto';
+    case 'Failed': return 'Fallito';
+    case 'Pending': return 'In elaborazione';
+    case 'Missing': return 'In attesa';
+  }
+}
+
 /** Metadati leggeri di una presa, privi del contenuto GLB. */
 export interface HoldManifest {
   readonly id: string;
@@ -16,6 +26,12 @@ export interface HoldManifest {
   /** Motivo leggibile del fallimento del collider; valorizzato dal backend solo per lo stato Failed. */
   readonly colliderFailureReason?: string | null;
   readonly optionalAssetUrls: readonly string[];
+  /** Codice della tipologia (vedi `GET /api/hold-options`); null o assente se non specificata. */
+  readonly type?: string | null;
+  /** Codice del sistema di ancoraggio; null o assente se non specificato. */
+  readonly anchoring?: string | null;
+  /** Colore d'albedo rilevato al caricamento (`#RRGGBB`); null o assente se non rilevato. */
+  readonly color?: string | null;
 }
 
 /** Documento Convex Hull generato dal backend e consumato direttamente da Rapier. */
@@ -73,10 +89,18 @@ export async function fetchHoldManifest(endpoints: HoldCatalogEndpoints, signal?
 /** Valida una singola voce del manifest (usata anche per la risposta di upload). */
 export function isValidManifestRow(row: unknown): row is HoldManifest & Record<string, unknown> {
   if (!hasValidReadiness(row, null)) return false;
-  const { modelUrl, previewUrl, optionalAssetUrls, name } = row as Record<string, unknown>;
+  const { modelUrl, previewUrl, optionalAssetUrls, name, type, anchoring, color } = row as Record<string, unknown>;
   return isApiPath(modelUrl) && (previewUrl === null || isApiPath(previewUrl))
     && Array.isArray(optionalAssetUrls) && optionalAssetUrls.every(isApiPath)
-    && (name === undefined || name === null || (typeof name === 'string' && name.length <= 255));
+    && (name === undefined || name === null || (typeof name === 'string' && name.length <= 255))
+    // Un codice sconosciuto resta valido: la UI lo mostra come "Non specificato".
+    && isOptionalCode(type) && isOptionalCode(anchoring)
+    && (color === undefined || color === null || (typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)));
+}
+
+/** Codice anagrafico facoltativo: testo breve oppure assente/null. */
+function isOptionalCode(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === 'string' && value.length <= 64);
 }
 
 /** Accetta soltanto percorsi relativi alle API della stessa origine. */

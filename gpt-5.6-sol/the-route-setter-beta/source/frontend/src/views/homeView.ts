@@ -20,7 +20,7 @@ export function mountHomeView(root: HTMLElement, context: ViewContext): () => vo
       data: 'homeRegistry',
       eyebrow: 'Anagrafica',
       title: 'Anagrafica set prese',
-      text: 'Crea set con descrizione e colore, carica i modelli GLB e controlla miniature e collider.',
+      text: 'Crea set con nome, descrizione e colore, aggiungi le prese con tipologia e ancoraggio e controllane misure e collider.',
       icon: 'registry',
     }),
     homeChoice({

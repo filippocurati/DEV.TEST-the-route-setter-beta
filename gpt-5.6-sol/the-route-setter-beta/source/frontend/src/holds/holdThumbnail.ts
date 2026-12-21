@@ -1,5 +1,6 @@
 import {
   ACESFilmicToneMapping,
+  Group,
   LoadingManager,
   MathUtils,
   PerspectiveCamera,
@@ -11,7 +12,6 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { addPreviewLights } from '../catalog/holdDetailsModal';
 import { AppError, toAppError } from '../errors/AppError';
-import { applyHoldColor } from './holdColor';
 import { assertSupportedGlb, disposeObject3D, normalizeForPreview } from './holdResources';
 
 /** Dimensioni delle miniature PNG, in linea con il rapporto 4:3 delle card. */
@@ -35,24 +35,31 @@ export class HoldThumbnailRenderer {
     private readonly height = THUMBNAIL_HEIGHT,
   ) {}
 
-  /** Renderizza il GLB con il colore del set su sfondo trasparente e restituisce il PNG. */
-  async render(bytes: ArrayBuffer, color: string): Promise<Blob> {
+  /** Renderizza il GLB con i suoi materiali originali su sfondo trasparente e restituisce il PNG. */
+  async render(bytes: ArrayBuffer): Promise<Blob> {
     if (this.disposed) throw new AppError('Generatore di anteprime gia rilasciato.', { category: 'Rendering' });
-    let root: Scene | undefined;
+    let model: Group | undefined;
     try {
-      assertSupportedGlb(bytes);
-      const manager = new LoadingManager();
-      // Le texture esterne mancanti non bloccano la miniatura: la texture base viene comunque rimossa.
-      manager.onError = () => {};
-      const gltf = await new GLTFLoader(manager).parseAsync(bytes.slice(0), '');
-      if (this.disposed) {
-        disposeObject3D(gltf.scene);
-        throw new AppError('Generatore di anteprime gia rilasciato.', { category: 'Rendering' });
-      }
-      const model = gltf.scene;
-      applyHoldColor(model, color);
+      model = await parseHoldGlb(bytes);
+      return await this.renderModel(model);
+    } catch (error) {
+      throw toAppError(error, 'Impossibile generare l’anteprima della presa.', { category: 'Rendering' });
+    } finally {
+      if (model) disposeObject3D(model);
+    }
+  }
+
+  /**
+   * Renderizza un modello gia caricato senza modificarne i materiali. Il modello viene centrato
+   * e agganciato temporaneamente a una scena propria; la proprieta resta al chiamante.
+   */
+  async renderModel(model: Group): Promise<Blob> {
+    if (this.disposed) throw new AppError('Generatore di anteprime gia rilasciato.', { category: 'Rendering' });
+    const root = new Scene();
+    const previousParent = model.parent;
+    const previousPosition = model.position.clone();
+    try {
       const { size } = normalizeForPreview(model);
-      root = new Scene();
       root.add(model);
       addPreviewLights(root);
 
@@ -71,7 +78,11 @@ export class HoldThumbnailRenderer {
     } catch (error) {
       throw toAppError(error, 'Impossibile generare l’anteprima della presa.', { category: 'Rendering' });
     } finally {
-      if (root) disposeObject3D(root);
+      // Restituisce il modello intatto: posizione e genitore originali, luci della scena rilasciate.
+      root.remove(model);
+      model.position.copy(previousPosition);
+      if (previousParent) previousParent.add(model);
+      model.updateWorldMatrix(true, true);
     }
   }
 
@@ -99,6 +110,19 @@ export class HoldThumbnailRenderer {
     }
     return this.renderer;
   }
+}
+
+/**
+ * Interpreta i byte di un GLB con i materiali originali. Le texture esterne mancanti non bloccano
+ * il caricamento; i GLB compressi non supportati vengono rifiutati con un messaggio esplicito.
+ * Il chiamante deve rilasciare il modello con disposeObject3D.
+ */
+export async function parseHoldGlb(bytes: ArrayBuffer): Promise<Group> {
+  assertSupportedGlb(bytes);
+  const manager = new LoadingManager();
+  manager.onError = () => {};
+  const gltf = await new GLTFLoader(manager).parseAsync(bytes.slice(0), '');
+  return gltf.scene;
 }
 
 /**

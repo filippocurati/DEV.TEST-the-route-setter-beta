@@ -4,11 +4,14 @@ import {
 } from './holdApi';
 import { fetchJson, fetchNoContent, httpStatusOf, jsonRequest } from './http';
 
-/** Set di prese: insieme di prese che condividono descrizione e colore. */
+/** Set di prese: insieme di prese affini con nome, descrizione e colore indicativo. */
 export interface HoldSet {
   readonly id: string;
+  /** Nome del set, usato come titolo ovunque. */
+  readonly name: string;
+  /** Descrizione facoltativa (testo secondario, puo essere vuota). */
   readonly description: string;
-  /** Colore del set nel formato `#RRGGBB` (spazio sRGB). */
+  /** Colore indicativo del set nel formato `#RRGGBB` (sRGB): non modifica il colore delle prese. */
   readonly color: string;
   readonly holdCount: number;
   readonly createdAt: string;
@@ -16,35 +19,44 @@ export interface HoldSet {
 
 /** Dati modificabili di un set, inviati in creazione e aggiornamento. */
 export interface HoldSetInput {
+  readonly name: string;
   readonly description: string;
   readonly color: string;
 }
 
-export const HOLD_SET_DESCRIPTION_MAX_LENGTH = 200;
+export const HOLD_SET_NAME_MAX_LENGTH = 80;
+export const HOLD_SET_DESCRIPTION_MAX_LENGTH = 500;
+export const HOLD_NAME_MAX_LENGTH = 80;
 export const HOLD_SET_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 export const MAX_MODEL_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const MAX_PREVIEW_UPLOAD_BYTES = 5 * 1024 * 1024;
 
-/** Valida e normalizza i dati di un set; restituisce i dati puliti oppure un messaggio di errore. */
-export function normalizeHoldSetInput(input: HoldSetInput): { value: HoldSetInput } | { error: string } {
+/** Valida e normalizza i dati di un set; restituisce i dati puliti oppure il campo errato e il messaggio. */
+export function normalizeHoldSetInput(
+  input: HoldSetInput,
+): { value: HoldSetInput } | { error: string; field: 'name' | 'description' | 'color' } {
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (name.length === 0) return { error: 'Inserisci un nome per il set.', field: 'name' };
+  if (name.length > HOLD_SET_NAME_MAX_LENGTH) {
+    return { error: `Il nome non puo superare ${HOLD_SET_NAME_MAX_LENGTH} caratteri.`, field: 'name' };
+  }
   const description = typeof input.description === 'string' ? input.description.trim() : '';
-  if (description.length === 0) return { error: 'Inserisci una descrizione per il set.' };
   if (description.length > HOLD_SET_DESCRIPTION_MAX_LENGTH) {
-    return { error: `La descrizione non puo superare ${HOLD_SET_DESCRIPTION_MAX_LENGTH} caratteri.` };
+    return { error: `La descrizione non puo superare ${HOLD_SET_DESCRIPTION_MAX_LENGTH} caratteri.`, field: 'description' };
   }
   if (typeof input.color !== 'string' || !HOLD_SET_COLOR_PATTERN.test(input.color)) {
-    return { error: 'Scegli un colore valido nel formato #RRGGBB.' };
+    return { error: 'Scegli un colore valido nel formato #RRGGBB.', field: 'color' };
   }
-  return { value: { description, color: input.color.toUpperCase() } };
+  return { value: { name, description, color: input.color.toUpperCase() } };
 }
 
 /** Verifica a runtime la forma di un set ricevuto dal backend. */
 export function isValidHoldSet(value: unknown): value is HoldSet {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const { id, description, color, holdCount, createdAt } = value as Record<string, unknown>;
+  const { id, name, description, color, holdCount, createdAt } = value as Record<string, unknown>;
   return isValidHoldSetId(id)
-    && typeof description === 'string' && description.trim().length > 0
-    && description.length <= HOLD_SET_DESCRIPTION_MAX_LENGTH
+    && typeof name === 'string' && name.trim().length > 0 && name.length <= HOLD_SET_NAME_MAX_LENGTH
+    && typeof description === 'string' && description.length <= HOLD_SET_DESCRIPTION_MAX_LENGTH
     && typeof color === 'string' && HOLD_SET_COLOR_PATTERN.test(color)
     && typeof holdCount === 'number' && Number.isInteger(holdCount) && holdCount >= 0
     && typeof createdAt === 'string' && !Number.isNaN(Date.parse(createdAt));
@@ -116,23 +128,23 @@ export async function fetchHoldSet(setId: string, signal?: AbortSignal): Promise
   ));
 }
 
-/** Crea un set dopo la validazione lato client di descrizione e colore. */
+/** Crea un set dopo la validazione lato client di nome, descrizione e colore. */
 export async function createHoldSet(input: HoldSetInput): Promise<HoldSet> {
   const normalized = normalizeHoldSetInput(input);
   if ('error' in normalized) throw new AppError(normalized.error, { category: 'UI' });
   return requireHoldSet(await mapStatus(
     () => fetchJson<unknown>('/api/hold-sets', 'Impossibile creare il set di prese.', jsonRequest('POST', normalized.value)),
-    { 400: 'Dati del set non validi: controlla descrizione e colore.' },
+    { 400: 'Dati del set non validi: controlla nome, descrizione e colore.' },
   ));
 }
 
-/** Aggiorna descrizione e colore di un set esistente. */
+/** Aggiorna nome, descrizione e colore di un set esistente: le prese non vengono toccate. */
 export async function updateHoldSet(setId: string, input: HoldSetInput): Promise<HoldSet> {
   const normalized = normalizeHoldSetInput(input);
   if ('error' in normalized) throw new AppError(normalized.error, { category: 'UI' });
   return requireHoldSet(await mapStatus(
     () => fetchJson<unknown>(setPath(setId), 'Impossibile aggiornare il set di prese.', jsonRequest('PUT', normalized.value)),
-    { 400: 'Dati del set non validi: controlla descrizione e colore.', 404: SET_NOT_FOUND },
+    { 400: 'Dati del set non validi: controlla nome, descrizione e colore.', 404: SET_NOT_FOUND },
   ));
 }
 
@@ -149,28 +161,91 @@ export async function fetchSetHolds(setId: string, signal?: AbortSignal): Promis
   return mapStatus(() => fetchHoldManifest(holdSetEndpoints(setId), signal), { 404: SET_NOT_FOUND });
 }
 
-/** Costruisce il corpo multipart di upload: campo `model` obbligatorio e `preview` PNG opzionale. */
-export function buildHoldUploadForm(model: Blob, modelFileName: string, preview?: Blob | null): FormData {
+/** Dati anagrafici di una presa inviati al caricamento. */
+export interface HoldUploadMetadata {
+  /** Nome della presa; assente = nome del file deciso dal backend. */
+  readonly name?: string | null;
+  /** Codice della tipologia (obbligatorio). */
+  readonly type: string;
+  /** Codice dell'ancoraggio (obbligatorio). */
+  readonly anchoring: string;
+  /** Colore rilevato `#RRGGBB`; assente se il rilevamento non e riuscito. */
+  readonly color?: string | null;
+}
+
+/** Dati anagrafici modificabili di una presa esistente. */
+export interface HoldUpdateInput {
+  readonly name: string;
+  readonly type: string;
+  readonly anchoring: string;
+}
+
+/** Valida nome, tipologia e ancoraggio di una presa; restituisce i dati puliti oppure il campo errato. */
+export function normalizeHoldUpdateInput(
+  input: HoldUpdateInput,
+): { value: HoldUpdateInput } | { error: string; field: 'name' | 'type' | 'anchoring' } {
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (name.length === 0) return { error: 'Inserisci un nome per la presa.', field: 'name' };
+  if (name.length > HOLD_NAME_MAX_LENGTH) {
+    return { error: `Il nome non puo superare ${HOLD_NAME_MAX_LENGTH} caratteri.`, field: 'name' };
+  }
+  if (typeof input.type !== 'string' || input.type.trim().length === 0) {
+    return { error: 'Scegli la tipologia della presa.', field: 'type' };
+  }
+  if (typeof input.anchoring !== 'string' || input.anchoring.trim().length === 0) {
+    return { error: 'Scegli il sistema di ancoraggio della presa.', field: 'anchoring' };
+  }
+  return { value: { name, type: input.type.trim(), anchoring: input.anchoring.trim() } };
+}
+
+/**
+ * Costruisce il corpo multipart di upload: `model` obbligatorio, `preview` PNG facoltativa e i
+ * campi testuali `name`, `type`, `anchoring` e `color` (quest'ultimo solo se rilevato).
+ */
+export function buildHoldUploadForm(
+  model: Blob,
+  modelFileName: string,
+  metadata: HoldUploadMetadata,
+  preview?: Blob | null,
+): FormData {
   const form = new FormData();
   form.append('model', model, modelFileName);
   if (preview) {
     form.append('preview', preview, `${modelFileName.replace(/\.glb$/i, '')}.png`);
   }
+  const name = metadata.name?.trim();
+  if (name) form.append('name', name);
+  form.append('type', metadata.type);
+  form.append('anchoring', metadata.anchoring);
+  if (metadata.color && HOLD_SET_COLOR_PATTERN.test(metadata.color)) form.append('color', metadata.color.toUpperCase());
   return form;
 }
 
-/** Carica una presa (un solo GLB per richiesta) e restituisce il manifest creato dal backend. */
-export async function uploadHold(setId: string, model: Blob, modelFileName: string, preview?: Blob | null): Promise<HoldManifest> {
+/** Carica una presa (un solo GLB per richiesta) con i dati anagrafici e restituisce il manifest creato. */
+export async function uploadHold(
+  setId: string,
+  model: Blob,
+  modelFileName: string,
+  metadata: HoldUploadMetadata,
+  preview?: Blob | null,
+): Promise<HoldManifest> {
   if (model.size === 0 || model.size > MAX_MODEL_UPLOAD_BYTES) {
     throw new AppError('Il modello GLB deve essere non vuoto e non superare 50 MB.', { category: 'UI' });
   }
+  const normalized = normalizeHoldUpdateInput({
+    name: metadata.name?.trim() || modelFileName.replace(/\.glb$/i, ''),
+    type: metadata.type,
+    anchoring: metadata.anchoring,
+  });
+  if ('error' in normalized) throw new AppError(normalized.error, { category: 'UI' });
   const usablePreview = preview && preview.size > 0 && preview.size <= MAX_PREVIEW_UPLOAD_BYTES ? preview : null;
+  const body = buildHoldUploadForm(model, modelFileName, { ...metadata, ...normalized.value }, usablePreview);
   const data = await mapStatus(() => fetchJson<unknown>(
     `${setPath(setId)}/holds`,
     'Impossibile caricare il modello della presa.',
-    { method: 'POST', body: buildHoldUploadForm(model, modelFileName, usablePreview), headers: { Accept: 'application/json' } },
+    { method: 'POST', body, headers: { Accept: 'application/json' } },
   ), {
-    400: 'Modello rifiutato dal server: verifica che sia un GLB valido.',
+    400: 'Presa rifiutata dal server: verifica che il GLB sia valido e che tipologia e ancoraggio siano corretti.',
     404: SET_NOT_FOUND,
     413: 'Modello troppo grande: il limite e 50 MB.',
     415: 'Formato del file non supportato: carica un modello GLB.',
@@ -181,17 +256,18 @@ export async function uploadHold(setId: string, model: Blob, modelFileName: stri
   return data;
 }
 
-/** Sostituisce l'anteprima PNG di una presa del set. */
-export async function replaceHoldPreview(setId: string, holdId: string, preview: Blob): Promise<void> {
-  if (preview.size === 0 || preview.size > MAX_PREVIEW_UPLOAD_BYTES) {
-    throw new AppError('Anteprima non valida o troppo grande (massimo 5 MB).', { category: 'UI' });
-  }
-  const form = new FormData();
-  form.append('preview', preview, `${holdId}.png`);
-  await mapStatus(
-    () => fetchNoContent(`${holdPath(setId, holdId)}/preview`, 'Impossibile aggiornare l’anteprima della presa.', { method: 'PUT', body: form }),
-    { 400: 'Anteprima rifiutata dal server.', 404: 'La presa non esiste piu.' },
+/** Aggiorna nome, tipologia e ancoraggio di una presa e restituisce il manifest aggiornato. */
+export async function updateHold(setId: string, holdId: string, input: HoldUpdateInput): Promise<HoldManifest> {
+  const normalized = normalizeHoldUpdateInput(input);
+  if ('error' in normalized) throw new AppError(normalized.error, { category: 'UI' });
+  const data = await mapStatus(
+    () => fetchJson<unknown>(holdPath(setId, holdId), 'Impossibile aggiornare la presa.', jsonRequest('PUT', normalized.value)),
+    { 400: 'Dati della presa non validi: controlla nome, tipologia e ancoraggio.', 404: 'La presa non esiste piu.' },
   );
+  if (!isValidManifestRow(data) || data.id !== holdId) {
+    throw new AppError('Risposta di aggiornamento della presa non valida.', { category: 'Parsing' });
+  }
+  return data;
 }
 
 /** Elimina una presa dal set. */
@@ -200,4 +276,66 @@ export async function deleteHold(setId: string, holdId: string): Promise<void> {
     () => fetchNoContent(holdPath(setId, holdId), 'Impossibile eliminare la presa.', { method: 'DELETE' }),
     { 404: 'La presa non esiste piu.' },
   );
+}
+
+/** Voce di un elenco anagrafico (tipologie, ancoraggi): codice stabile ed etichetta in italiano. */
+export interface HoldOption {
+  readonly code: string;
+  readonly label: string;
+}
+
+/** Elenchi fissi dell'anagrafica prese, forniti dal backend. */
+export interface HoldOptions {
+  readonly holdTypes: readonly HoldOption[];
+  readonly anchorings: readonly HoldOption[];
+}
+
+/** Etichetta mostrata per codici assenti o sconosciuti. */
+export const UNSPECIFIED_LABEL = 'Non specificato';
+
+let holdOptionsCache: Promise<HoldOptions> | null = null;
+
+/** Verifica un elenco di opzioni: voci con codice ed etichetta non vuoti, codici univoci. */
+function isValidOptionList(value: unknown): value is HoldOption[] {
+  return Array.isArray(value) && value.length > 0
+    && value.every((item) => item && typeof item === 'object'
+      && typeof item.code === 'string' && item.code.length > 0 && item.code.length <= 64
+      && typeof item.label === 'string' && item.label.trim().length > 0 && item.label.length <= 120)
+    && new Set(value.map((item: HoldOption) => item.code)).size === value.length;
+}
+
+/** Legge tipologie e ancoraggi (una sola richiesta per sessione, con cache in memoria). */
+export function fetchHoldOptions(): Promise<HoldOptions> {
+  if (!holdOptionsCache) {
+    holdOptionsCache = fetchJson<unknown>('/api/hold-options', 'Impossibile caricare tipologie e ancoraggi delle prese.')
+      .then((data) => {
+        const record = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+        if (!isValidOptionList(record.holdTypes) || !isValidOptionList(record.anchorings)) {
+          throw new AppError('Elenco di tipologie e ancoraggi non valido.', { category: 'Parsing' });
+        }
+        return { holdTypes: record.holdTypes, anchorings: record.anchorings };
+      })
+      .catch((error: unknown) => {
+        // Un errore non resta in cache: la richiesta successiva riprova.
+        holdOptionsCache = null;
+        throw error;
+      });
+  }
+  return holdOptionsCache;
+}
+
+/** Svuota la cache delle opzioni (usato dai test). */
+export function resetHoldOptionsCache(): void {
+  holdOptionsCache = null;
+}
+
+/** Etichetta di un codice nell'elenco indicato; "Non specificato" per codici assenti o sconosciuti. */
+export function optionLabel(options: readonly HoldOption[] | null | undefined, code: string | null | undefined): string {
+  if (!code || !options) return UNSPECIFIED_LABEL;
+  return options.find((option) => option.code === code)?.label ?? UNSPECIFIED_LABEL;
+}
+
+/** Indica se il codice appartiene all'elenco (codici sconosciuti o assenti non sono selezionabili). */
+export function isKnownOption(options: readonly HoldOption[], code: string | null | undefined): code is string {
+  return !!code && options.some((option) => option.code === code);
 }

@@ -136,3 +136,20 @@ describe('controlli sugli asset eterogenei', () => {
     expect((thrown as AppError).category).toBe('AssetLoad');
   });
 });
+
+describe('cache dei modelli per URL', () => {
+  it('condivide template e materiali originali tra caricamenti dello stesso modello', async () => {
+    vi.stubGlobal('window', { location: { href: 'http://localhost/' } });
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
+    vi.stubGlobal('fetch', fetchMock);
+    const template = new Group();
+    parse.mockResolvedValueOnce({ scene: template });
+    const first = await loadHoldModel({ ...definition, id: 'HoldCache', modelUrl: '/api/holds/HoldCache/model' });
+    const second = await loadHoldModel({ ...definition, id: 'HoldCache', modelUrl: '/api/holds/HoldCache/model' });
+    expect(second.template).toBe(first.template);
+    expect(first.template).toBe(template);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    first.dispose();
+    second.dispose();
+  });
+});

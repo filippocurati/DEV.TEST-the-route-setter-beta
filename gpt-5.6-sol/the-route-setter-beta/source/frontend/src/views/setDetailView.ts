@@ -3,14 +3,13 @@ import { createColorSwatch, createElement, holdCountLabel, requiredElement } fro
 import { setFlashNotice, type ViewContext } from '../app/router';
 import { ViewErrors } from '../app/viewErrors';
 import {
-  fetchHoldReadiness, holdDisplayName, holdSetEndpoints, type HoldManifest, type HoldReadiness,
+  colliderStatusLabel, fetchHoldReadiness, holdDisplayName, holdSetEndpoints, type HoldManifest, type HoldReadiness,
 } from '../api/holdApi';
 import {
-  deleteHold, fetchHoldSet, fetchSetHolds, isNotFoundError, uploadHold, type HoldSet,
+  deleteHold, fetchHoldOptions, fetchHoldSet, fetchSetHolds, isNotFoundError, optionLabel, type HoldOptions, type HoldSet,
 } from '../api/holdSetApi';
 import { createHoldDetailsDialog, HoldDetailsModal } from '../catalog/holdDetailsModal';
-import { checkGlbFile, holdNameFromFile } from '../holds/glbFile';
-import { HoldThumbnailRenderer } from '../holds/holdThumbnail';
+import { addHoldDialog, editHoldDialog } from './holdDialogs';
 import { createPageShell, showFlash, showNotice, type PageShell } from './pageShell';
 import { deleteSetFlow, editSetFlow } from './setActions';
 
@@ -23,17 +22,7 @@ function isWaiting(hold: Pick<HoldManifest, 'colliderStatus'>): boolean {
   return hold.colliderStatus === 'Pending' || hold.colliderStatus === 'Missing';
 }
 
-/** Etichetta in italiano dello stato collider. */
-export function colliderStatusLabel(status: HoldManifest['colliderStatus']): string {
-  switch (status) {
-    case 'Ready': return 'Pronto';
-    case 'Failed': return 'Fallito';
-    case 'Pending': return 'In elaborazione';
-    case 'Missing': return 'In attesa';
-  }
-}
-
-/** Monta il dettaglio di un set: miniature, upload dei GLB, modale 3D, eliminazione e stato collider. */
+/** Monta il dettaglio di un set: prese con dati anagrafici, aggiunta e modifica, modale 3D e stato collider. */
 export function mountSetDetailView(root: HTMLElement, setId: string, context: ViewContext): () => void {
   const errors = new ViewErrors();
   const shell = createPageShell(root, {
@@ -44,33 +33,31 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
   });
   showFlash(shell.notice, context.notice);
   const state: DetailState = {
-    set: null, holds: [], disposed: false, busy: false, previewVersion: 0,
-    pollTimer: undefined, pollController: undefined, pollFailures: 0, details: null,
+    set: null, holds: [], options: null, disposed: false, busy: false,
+    pollTimer: undefined, pollController: undefined, pollFailures: 0,
   };
   const ui = buildDetailLayout(shell);
-  let detailsDialog: HTMLDialogElement | null = null;
-
-  /** Ricrea il modale dettagli con il colore corrente del set (un dialog per istanza del controller). */
-  const resetDetails = (color: string): void => {
-    state.details?.close();
-    detailsDialog?.remove();
-    detailsDialog = createHoldDetailsDialog();
-    root.append(detailsDialog);
-    state.details = new HoldDetailsModal(detailsDialog, color);
-  };
+  const detailsDialog = createHoldDetailsDialog();
+  root.append(detailsDialog);
+  const details = new HoldDetailsModal(detailsDialog);
 
   /** Aggiorna intestazione e titolo con i dati del set. */
   const renderHeader = (): void => {
     const set = state.set;
     if (!set) return;
     const title = requiredElement<HTMLElement>(shell.page, '#page-title');
-    title.replaceChildren(createColorSwatch(set.color, 'large'), createElement('span', undefined, set.description));
-    title.dataset.setDescription = set.description;
+    title.replaceChildren(createColorSwatch(set.color, 'large'), createElement('span', undefined, set.name));
+    title.dataset.setName = set.name;
+    ui.description.textContent = set.description;
+    ui.description.hidden = set.description.length === 0;
     const current = shell.page.querySelector<HTMLElement>('.breadcrumbs [aria-current="page"]');
-    if (current) current.textContent = set.description;
-    ui.meta.textContent = `${holdCountLabel(state.holds.length)} · colore ${set.color.toUpperCase()}`;
+    if (current) current.textContent = set.name;
+    ui.meta.replaceChildren(
+      createElement('span', 'meta-pill', holdCountLabel(state.holds.length)),
+      createElement('span', 'meta-pill meta-pill--mono', `Colore ${set.color.toUpperCase()}`),
+    );
     shell.page.style.setProperty('--set-color', set.color);
-    document.title = `${set.description} · The Route Setter`;
+    document.title = `${set.name} · The Route Setter`;
   };
 
   /** Ridisegna la griglia delle miniature o lo stato vuoto. */
@@ -80,8 +67,8 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
       const empty = createElement('div', 'empty-state empty-state--card');
       empty.dataset.emptyState = '';
       empty.append(
-        createElement('p', 'empty-state-title', 'Nessuna presa: carica i modelli GLB.'),
-        createElement('p', undefined, 'Trascina i file nell’area di caricamento oppure usa il pulsante “Scegli file GLB”.'),
+        createElement('p', 'empty-state-title', 'Nessuna presa: usa «Aggiungi presa»'),
+        createElement('p', undefined, 'Carica i modelli GLB uno alla volta indicando tipologia e ancoraggio di ciascuna presa.'),
       );
       ui.grid.append(empty);
     } else {
@@ -90,7 +77,7 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     renderHeader();
   };
 
-  /** Crea la card di una presa con miniatura, stato collider e comandi. */
+  /** Crea la card di una presa con miniatura, dati anagrafici, stato collider e comandi. */
   const holdTile = (hold: HoldManifest): HTMLElement => {
     const name = holdDisplayName(hold);
     const tile = createElement('article', 'hold-tile');
@@ -101,8 +88,7 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     thumb.setAttribute('aria-label', `Dettagli ${name}`);
     if (hold.previewUrl) {
       const image = createElement('img');
-      // Il parametro di versione forza il ricaricamento dopo una rigenerazione delle anteprime.
-      image.src = state.previewVersion > 0 ? `${hold.previewUrl}?v=${state.previewVersion}` : hold.previewUrl;
+      image.src = hold.previewUrl;
       image.alt = `Anteprima ${name}`;
       image.loading = 'lazy';
       image.decoding = 'async';
@@ -117,6 +103,30 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     const body = createElement('div', 'hold-tile-body');
     const heading = createElement('h3', undefined, name);
     heading.title = name;
+    const edit = createElement('button', 'icon-button', '✎');
+    edit.type = 'button';
+    edit.dataset.editHold = '';
+    edit.setAttribute('aria-label', `Modifica ${name}`);
+    edit.title = 'Modifica presa';
+    const remove = createElement('button', 'icon-button icon-button--danger', '×');
+    remove.type = 'button';
+    remove.dataset.deleteHold = '';
+    remove.setAttribute('aria-label', `Elimina ${name}`);
+    remove.title = 'Elimina presa';
+    const tools = createElement('div', 'hold-tile-tools');
+    tools.append(edit, remove);
+    const row = createElement('div', 'hold-tile-row');
+    row.append(heading);
+
+    const tags = createElement('p', 'hold-tile-tags');
+    const type = createElement('span', 'tag', optionLabel(state.options?.holdTypes, hold.type));
+    type.dataset.holdType = hold.type ?? '';
+    type.title = 'Tipologia';
+    const anchoring = createElement('span', 'tag tag--muted', optionLabel(state.options?.anchorings, hold.anchoring));
+    anchoring.dataset.holdAnchoring = hold.anchoring ?? '';
+    anchoring.title = 'Ancoraggio';
+    tags.append(type, anchoring);
+
     const status = createElement('span', 'collider-state', colliderStatusLabel(hold.colliderStatus));
     status.dataset.colliderState = '';
     status.dataset.state = hold.colliderStatus.toLowerCase();
@@ -124,17 +134,17 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     const failure = createElement('p', 'collider-failure', hold.colliderFailureReason ?? 'Motivo non disponibile.');
     failure.dataset.colliderFailure = '';
     failure.hidden = hold.colliderStatus !== 'Failed';
-    const remove = createElement('button', 'icon-button icon-button--danger', '×');
-    remove.type = 'button';
-    remove.dataset.deleteHold = '';
-    remove.setAttribute('aria-label', `Elimina ${name}`);
-    remove.title = 'Elimina presa';
-    const row = createElement('div', 'hold-tile-row');
-    row.append(heading, remove);
-    body.append(row, status, failure);
-    tile.append(thumb, body);
+    body.append(row, tags, status, failure);
+    tile.append(thumb, tools, body);
 
     thumb.addEventListener('click', () => void openDetails(hold));
+    edit.addEventListener('click', () => void runExclusive(async () => {
+      const updated = await editHoldDialog({ setId, hold });
+      if (!updated || state.disposed) return;
+      state.holds = state.holds.map((candidate) => (candidate.id === updated.id ? updated : candidate));
+      renderGrid();
+      showNotice(shell.notice, `Presa "${holdDisplayName(updated)}" aggiornata.`, 'success');
+    }, 'Impossibile aggiornare la presa.'));
     remove.addEventListener('click', () => void runExclusive(async () => {
       const confirmed = await confirmDialog({
         title: 'Eliminare la presa?',
@@ -151,11 +161,10 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     return tile;
   };
 
-  /** Apre il modale 3D della presa con il colore del set. */
+  /** Apre il modale 3D della presa con i dati del set. */
   const openDetails = async (hold: HoldManifest): Promise<void> => {
-    if (!state.details) return;
     try {
-      await state.details.open(hold);
+      await details.open(hold, { setName: state.set?.name, setColor: state.set?.color });
     } catch (error) {
       showNotice(shell.notice, errors.message(error, 'HoldDetails', 'Impossibile mostrare i dettagli.'), 'error');
     }
@@ -225,66 +234,6 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     ui.pollIndicator.textContent = waiting === 0 ? '' : `Collider in elaborazione: ${waiting}`;
   };
 
-  /** Carica in sequenza i GLB scelti, generando le miniature con un solo renderer WebGL. */
-  const uploadFiles = (files: readonly File[]): Promise<void> => runExclusive(async () => {
-    const set = state.set;
-    if (!set || files.length === 0) return;
-    const report: Array<{ name: string; ok: boolean; text: string }> = [];
-    const renderer = new HoldThumbnailRenderer();
-    ui.progress.hidden = false;
-    ui.progressBar.max = files.length;
-    ui.report.replaceChildren();
-    ui.report.hidden = true;
-    try {
-      for (const [index, file] of files.entries()) {
-        if (state.disposed) return;
-        const name = holdNameFromFile(file.name);
-        ui.progressBar.value = index;
-        ui.progressText.textContent = `Caricamento ${index + 1}/${files.length}: ${name}`;
-        const check = await checkGlbFile(file);
-        if (!check.ok) {
-          report.push({ name: file.name, ok: false, text: `scartato, ${check.reason}` });
-          continue;
-        }
-        let preview: Blob | null = null;
-        let previewNote = '';
-        try {
-          preview = await renderer.render(await file.arrayBuffer(), set.color);
-        } catch {
-          previewNote = ' (anteprima non generata)';
-        }
-        try {
-          const created = await uploadHold(setId, file, file.name, preview);
-          state.holds = [...state.holds.filter((hold) => hold.id !== created.id), created];
-          renderGrid();
-          report.push({ name: file.name, ok: true, text: `caricato${previewNote}` });
-        } catch (error) {
-          report.push({ name: file.name, ok: false, text: errors.message(error, 'HoldUpload', 'Impossibile caricare il modello della presa.') });
-        }
-      }
-    } finally {
-      renderer.dispose();
-      ui.progressBar.value = files.length;
-    }
-    if (state.disposed) return;
-    const succeeded = report.filter((entry) => entry.ok).length;
-    ui.progressText.textContent = `Caricamento completato: ${succeeded} di ${files.length} file caricati.`;
-    report.forEach((entry) => {
-      const item = createElement('li', entry.ok ? 'upload-ok' : 'upload-error');
-      item.dataset.uploadResult = entry.ok ? 'ok' : 'error';
-      item.append(createElement('strong', undefined, entry.name), document.createTextNode(` — ${entry.text}`));
-      ui.report.append(item);
-    });
-    ui.report.hidden = report.length === 0;
-    showNotice(
-      shell.notice,
-      `Caricate ${succeeded} prese su ${files.length}.${succeeded < files.length ? ' Controlla il riepilogo per i file non caricati.' : ''}`,
-      succeeded === files.length ? 'success' : 'error',
-    );
-    updatePollIndicator();
-    schedulePolling();
-  }, 'Impossibile completare il caricamento.');
-
   /** Esegue un'operazione alla volta, disabilitando i comandi della pagina. */
   const runExclusive = async (operation: () => Promise<void>, fallback: string): Promise<void> => {
     if (state.busy || state.disposed) return;
@@ -304,56 +253,45 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
 
   /** Abilita o disabilita i comandi che modificano il set. */
   const setControlsDisabled = (disabled: boolean): void => {
-    ui.input.disabled = disabled;
-    ui.dropzone.dataset.disabled = String(disabled);
-    shell.page.querySelectorAll<HTMLButtonElement>('button[data-edit-set], button[data-delete-set], button[data-delete-hold]')
-      .forEach((button) => { button.disabled = disabled; });
+    shell.page.querySelectorAll<HTMLButtonElement>(
+      'button[data-add-hold], button[data-edit-set], button[data-delete-set], button[data-delete-hold], button[data-edit-hold]',
+    ).forEach((button) => { button.disabled = disabled; });
   };
 
-  ui.input.addEventListener('change', () => {
-    const files = Array.from(ui.input.files ?? []);
-    ui.input.value = '';
-    void uploadFiles(files);
-  });
-  ui.dropzone.addEventListener('dragover', (event) => {
-    if (!event.dataTransfer?.types.includes('Files')) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = state.busy ? 'none' : 'copy';
-    ui.dropzone.dataset.dragging = 'true';
-  });
-  ui.dropzone.addEventListener('dragleave', () => { delete ui.dropzone.dataset.dragging; });
-  ui.dropzone.addEventListener('drop', (event) => {
-    event.preventDefault();
-    delete ui.dropzone.dataset.dragging;
-    if (state.busy) {
-      showNotice(shell.notice, 'Attendi il termine dell’operazione in corso prima di caricare altri file.', 'error');
-      return;
+  ui.add.addEventListener('click', () => void runExclusive(async () => {
+    const set = state.set;
+    if (!set) return;
+    const added = await addHoldDialog({
+      set,
+      onAdded: (created) => {
+        if (state.disposed) return;
+        state.holds = [...state.holds.filter((hold) => hold.id !== created.id), created];
+        renderGrid();
+        updatePollIndicator();
+        schedulePolling();
+      },
+    });
+    if (added > 0 && !state.disposed) {
+      showNotice(shell.notice, added === 1 ? 'Presa aggiunta al set.' : `${added} prese aggiunte al set.`, 'success');
     }
-    void uploadFiles(Array.from(event.dataTransfer?.files ?? []));
-  });
-
+  }, 'Impossibile aggiungere la presa.'));
   ui.edit.addEventListener('click', () => void runExclusive(async () => {
     const set = state.set;
     if (!set) return;
-    const outcome = await editSetFlow({ ...set, holdCount: state.holds.length }, (message) => showNotice(shell.notice, message));
-    if (!outcome) return;
-    state.set = outcome.set;
-    resetDetails(outcome.set.color);
-    if (outcome.regeneration) {
-      state.previewVersion += 1;
-      state.holds = [...await fetchSetHolds(setId)];
-    }
-    renderGrid();
-    showNotice(shell.notice, outcome.message, outcome.regeneration?.failed.length ? 'error' : 'success');
+    const saved = await editSetFlow({ ...set, holdCount: state.holds.length });
+    if (!saved) return;
+    state.set = saved;
+    renderHeader();
+    showNotice(shell.notice, 'Set aggiornato.', 'success');
   }, 'Impossibile aggiornare il set di prese.'));
   ui.remove.addEventListener('click', () => void runExclusive(async () => {
     const set = state.set;
     if (!set || !await deleteSetFlow({ ...set, holdCount: state.holds.length })) return;
-    setFlashNotice(`Set "${set.description}" eliminato.`, 'success');
+    setFlashNotice(`Set "${set.name}" eliminato.`, 'success');
     context.navigate({ kind: 'registry' }, true);
   }, 'Impossibile eliminare il set di prese.'));
 
-  /** Carica set e prese; un set inesistente riporta all'elenco con un avviso. */
+  /** Carica set, prese ed elenchi anagrafici; un set inesistente riporta all'elenco con un avviso. */
   const load = async (): Promise<void> => {
     setControlsDisabled(true);
     try {
@@ -361,12 +299,17 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
       if (state.disposed) return;
       state.set = set;
       state.holds = [...holds];
-      resetDetails(set.color);
       ui.workArea.hidden = false;
       renderGrid();
       setControlsDisabled(false);
       updatePollIndicator();
       schedulePolling();
+      // Le etichette arrivano dopo: fino ad allora tipologia e ancoraggio restano "Non specificato".
+      void fetchHoldOptions().then((options) => {
+        if (state.disposed) return;
+        state.options = options;
+        renderGrid();
+      }, () => { /* Le card restano utilizzabili anche senza etichette. */ });
     } catch (error) {
       if (state.disposed) return;
       if (isNotFoundError(error)) {
@@ -393,8 +336,8 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     state.disposed = true;
     clearTimeout(state.pollTimer);
     state.pollController?.abort();
-    state.details?.close();
-    detailsDialog?.remove();
+    details.close();
+    detailsDialog.remove();
     errors.dispose();
   };
 }
@@ -403,81 +346,49 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
 interface DetailState {
   set: HoldSet | null;
   holds: HoldManifest[];
+  options: HoldOptions | null;
   disposed: boolean;
   busy: boolean;
-  previewVersion: number;
   pollTimer: ReturnType<typeof setTimeout> | undefined;
   pollController: AbortController | undefined;
   pollFailures: number;
-  details: HoldDetailsModal | null;
 }
 
 /** Riferimenti agli elementi della vista di dettaglio. */
 interface DetailLayout {
   readonly workArea: HTMLElement;
+  readonly description: HTMLElement;
   readonly meta: HTMLElement;
+  readonly add: HTMLButtonElement;
   readonly edit: HTMLButtonElement;
   readonly remove: HTMLButtonElement;
-  readonly dropzone: HTMLElement;
-  readonly input: HTMLInputElement;
-  readonly progress: HTMLElement;
-  readonly progressBar: HTMLProgressElement;
-  readonly progressText: HTMLElement;
-  readonly report: HTMLUListElement;
   readonly grid: HTMLElement;
   readonly pollIndicator: HTMLElement;
   readonly pollStatus: HTMLElement;
 }
 
-/** Costruisce la struttura statica della vista: comandi, area di caricamento e griglia. */
+/** Costruisce la struttura statica della vista: comandi del set e griglia delle prese. */
 function buildDetailLayout(shell: PageShell): DetailLayout {
-  const meta = createElement('p', 'page-lead');
+  const description = createElement('p', 'page-lead set-detail-description');
+  description.dataset.setDescriptionText = '';
+  description.hidden = true;
+  const meta = createElement('p', 'set-detail-meta');
   meta.dataset.setMeta = '';
-  shell.titleRow.firstElementChild?.append(meta);
+  shell.titleRow.firstElementChild?.append(description, meta);
 
+  const add = createElement('button', 'button-success', 'Aggiungi presa');
+  add.type = 'button';
+  add.dataset.addHold = '';
   const edit = createElement('button', 'secondary', 'Modifica set');
   edit.type = 'button';
   edit.dataset.editSet = '';
   const remove = createElement('button', 'danger', 'Elimina set');
   remove.type = 'button';
   remove.dataset.deleteSet = '';
-  shell.actions.append(edit, remove);
+  shell.actions.append(add, edit, remove);
 
   const workArea = createElement('div', 'set-detail');
   workArea.hidden = true;
-
-  const dropzone = createElement('section', 'dropzone');
-  dropzone.dataset.uploadDropzone = '';
-  dropzone.setAttribute('aria-labelledby', 'upload-title');
-  const uploadText = createElement('div', 'dropzone-text');
-  const uploadTitle = createElement('h2', undefined, 'Carica modelli GLB');
-  uploadTitle.id = 'upload-title';
-  uploadText.append(
-    uploadTitle,
-    createElement('p', undefined, 'Trascina qui uno o più file .glb (massimo 50 MB ciascuno) oppure sceglili dal computer. La miniatura viene generata automaticamente con il colore del set.'),
-  );
-  const picker = createElement('label', 'button-primary file-picker');
-  const input = createElement('input');
-  input.type = 'file';
-  input.multiple = true;
-  input.accept = '.glb,model/gltf-binary';
-  input.dataset.uploadInput = '';
-  picker.append(createElement('span', undefined, 'Scegli file GLB'), input);
-  const progress = createElement('div', 'upload-progress');
-  progress.hidden = true;
-  progress.dataset.uploadProgress = '';
-  const progressText = createElement('p', 'upload-progress-text');
-  progressText.setAttribute('role', 'status');
-  progressText.dataset.uploadProgressText = '';
-  const progressBar = createElement('progress');
-  progressBar.max = 1;
-  progressBar.value = 0;
-  progressBar.setAttribute('aria-label', 'Avanzamento caricamento');
-  const report = createElement('ul', 'upload-report');
-  report.dataset.uploadReport = '';
-  report.hidden = true;
-  progress.append(progressText, progressBar, report);
-  dropzone.append(uploadText, picker, progress);
 
   const gridHeader = createElement('div', 'section-heading');
   gridHeader.append(createElement('h2', undefined, 'Prese del set'));
@@ -490,9 +401,7 @@ function buildDetailLayout(shell: PageShell): DetailLayout {
   const grid = createElement('div', 'hold-grid');
   grid.dataset.holdGrid = '';
 
-  workArea.append(dropzone, gridHeader, grid);
+  workArea.append(gridHeader, grid);
   shell.content.append(workArea);
-  return {
-    workArea, meta, edit, remove, dropzone, input, progress, progressBar, progressText, report, grid, pollIndicator, pollStatus,
-  };
+  return { workArea, description, meta, add, edit, remove, grid, pollIndicator, pollStatus };
 }

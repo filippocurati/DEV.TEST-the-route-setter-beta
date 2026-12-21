@@ -1,5 +1,5 @@
 import {
-  HOLD_SET_DESCRIPTION_MAX_LENGTH, normalizeHoldSetInput, type HoldSetInput,
+  HOLD_SET_DESCRIPTION_MAX_LENGTH, HOLD_SET_NAME_MAX_LENGTH, normalizeHoldSetInput, type HoldSetInput,
 } from '../api/holdSetApi';
 import { toAppError } from '../errors/AppError';
 import { requiredElement } from './dom';
@@ -9,8 +9,12 @@ export interface ConfirmOptions {
   readonly title: string;
   readonly message: string;
   readonly confirmLabel: string;
+  /** Testo del pulsante di annullamento (predefinito "Annulla"). */
+  readonly cancelLabel?: string;
   /** Evidenzia l'azione come distruttiva. */
   readonly danger?: boolean;
+  /** Mostra il dialog come avviso (icona e bordo di attenzione), senza bloccare la scelta. */
+  readonly warning?: boolean;
 }
 
 /** Mostra un dialog nativo di conferma e risolve true solo se l'utente conferma esplicitamente. */
@@ -35,7 +39,9 @@ export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
   requiredElement<HTMLElement>(dialog, '[data-confirm-message]').textContent = options.message;
   const accept = requiredElement<HTMLButtonElement>(dialog, '[data-confirm-accept]');
   accept.textContent = options.confirmLabel;
+  if (options.cancelLabel) requiredElement<HTMLElement>(dialog, '[data-confirm-cancel]').textContent = options.cancelLabel;
   if (options.danger) accept.classList.add('danger');
+  if (options.warning) dialog.classList.add('app-dialog--warning');
   document.body.append(dialog);
   return new Promise((resolve) => {
     dialog.addEventListener('close', () => {
@@ -72,17 +78,22 @@ export function setFormDialog(options: SetFormOptions): Promise<boolean> {
     <form class="app-dialog-body set-form" novalidate data-set-form>
       <h2 id="set-form-title" data-set-form-title></h2>
       <label class="field">
-        <span>Descrizione</span>
-        <input type="text" name="description" required maxlength="${HOLD_SET_DESCRIPTION_MAX_LENGTH}" autocomplete="off" data-set-description>
+        <span>Nome <span class="field-required" aria-hidden="true">*</span></span>
+        <input type="text" name="name" required maxlength="${HOLD_SET_NAME_MAX_LENGTH}" autocomplete="off" placeholder="Es. Gialli boulder" data-set-name>
+      </label>
+      <label class="field">
+        <span>Descrizione <span class="field-optional">facoltativa</span></span>
+        <textarea name="description" rows="3" maxlength="${HOLD_SET_DESCRIPTION_MAX_LENGTH}" placeholder="Prese, uso, settore della palestra..." data-set-description></textarea>
+        <span class="field-counter" aria-live="polite" data-set-description-counter></span>
       </label>
       <label class="field field--color">
-        <span>Colore delle prese</span>
+        <span>Colore del set</span>
         <span class="color-input">
           <input type="color" name="color" data-set-color>
           <output data-set-color-value></output>
         </span>
       </label>
-      <p class="field-hint" data-set-form-hint hidden></p>
+      <p class="field-hint" data-set-form-hint></p>
       <p class="form-error" role="alert" data-set-form-error></p>
       <div class="dialog-actions">
         <button type="button" class="secondary" data-set-form-cancel>Annulla</button>
@@ -91,7 +102,9 @@ export function setFormDialog(options: SetFormOptions): Promise<boolean> {
     </form>
   `;
   const form = requiredElement<HTMLFormElement>(dialog, '[data-set-form]');
-  const description = requiredElement<HTMLInputElement>(dialog, '[data-set-description]');
+  const name = requiredElement<HTMLInputElement>(dialog, '[data-set-name]');
+  const description = requiredElement<HTMLTextAreaElement>(dialog, '[data-set-description]');
+  const counter = requiredElement<HTMLElement>(dialog, '[data-set-description-counter]');
   const color = requiredElement<HTMLInputElement>(dialog, '[data-set-color]');
   const colorValue = requiredElement<HTMLOutputElement>(dialog, '[data-set-color-value]');
   const error = requiredElement<HTMLElement>(dialog, '[data-set-form-error]');
@@ -100,13 +113,18 @@ export function setFormDialog(options: SetFormOptions): Promise<boolean> {
   const hint = requiredElement<HTMLElement>(dialog, '[data-set-form-hint]');
   requiredElement<HTMLElement>(dialog, '[data-set-form-title]').textContent = options.title;
   submit.textContent = options.submitLabel;
+  name.value = options.initial?.name ?? '';
   description.value = options.initial?.description ?? '';
   color.value = (options.initial?.color ?? DEFAULT_SET_COLOR).toLowerCase();
   colorValue.textContent = color.value.toUpperCase();
-  if (options.hint) {
-    hint.textContent = options.hint;
-    hint.hidden = false;
-  }
+  hint.textContent = options.hint
+    ?? 'Il colore è indicativo: le prese mantengono il proprio colore e la loro conformità resta a tua cura.';
+  /** Aggiorna il contatore dei caratteri della descrizione. */
+  const updateCounter = (): void => {
+    counter.textContent = `${description.value.length}/${HOLD_SET_DESCRIPTION_MAX_LENGTH}`;
+  };
+  updateCounter();
+  description.addEventListener('input', updateCounter);
   color.addEventListener('input', () => { colorValue.textContent = color.value.toUpperCase(); });
   document.body.append(dialog);
 
@@ -122,14 +140,16 @@ export function setFormDialog(options: SetFormOptions): Promise<boolean> {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (busy) return;
-      const normalized = normalizeHoldSetInput({ description: description.value, color: color.value });
+      const normalized = normalizeHoldSetInput({ name: name.value, description: description.value, color: color.value });
+      name.removeAttribute('aria-invalid');
+      description.removeAttribute('aria-invalid');
       if ('error' in normalized) {
         error.textContent = normalized.error;
-        description.setAttribute('aria-invalid', String(normalized.error.includes('descrizione')));
-        description.focus();
+        const field = normalized.field === 'name' ? name : normalized.field === 'description' ? description : color;
+        field.setAttribute('aria-invalid', 'true');
+        field.focus();
         return;
       }
-      description.removeAttribute('aria-invalid');
       busy = true;
       submit.disabled = true;
       cancel.disabled = true;
@@ -147,6 +167,6 @@ export function setFormDialog(options: SetFormOptions): Promise<boolean> {
       }
     });
     dialog.showModal();
-    description.focus();
+    name.focus();
   });
 }

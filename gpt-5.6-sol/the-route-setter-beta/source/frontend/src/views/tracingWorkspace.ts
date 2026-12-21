@@ -16,7 +16,7 @@ import { createWallScene } from '../scene/wallScene';
  * WebGL, Rapier e listener globali vengono rilasciati dal browser con il documento.
  */
 export async function mountTracingWorkspace(app: HTMLElement, setId: string): Promise<void> {
-  // Markup statico: descrizione del set e valori del manifest entrano solo come testo o attributi.
+  // Markup statico: nome del set e valori del manifest entrano solo come testo o attributi.
   app.innerHTML = `
     <main class="workspace" aria-labelledby="page-title">
       <header class="topbar">
@@ -26,7 +26,7 @@ export async function mountTracingWorkspace(app: HTMLElement, setId: string): Pr
           <p class="active-set" data-active-set hidden>
             <span class="visually-hidden">Set attivo:</span>
             <span data-active-set-swatch></span>
-            <span class="active-set-description" data-active-set-description></span>
+            <span class="active-set-description" data-active-set-name></span>
           </p>
         </div>
         <nav class="topbar-actions" aria-label="Comandi tracciatura">
@@ -86,7 +86,8 @@ export async function mountTracingWorkspace(app: HTMLElement, setId: string): Pr
     return;
   }
   renderActiveSet(app, holdSet);
-  const details = new HoldDetailsModal(detailsDialog, holdSet.color);
+  const details = new HoldDetailsModal(detailsDialog);
+  const detailsContext = { setName: holdSet.name, setColor: holdSet.color };
 
   try {
     const physicsConfig = await loadPhysicsConfig();
@@ -96,7 +97,7 @@ export async function mountTracingWorkspace(app: HTMLElement, setId: string): Pr
       catalogError = reporter.report(error, 'Catalog', 'Impossibile caricare il catalogo delle prese.');
     });
     const scene = await createWallScene(viewport, status, physicsConfig,
-      error => { feedback.textContent = reporter.report(error, 'Scene'); }, { holdColor: holdSet.color });
+      error => { feedback.textContent = reporter.report(error, 'Scene'); });
     window.addEventListener('beforeunload', () => { details.close(); scene.dispose(); }, { once: true });
     await catalogLoading;
     const holdNames = new Map<string, string>(catalogError === null
@@ -153,7 +154,7 @@ export async function mountTracingWorkspace(app: HTMLElement, setId: string): Pr
           async () => {
             feedback.textContent = `Apertura dettagli ${name}...`;
             try {
-              await details.open(hold);
+              await details.open(hold, detailsContext);
               feedback.textContent = '';
             } catch (error) {
               feedback.textContent = reporter.report(error, 'HoldDetails', 'Impossibile mostrare i dettagli.');
@@ -206,7 +207,7 @@ export async function mountTracingWorkspace(app: HTMLElement, setId: string): Pr
       }
       feedback.textContent = `Apertura dettagli ${holdDisplayName(hold)}...`;
       try {
-        await details.open(hold);
+        await details.open(hold, detailsContext);
         feedback.textContent = '';
       } catch (error) {
         feedback.textContent = reporter.report(error, 'HoldDetails', 'Impossibile mostrare i dettagli.');
@@ -268,15 +269,16 @@ export async function mountTracingWorkspace(app: HTMLElement, setId: string): Pr
   }
 }
 
-/** Mostra nell'intestazione il set attivo (campione colore e descrizione). */
+/** Mostra nell'intestazione il set attivo (campione colore e nome; descrizione nel suggerimento). */
 function renderActiveSet(app: HTMLElement, set: HoldSet): void {
   const container = requiredElement<HTMLElement>(app, '[data-active-set]');
   requiredElement<HTMLElement>(container, '[data-active-set-swatch]').replaceWith(createColorSwatch(set.color));
-  requiredElement<HTMLElement>(container, '[data-active-set-description]').textContent = set.description;
+  requiredElement<HTMLElement>(container, '[data-active-set-name]').textContent = set.name;
   container.dataset.setId = set.id;
-  container.title = `${set.description} · ${holdCountLabel(set.holdCount)} · ${set.color.toUpperCase()}`;
+  container.title = [set.name, set.description, holdCountLabel(set.holdCount), set.color.toUpperCase()]
+    .filter((part) => part.length > 0).join(' · ');
   container.hidden = false;
-  document.title = `${set.description} · Tracciatura · The Route Setter`;
+  document.title = `${set.name} · Tracciatura · The Route Setter`;
 }
 
 /** Crea una card catalogo e avvia il caricamento cache della relativa preview. */

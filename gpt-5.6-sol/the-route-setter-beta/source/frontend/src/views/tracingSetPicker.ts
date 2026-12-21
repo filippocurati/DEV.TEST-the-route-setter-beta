@@ -13,7 +13,7 @@ export function mountTracingSetPicker(root: HTMLElement, context: ViewContext): 
     eyebrow: 'Tracciatura',
     title: 'Scegli il set di prese',
     crumbs: [{ label: 'Home', href: '#/' }, { label: 'Tracciatura' }],
-    lead: 'Nello spazio di lavoro il catalogo mostrerà solo le prese del set scelto, con il suo colore.',
+    lead: 'Nello spazio di lavoro il catalogo mostrerà solo le prese del set scelto.',
   });
   showFlash(shell.notice, context.notice);
 
@@ -36,10 +36,13 @@ export function mountTracingSetPicker(root: HTMLElement, context: ViewContext): 
     button.type = 'button';
     button.dataset.chooseSet = '';
     const label = createElement('span', 'set-choice-label');
-    label.append(
-      Object.assign(createElement('span', 'set-choice-title', set.description), { title: set.description }),
-      createElement('span', 'set-card-meta', `${holdCountLabel(set.holdCount)} · ${set.color.toUpperCase()}`),
-    );
+    label.append(Object.assign(createElement('span', 'set-choice-title', set.name), { title: set.name }));
+    if (set.description) {
+      const description = createElement('span', 'set-choice-description', set.description);
+      description.title = set.description;
+      label.append(description);
+    }
+    label.append(createElement('span', 'set-card-meta', `${holdCountLabel(set.holdCount)} · ${set.color.toUpperCase()}`));
     const arrow = createElement('span', 'home-choice-arrow', '→');
     arrow.setAttribute('aria-hidden', 'true');
     button.append(createColorSwatch(set.color, 'large'), label, arrow);
