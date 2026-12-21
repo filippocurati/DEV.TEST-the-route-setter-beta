@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { RevisionStatus, RevisionSummary } from '../../src/api/routeApi';
 import {
+  chainLabel,
+  editorRevisionOf,
   isEditableStatus,
   isHistorical,
   openRevisionOf,
@@ -106,5 +108,18 @@ describe('azioni per via', () => {
   it('trova la revisione aperta', () => {
     expect(openRevisionOf(route('Montata', 'Completata'))?.number).toBe(2);
     expect(openRevisionOf(route('Montata'))).toBeNull();
+  });
+});
+
+describe('schede delle vie', () => {
+  it('aprono nell\'editor la revisione aperta, altrimenti quella corrente', () => {
+    expect(editorRevisionOf({ openRevision: { number: 3 }, currentRevision: 2 })).toBe(3);
+    expect(editorRevisionOf({ openRevision: null, currentRevision: 2 })).toBe(2);
+  });
+
+  it('mostrano il numero della catena solo se indicato', () => {
+    expect(chainLabel(' 12A ')).toBe('Catena 12A');
+    expect(chainLabel('')).toBeNull();
+    expect(chainLabel('   ')).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { httpStatusOf } from '../../src/api/http';
 import {
   changeRevisionStatus,
+  createRoute,
   createZone,
   deleteZone,
   fetchPlacedHolds,
@@ -13,6 +14,7 @@ import {
   parseRouteDetail,
   parseZone,
   saveRevisionContent,
+  updateRoute,
   uploadRevisionPreview,
   uploadZonePhoto,
   validateZonePhoto,
@@ -93,6 +95,34 @@ describe('client API anagrafica: risposte valide', () => {
     const status = respond(routeDetail);
     await changeRevisionStatus(routeId, 2, 'Completata', 7);
     expect(JSON.parse(status.mock.calls[0][1].body)).toEqual({ target: 'Completata', expectedVersion: 7 });
+  });
+});
+
+describe('numero della catena', () => {
+  it('lo legge da sommari e dettagli; vuoto per le vie salvate prima della sua introduzione', async () => {
+    const { revisions: _omit, ...summary } = routeDetail;
+    respond([{ ...summary, chainNumber: '12A' }, summary]);
+    const routes = await fetchZoneRoutes(zoneId);
+    expect(routes.map((item) => item.chainNumber)).toEqual(['12A', '']);
+    respond({ ...routeDetail, chainNumber: '7' });
+    await expect(fetchRoute(routeId)).resolves.toMatchObject({ chainNumber: '7' });
+    respond(routeDetail);
+    await expect(fetchRoute(routeId)).resolves.toMatchObject({ chainNumber: '' });
+  });
+
+  it('lo invia in creazione e modifica della via', async () => {
+    const created = respond({ ...routeDetail, chainNumber: '3' });
+    await createRoute(zoneId, { name: 'Diedro', description: '', chainNumber: '3' });
+    expect(created.mock.calls[0][0]).toBe(`/api/zones/${zoneId}/routes`);
+    expect(JSON.parse(created.mock.calls[0][1].body)).toEqual({ name: 'Diedro', description: '', chainNumber: '3' });
+    const updated = respond(routeDetail);
+    await updateRoute(routeId, { name: 'Diedro', description: 'x', chainNumber: '' });
+    expect(updated.mock.calls[0][1].method).toBe('PUT');
+    expect(JSON.parse(updated.mock.calls[0][1].body)).toEqual({ name: 'Diedro', description: 'x', chainNumber: '' });
+  });
+
+  it.each([12, null, 'x'.repeat(21)])('rifiuta un numero della catena malformato: %j', (chainNumber) => {
+    expect(parseRouteDetail({ ...routeDetail, chainNumber })).toBeNull();
   });
 });
 

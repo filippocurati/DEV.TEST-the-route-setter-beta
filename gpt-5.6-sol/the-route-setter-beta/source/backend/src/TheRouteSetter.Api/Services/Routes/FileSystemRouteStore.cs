@@ -24,8 +24,16 @@ internal sealed record ZoneRecord(string Id, string Name, string Description, Da
 /// <param name="Name">Nome.</param>
 /// <param name="Description">Descrizione.</param>
 /// <param name="CreatedAt">Istante di creazione (UTC).</param>
-/// <param name="UpdatedAt">Istante dell'ultima modifica di nome o descrizione (UTC).</param>
-internal sealed record RouteRecord(string Id, string ZoneId, string Name, string Description, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+/// <param name="UpdatedAt">Istante dell'ultima modifica dei dati anagrafici (UTC).</param>
+/// <param name="ChainNumber">Numero della catena; assente nei file salvati prima della sua introduzione.</param>
+internal sealed record RouteRecord(
+    string Id,
+    string ZoneId,
+    string Name,
+    string Description,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    string? ChainNumber = null);
 
 /// <summary>
 /// Archivio su file JSON: zones/{zoneId}/zone.json e photo.&lt;ext&gt;,
@@ -211,8 +219,9 @@ public sealed class FileSystemRouteStore : IRouteStore, IDisposable
         {
             var zone = await LoadZoneAsync(zoneId, cancellationToken);
             var (name, description) = RouteValidation.NormalizeText(request.Name, request.Description);
+            var chainNumber = RouteValidation.NormalizeChainNumber(request.ChainNumber);
             var now = DateTimeOffset.UtcNow;
-            var route = new RouteRecord(NewId(), zone.Id, name, description, now, now);
+            var route = new RouteRecord(NewId(), zone.Id, name, description, now, now, chainNumber);
             var routeDirectory = RouteDirectory(zone.Id, route.Id);
             var first = new Revision(route.Id, 1, RevisionStatus.InCorso, 1, now, now,
                 [new StatusChange(RevisionStatus.InCorso, now)], null, null, []);
@@ -270,7 +279,14 @@ public sealed class FileSystemRouteStore : IRouteStore, IDisposable
         {
             var route = await FindRouteAsync(routeId, cancellationToken);
             var (name, description) = RouteValidation.NormalizeText(request.Name, request.Description);
-            var updated = route.Record with { Name = name, Description = description, UpdatedAt = DateTimeOffset.UtcNow };
+            var chainNumber = RouteValidation.NormalizeChainNumber(request.ChainNumber);
+            var updated = route.Record with
+            {
+                Name = name,
+                Description = description,
+                ChainNumber = chainNumber,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
             await WriteJsonAsync(Path.Combine(route.Directory, RouteFileName), updated);
             return BuildDetail(updated, route.Directory, await LoadRevisionsAsync(route.Directory, cancellationToken));
         }
@@ -708,12 +724,13 @@ public sealed class FileSystemRouteStore : IRouteStore, IDisposable
             shown?.Holds.Count ?? 0,
             route.CreatedAt,
             updatedAt,
-            revisions.Select(item => ToRevisionSummary(route.Id, routeDirectory, item)).ToArray());
+            revisions.Select(item => ToRevisionSummary(route.Id, routeDirectory, item)).ToArray(),
+            route.ChainNumber ?? string.Empty);
     }
 
     private static RouteSummary ToSummary(RouteDetail detail) => new(
         detail.Id, detail.ZoneId, detail.Name, detail.Description, detail.Status, detail.OpenRevision,
-        detail.CurrentRevision, detail.PreviewUrl, detail.HoldCount, detail.CreatedAt, detail.UpdatedAt);
+        detail.CurrentRevision, detail.PreviewUrl, detail.HoldCount, detail.CreatedAt, detail.UpdatedAt, detail.ChainNumber);
 
     private async Task<T?> ReadJsonAsync<T>(string path, CancellationToken cancellationToken) where T : class
     {

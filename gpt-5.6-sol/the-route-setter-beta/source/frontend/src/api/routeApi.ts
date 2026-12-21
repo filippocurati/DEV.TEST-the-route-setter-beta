@@ -31,6 +31,8 @@ export interface RouteSummary {
   readonly zoneId: string;
   readonly name: string;
   readonly description: string;
+  /** Numero della catena; stringa vuota se non indicato. */
+  readonly chainNumber: string;
   readonly status: RevisionStatus;
   readonly openRevision: OpenRevisionInfo | null;
   readonly currentRevision: number;
@@ -92,6 +94,15 @@ export interface NameDescription {
   readonly name: string;
   readonly description: string;
 }
+
+/** Dati anagrafici modificabili di una via. */
+export interface RouteWrite extends NameDescription {
+  /** Numero della catena, facoltativo (stringa vuota se assente). */
+  readonly chainNumber: string;
+}
+
+/** Lunghezza massima del numero della catena accettata dal backend. */
+export const MAX_CHAIN_NUMBER_LENGTH = 20;
 
 /** Dimensione massima della foto di zona accettata dal backend. */
 export const MAX_ZONE_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -165,7 +176,7 @@ export async function fetchZoneRoutes(zoneId: string, signal?: AbortSignal): Pro
 }
 
 /** Crea una via con la revisione 1 in corso, vuota. */
-export async function createRoute(zoneId: string, input: NameDescription): Promise<RouteDetail> {
+export async function createRoute(zoneId: string, input: RouteWrite): Promise<RouteDetail> {
   const data = await fetchJson(`/api/zones/${segment(zoneId)}/routes`, 'Impossibile creare la via.', {
     method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(input),
   }, READ_POLICY);
@@ -187,8 +198,8 @@ export async function fetchRoute(routeId: string, signal?: AbortSignal): Promise
   return expectValid(parseRouteDetail(data), 'Via non valida.');
 }
 
-/** Aggiorna nome e descrizione della via. */
-export async function updateRoute(routeId: string, input: NameDescription): Promise<RouteDetail> {
+/** Aggiorna nome, descrizione e numero della catena della via. */
+export async function updateRoute(routeId: string, input: RouteWrite): Promise<RouteDetail> {
   const data = await fetchJson(`/api/routes/${segment(routeId)}`, 'Impossibile aggiornare la via.', {
     method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(input),
   }, READ_POLICY);
@@ -284,6 +295,7 @@ export function parseZone(value: unknown): Zone | null {
 export function parseRouteSummary(value: unknown): RouteSummary | null {
   const row = record(value);
   if (!row || !isEntityId(row.id) || !isEntityId(row.zoneId) || !isText(row.name) || typeof row.description !== 'string'
+    || !(row.chainNumber === undefined || isChainNumber(row.chainNumber))
     || !isStatus(row.status) || !isRevisionNumber(row.currentRevision)
     || !(row.previewUrl === null || isApiResourcePath(row.previewUrl)) || !isCount(row.holdCount)
     || !isTimestamp(row.createdAt) || !isTimestamp(row.updatedAt)) return null;
@@ -294,7 +306,8 @@ export function parseRouteSummary(value: unknown): RouteSummary | null {
     openRevision = { number: open.number, status: open.status };
   }
   return {
-    id: row.id, zoneId: row.zoneId, name: row.name, description: row.description, status: row.status, openRevision,
+    id: row.id, zoneId: row.zoneId, name: row.name, description: row.description,
+    chainNumber: (row.chainNumber as string | undefined) ?? '', status: row.status, openRevision,
     currentRevision: row.currentRevision, previewUrl: row.previewUrl as string | null, holdCount: row.holdCount as number,
     createdAt: row.createdAt as string, updatedAt: row.updatedAt as string,
   };
@@ -410,6 +423,11 @@ function record(value: unknown): Record<string, unknown> | null {
 /** Testo non vuoto di lunghezza ragionevole. */
 function isText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= 2000;
+}
+
+/** Numero della catena: testo eventualmente vuoto entro il limite del backend. */
+function isChainNumber(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_CHAIN_NUMBER_LENGTH;
 }
 
 /** Intero non negativo. */

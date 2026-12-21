@@ -140,7 +140,7 @@ public sealed class RouteApiIntegrationTests : IAsyncLifetime
 
         using (var document = JsonDocument.Parse(await created.Content.ReadAsStringAsync()))
         {
-            Assert.Equal(new[] { "createdAt", "currentRevision", "description", "holdCount", "id", "name", "openRevision",
+            Assert.Equal(new[] { "chainNumber", "createdAt", "currentRevision", "description", "holdCount", "id", "name", "openRevision",
                     "previewUrl", "revisions", "status", "updatedAt", "zoneId" },
                 document.RootElement.EnumerateObject().Select(item => item.Name).Order().ToArray());
             Assert.Equal("InCorso", document.RootElement.GetProperty("status").GetString());
@@ -169,6 +169,48 @@ public sealed class RouteApiIntegrationTests : IAsyncLifetime
         await AssertErrorAsync(await client.PostAsJsonAsync($"/api/zones/{Guid.NewGuid():N}/routes", new { name = "Via" }), 404);
         await AssertErrorAsync(await client.GetAsync($"/api/routes/{route.Id}/revisions/2"), 404);
         await AssertErrorAsync(await client.GetAsync($"/api/routes/{route.Id}/revisions/0"), 404);
+    }
+
+    [Fact]
+    public async Task ChainNumber_IsOptionalTrimmedAndLimited()
+    {
+        var zone = await CreateZoneAsync("Zona");
+        var plain = await CreateRouteAsync(zone.Id);
+        Assert.Equal(string.Empty, plain.ChainNumber);
+
+        using var created = await client.PostAsJsonAsync($"/api/zones/{zone.Id}/routes", new { name = "Via", description = "", chainNumber = " 12A " });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var route = (await created.Content.ReadFromJsonAsync<RouteDetail>(Json))!;
+        Assert.Equal("12A", route.ChainNumber);
+        Assert.Equal("12A", (await client.GetFromJsonAsync<RouteSummary[]>($"/api/zones/{zone.Id}/routes", Json))!
+            .Single(item => item.Id == route.Id).ChainNumber);
+
+        using var updated = await client.PutAsJsonAsync($"/api/routes/{route.Id}", new { name = "Via", description = "", chainNumber = new string('9', 20) });
+        Assert.Equal(new string('9', 20), (await updated.Content.ReadFromJsonAsync<RouteDetail>(Json))!.ChainNumber);
+        // Un aggiornamento senza il campo lo azzera: il client invia sempre tutti i dati anagrafici.
+        using var cleared = await client.PutAsJsonAsync($"/api/routes/{route.Id}", new { name = "Via", description = "" });
+        Assert.Equal(string.Empty, (await cleared.Content.ReadFromJsonAsync<RouteDetail>(Json))!.ChainNumber);
+
+        var tooLong = await AssertErrorAsync(
+            await client.PutAsJsonAsync($"/api/routes/{route.Id}", new { name = "Via", description = "", chainNumber = new string('9', 21) }), 400);
+        Assert.Contains("catena", tooLong.Message);
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync($"/api/zones/{zone.Id}/routes", new { name = "Via", chainNumber = new string('9', 21) }), 400);
+    }
+
+    [Fact]
+    public async Task ChainNumber_IsEmptyForRoutesSavedBeforeItsIntroduction()
+    {
+        var zone = await CreateZoneAsync("Zona");
+        using var created = await client.PostAsJsonAsync($"/api/zones/{zone.Id}/routes", new { name = "Storica", description = "", chainNumber = "7" });
+        var route = (await created.Content.ReadFromJsonAsync<RouteDetail>(Json))!;
+        var file = Path.Combine(factory.RouteStorageRoot, "zones", zone.Id, "routes", route.Id, "route.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
+        Assert.True(node.Remove("chainNumber"));
+        await File.WriteAllTextAsync(file, node.ToJsonString());
+
+        var legacy = await GetRouteAsync(route.Id);
+        Assert.Equal(("Storica", string.Empty), (legacy.Name, legacy.ChainNumber));
     }
 
     [Fact]

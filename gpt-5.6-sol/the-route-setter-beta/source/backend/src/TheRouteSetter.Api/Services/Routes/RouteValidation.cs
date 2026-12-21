@@ -14,6 +14,9 @@ public static partial class RouteValidation
     /// <summary>Lunghezza massima della descrizione dopo il trim.</summary>
     public const int MaxDescriptionLength = 2000;
 
+    /// <summary>Lunghezza massima del numero della catena dopo il trim.</summary>
+    public const int MaxChainNumberLength = 20;
+
     /// <summary>Numero massimo di prese in una revisione.</summary>
     public const int MaxHolds = 500;
 
@@ -46,6 +49,20 @@ public static partial class RouteValidation
         }
 
         return (trimmedName, trimmedDescription);
+    }
+
+    /// <summary>
+    /// Normalizza il numero della catena, facoltativo: null diventa stringa vuota.
+    /// </summary>
+    public static string NormalizeChainNumber(string? chainNumber)
+    {
+        var trimmed = chainNumber?.Trim() ?? string.Empty;
+        if (trimmed.Length > MaxChainNumberLength)
+        {
+            throw RouteOperationException.BadRequest("Il numero della catena puo contenere al massimo 20 caratteri.");
+        }
+
+        return trimmed;
     }
 
     /// <summary>

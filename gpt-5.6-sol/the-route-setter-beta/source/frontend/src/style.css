@@ -80,6 +80,10 @@ h3 { font-size: 1.05rem; }
 .topbar-actions button.toggle[aria-pressed='true']::before { content: '● '; }
 .route-context { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .55rem; margin: .3rem 0 0; color: #b7c2ba; font-size: .74rem; }
 .route-context-name { color: #eef1e9; font-weight: 700; }
+.route-context .chain-badge { font-size: .68rem; }
+.chain-badge[hidden] { display: none; }
+.link-button { padding: 0; border: 0; color: #e6a25c; background: none; font-size: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.link-button:disabled { color: #89958e; text-decoration: none; }
 .save-state { padding: .1rem .45rem; border-radius: 999px; color: #9fd7b3; background: rgb(76 144 101 / 16%); }
 .save-state[data-save-state='dirty'], .save-state[data-save-state='error'] { color: #ffd79a; background: rgb(214 140 60 / 22%); }
 .save-state[data-save-state='dirty']::before, .save-state[data-save-state='error']::before { content: '● '; }
@@ -132,20 +136,29 @@ h3 { font-size: 1.05rem; }
 .home-choice p { margin: 0; color: #b7c2ba; line-height: 1.45; }
 .home-choice .button-link { justify-self: start; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1rem; }
+/* Le zone sono poche: schede piu grandi. */
+.card-grid-zones { grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 1.25rem; }
+.card-grid-zones .card-title { font-size: 1.35rem; }
+.card-grid-zones .card-create { min-height: 20rem; }
 .card { display: grid; grid-template-rows: auto 1fr; overflow: hidden; min-width: 0; padding: 0; border: 1px solid #35423c; border-radius: .55rem; color: inherit; background: #19221e; box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / 16%); font: inherit; text-align: left; text-decoration: none; cursor: pointer; transition: border-color .15s, transform .15s; }
 .card:hover, .card:focus-visible { border-color: #e6a25c; transform: translateY(-2px); outline: none; }
 .card-media { display: grid; aspect-ratio: 4 / 3; place-items: center; overflow: hidden; color: #6f7c75; background: linear-gradient(145deg, #202b26, #111714); font-size: .8rem; }
-.card-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Foto di zona e miniature intere, centrate nello spazio della scheda anche se piccole o di altre proporzioni. */
+.card-media img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
 .card-body { display: grid; gap: .4rem; align-content: start; padding: .8rem .9rem 1rem; min-width: 0; }
 .card-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
 .card-title { font-family: Georgia, serif; font-size: 1.1rem; overflow-wrap: anywhere; }
 .card-text { display: -webkit-box; margin: 0; overflow: hidden; color: #b7c2ba; font-size: .85rem; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .card-meta { margin: 0; color: #89958e; font-size: .78rem; }
+.zone-card { grid-template-rows: 1fr auto; cursor: default; }
+.zone-card:hover, .zone-card:focus-within { transform: none; }
+.card-link { display: grid; grid-template-rows: auto 1fr; min-width: 0; color: inherit; text-decoration: none; }
+.card-link:focus-visible { outline: 2px solid #e6a25c; outline-offset: -2px; }
+.card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; padding: 0 .9rem .9rem; }
+.chain-badge { justify-self: start; padding: .15rem .5rem; border: 1px solid #5c6962; border-radius: 999px; color: #ffd79a; background: #27312c; font-size: .72rem; font-weight: 700; letter-spacing: .02em; }
 .card-create { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; min-height: 14rem; padding: 1.25rem; border-style: dashed; background: #121a16; text-align: center; }
 .registry .card-create { border: 1px dashed #56645c; color: #eef1e9; background: #121a16; font-weight: 400; }
 .card-create-icon { display: grid; width: 2.6rem; height: 2.6rem; place-items: center; border: 1px solid #e6a25c; border-radius: 50%; color: #e6a25c; font-size: 1.6rem; }
-.zone-summary { display: grid; grid-template-columns: minmax(10rem, 18rem) 1fr; gap: .4rem 1.25rem; align-items: start; margin-top: 1.2rem; }
-.zone-summary .card-media { grid-row: span 3; border: 1px solid #35423c; border-radius: .55rem; }
 .route-status-line { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1.2rem; }
 .revision-list { display: grid; gap: 1rem; }
 .revision-card { display: grid; grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr); overflow: hidden; border: 1px solid #35423c; border-radius: .55rem; background: #19221e; }
@@ -173,7 +186,7 @@ h3 { font-size: 1.05rem; }
 .new-zone-fields[hidden] { display: none; }
 .new-zone-fields legend { padding: 0 .35rem; color: #e6a25c; font-size: .8rem; }
 .photo-preview { display: grid; width: min(16rem, 100%); aspect-ratio: 4 / 3; place-items: center; overflow: hidden; border: 1px solid #35423c; border-radius: .45rem; color: #6f7c75; background: #111714; font-size: .8rem; }
-.photo-preview img { width: 100%; height: 100%; object-fit: cover; }
+.photo-preview img { width: 100%; height: 100%; object-fit: contain; }
 .form-error { min-height: 1.1rem; margin: 0; color: #ffb4aa; font-size: .85rem; }
 .app-fallback-notice { position: fixed; right: 1rem; bottom: 1rem; z-index: 10; max-width: 24rem; margin: 0; padding: .7rem .9rem; border-radius: .45rem; color: #ffd9d4; background: rgb(84 42 38 / 92%); }
 .app-fallback-notice:empty { display: none; }
@@ -183,8 +196,7 @@ h3 { font-size: 1.05rem; }
   .topbar-actions { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
   .topbar-actions button { flex-shrink: 0; }
   .route-context { font-size: .68rem; }
-  .zone-summary, .revision-card { grid-template-columns: 1fr; }
-  .zone-summary .card-media { grid-row: auto; }
+  .revision-card { grid-template-columns: 1fr; }
   .scene-status { grid-column: 2; grid-row: 1; max-width: 9rem; text-align: right; }
   .workspace-body { grid-template-columns: 8.75rem minmax(0, 1fr); }
   .catalog { padding: .65rem; }

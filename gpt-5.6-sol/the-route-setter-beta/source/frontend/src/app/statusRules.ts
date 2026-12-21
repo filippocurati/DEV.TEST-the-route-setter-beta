@@ -94,6 +94,20 @@ export function routeActions(route: Pick<RouteDetail, 'revisions'>): RouteAction
   };
 }
 
+/**
+ * Revisione da aprire nell'editor dalla scheda di una via: quella aperta (in corso o completata)
+ * se esiste, altrimenti quella che determina lo stato della via (montata o ultima).
+ */
+export function editorRevisionOf(route: { readonly openRevision: { readonly number: number } | null; readonly currentRevision: number }): number {
+  return route.openRevision?.number ?? route.currentRevision;
+}
+
+/** Etichetta del numero della catena, oppure null se la via non lo indica. */
+export function chainLabel(chainNumber: string): string | null {
+  const value = chainNumber.trim();
+  return value ? `Catena ${value}` : null;
+}
+
 /** Una via smontata (nessuna revisione montata o aperta) appartiene allo storico della zona. */
 export function isHistorical(route: { readonly status: RevisionStatus; readonly openRevision: unknown }): boolean {
   return route.status === 'Smontata' && !route.openRevision;

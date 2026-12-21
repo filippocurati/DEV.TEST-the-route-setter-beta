@@ -85,7 +85,7 @@ Introdotta da `DEC-033`. I servizi sono `ZonesController` e `RoutesController` s
 | Oggetto | Campi |
 |---|---|
 | Zona | `id`, `name` (1..80 caratteri dopo trim), `description` (0..2000), `photoUrl` o null, `routeCount`, `createdAt`, `updatedAt`. |
-| Sommario via | `id`, `zoneId`, `name`, `description`, `status`, `openRevision` (`number`, `status`) o null, `currentRevision`, `previewUrl` o null, `holdCount`, `createdAt`, `updatedAt`. |
+| Sommario via | `id`, `zoneId`, `name`, `description`, `chainNumber` (0..20 caratteri dopo trim, stringa vuota se assente; vie salvate prima del campo restituite con stringa vuota), `status`, `openRevision` (`number`, `status`) o null, `currentRevision`, `previewUrl` o null, `holdCount`, `createdAt`, `updatedAt`. |
 | Dettaglio via | Sommario piu `revisions[]` con `number`, `status`, `version`, `holdCount`, `previewUrl`, `supersededBy`, `createdAt`, `updatedAt`, `statusHistory[]` (`status`, `at`). |
 | Revisione | `routeId`, `number`, `status`, `version`, date, `statusHistory`, `supersededBy`, `camera` (`position`, `target`) o null, `holds[]`. |
 | Presa salvata | `holdId` (`HoldN`, unico nella revisione), `physicalState` (`detached`/`attached`), `position[3]`, `rotation[4]` (quaternione x,y,z,w), `attachmentNormal[3]`/`contactPoint[3]`/`contactFeatureId` o null, `twistRadians`. Numeri finiti, massimo 500 prese; altrimenti 400. |
@@ -99,6 +99,8 @@ Regole applicate dal server, con 409 e messaggio italiano sicuro in caso di viol
 - solo una revisione `InCorso` accetta contenuto e anteprima;
 - nuova revisione solo da una via con revisione `Montata` e senza revisioni aperte: nasce `InCorso` copiando contenuto e anteprima della montata;
 - eliminazione di vie mai montate, di revisioni aperte con numero maggiore di 1 e di zone senza vie.
+
+Creazione e modifica di una via (`POST /api/zones/{zoneId}/routes`, `PUT /api/routes/{routeId}`) accettano `name`, `description` e `chainNumber` opzionale: assente o null vale stringa vuota, oltre 20 caratteri risponde 400; il PUT sostituisce tutti e tre i dati.
 
 Concorrenza ottimistica: ogni PUT di contenuto e ogni cambio di stato richiedono `expectedVersion`; la `version` della revisione aumenta di 1 a ogni scrittura del contenuto e a ogni cambio di stato, non al PUT dell'anteprima. Ordine dei controlli sul contenuto: 404, 400, 409 di stato, 409 di versione. Limiti: contenuto 2 MB, anteprima JPEG 1 MB, foto zona JPEG/PNG/WebP 10 MB con tipo verificato dai magic byte (400 se non riconosciuto, 413 oltre il limite). PUT foto restituisce la zona aggiornata, PUT anteprima il sommario della revisione.
 

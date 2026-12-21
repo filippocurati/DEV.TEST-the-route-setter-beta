@@ -49,7 +49,8 @@ public sealed record ZoneResponse(
 /// </summary>
 /// <param name="Name">Nome obbligatorio, da 1 a 80 caratteri dopo il trim.</param>
 /// <param name="Description">Descrizione facoltativa, fino a 2000 caratteri.</param>
-public sealed record RouteWriteRequest(string? Name, string? Description);
+/// <param name="ChainNumber">Numero della catena facoltativo, fino a 20 caratteri (ad esempio "12" o "12A").</param>
+public sealed record RouteWriteRequest(string? Name, string? Description, string? ChainNumber = null);
 
 /// <summary>
 /// Revisione aperta diversa da quella che determina lo stato della via.
@@ -79,6 +80,7 @@ public sealed record StatusChange(RevisionStatus Status, DateTimeOffset At);
 /// <param name="HoldCount">Numero di prese della stessa revisione usata per l'anteprima.</param>
 /// <param name="CreatedAt">Istante di creazione (UTC).</param>
 /// <param name="UpdatedAt">Ultima modifica della via o di una sua revisione (UTC).</param>
+/// <param name="ChainNumber">Numero della catena, stringa vuota se non indicato.</param>
 public sealed record RouteSummary(
     string Id,
     string ZoneId,
@@ -90,7 +92,8 @@ public sealed record RouteSummary(
     string? PreviewUrl,
     int HoldCount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string ChainNumber = "");
 
 /// <summary>
 /// Riepilogo di una revisione nel dettaglio via.
@@ -130,6 +133,7 @@ public sealed record RevisionSummary(
 /// <param name="CreatedAt">Istante di creazione (UTC).</param>
 /// <param name="UpdatedAt">Ultima modifica della via o di una sua revisione (UTC).</param>
 /// <param name="Revisions">Revisioni in ordine di numero.</param>
+/// <param name="ChainNumber">Numero della catena, stringa vuota se non indicato.</param>
 public sealed record RouteDetail(
     string Id,
     string ZoneId,
@@ -142,7 +146,8 @@ public sealed record RouteDetail(
     int HoldCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<RevisionSummary> Revisions);
+    IReadOnlyList<RevisionSummary> Revisions,
+    string ChainNumber = "");
 
 /// <summary>
 /// Posizione della camera salvata con la revisione.

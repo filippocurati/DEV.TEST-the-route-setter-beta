@@ -201,3 +201,20 @@ Limiti noti e punti aperti:
 | Regola provvisoria sulle prese condivise | Lo stesso modello `HoldN` puo stare su piu vie; da rivalutare quando sara definito il vincolo sui set di prese (`DEC-033`) |
 | Ombre e compenetrazioni | Limitate alle revisioni `Completata`/`Montata` della stessa zona; lo stesso modello in due vie e trattato come due oggetti fisici distinti |
 | Verifiche non eseguite | Chrome Stable, Edge, Firefox, layout su dispositivi mobili reali, deploy di produzione con permessi della cartella dati, benchmark prestazionale con l'anagrafica |
+
+### Revisione Del 2026-12-21: Numero Catena, Schede E Accesso Diretto All'Editor
+
+Richiesta dell'utente nello stesso perimetro di `DEC-033`; requisiti `REQ-VIE-003`, `REQ-VIE-007` e `REQ-VIE-008` aggiornati, nessun nuovo ID.
+
+- backend: campo `chainNumber` facoltativo della via (massimo 20 caratteri dopo trim, 400 oltre), stringa vuota per le vie salvate prima del campo;
+- frontend: numero catena in nuova via, dettaglio, schede ed editor; schede delle zone piu grandi con `Modifica` ed `Elimina`; pagina della zona ridotta a titolo e vie; foto e miniature intere e centrate (`object-fit: contain`); la scheda di una via apre l'editor; nell'editor `Dati via`, `Torna alla zona`, `Revisioni` e `Riapri` sulle revisioni completate; dopo il completamento l'editor resta sulla revisione in sola lettura;
+- test: Vitest `tests/api/routeApi.test.ts` e `tests/app/statusRules.test.ts`, integrazione backend `RouteApiIntegrationTests.cs` (numero catena), E2E `anagrafica.spec.ts` e `route-editor.spec.ts` adeguati e ampliati.
+
+Esiti eseguiti dall'agente il 2026-12-21 sulla workstation di sviluppo (Chromium Playwright headless, asset locali):
+
+| Verifica | Esito |
+|---|---|
+| `dotnet test` (output in cartella separata, il backend in esecuzione bloccava `bin`) | `238` test: `237` superati; `ConvexHullGeometryTests.SharpGltfVertexReader_ReadsRealHoldModel` fallisce solo perche la cartella di output fuori dal repository non permette di trovare il GLB risalendo le directory |
+| Vitest | `729` test: `682` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
+| `npm run build`, `test:docs`, `test:traceability` | Superati |
+| E2E `anagrafica.spec.ts` e `route-editor.spec.ts` (porte alternative) | `10/10` superati |

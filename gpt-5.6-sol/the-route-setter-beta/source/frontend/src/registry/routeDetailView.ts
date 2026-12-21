@@ -14,7 +14,7 @@ import { httpStatusOf } from '../api/http';
 import { confirmDialog, nameDescriptionDialog } from '../app/dialogs';
 import { button, el, formatDateTime, plural } from '../app/dom';
 import { formatRoute } from '../app/router';
-import { revisionActions, routeActions, STATUS_LABELS, type ActionRule } from '../app/statusRules';
+import { chainLabel, revisionActions, routeActions, STATUS_LABELS, type ActionRule } from '../app/statusRules';
 import type { AppView, ViewContext } from '../app/view';
 import { toAppError } from '../errors/AppError';
 import { cardMedia, createRegistryPage, link, placeholderText, statusBadge } from './registryPage';
@@ -66,7 +66,9 @@ export function mountRouteDetailView(container: HTMLElement, routeId: string, co
       ruleButton('Elimina via', actions.remove, () => void removeRoute(), 'danger', { deleteRoute: '' }),
     );
 
+    const chain = chainLabel(detail.chainNumber);
     const status = el('div', { className: 'route-status-line' }, [
+      chain ? el('span', { className: 'chain-badge', text: chain, dataset: { chainNumber: detail.chainNumber } }) : null,
       el('span', { text: 'Stato della via:' }),
       statusBadge(detail.status),
       detail.openRevision
@@ -175,7 +177,7 @@ export function mountRouteDetailView(container: HTMLElement, routeId: string, co
     }, 'Impossibile creare la nuova revisione.');
   }
 
-  /** Modifica nome e descrizione della via. */
+  /** Modifica nome, numero della catena e descrizione della via. */
   async function editRoute(): Promise<void> {
     if (!route) return;
     const current = route;
@@ -183,9 +185,12 @@ export function mountRouteDetailView(container: HTMLElement, routeId: string, co
       title: 'Modifica via',
       submitLabel: 'Salva dati',
       initial: { name: current.name, description: current.description },
+      chainNumber: { initial: current.chainNumber },
       onSubmit: async (values) => {
         try {
-          const updated = await updateRoute(current.id, { name: values.name, description: values.description });
+          const updated = await updateRoute(current.id, {
+            name: values.name, description: values.description, chainNumber: values.chainNumber,
+          });
           if (!disposed) {
             render(updated);
             page.show('Dati della via aggiornati.');

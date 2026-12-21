@@ -36,6 +36,8 @@ export interface RouteDetailJson {
   readonly id: string;
   readonly zoneId: string;
   readonly name: string;
+  readonly description: string;
+  readonly chainNumber: string;
   readonly status: string;
   readonly previewUrl: string | null;
   readonly revisions: ReadonlyArray<{ readonly number: number; readonly status: string; readonly version: number; readonly supersededBy: number | null; readonly previewUrl: string | null }>;

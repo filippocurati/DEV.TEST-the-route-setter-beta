@@ -1,4 +1,4 @@
-import { validateZonePhoto } from '../api/routeApi';
+import { MAX_CHAIN_NUMBER_LENGTH, validateZonePhoto } from '../api/routeApi';
 import { button, el } from './dom';
 
 /** Scelta proposta da un dialogo di conferma. */
@@ -22,6 +22,8 @@ export interface NameDescriptionValues {
   readonly name: string;
   readonly description: string;
   readonly photo: File | null;
+  /** Numero della catena; stringa vuota se il campo non e previsto o non e compilato. */
+  readonly chainNumber: string;
 }
 
 /** Configurazione del modulo nome/descrizione, con foto facoltativa. */
@@ -29,6 +31,8 @@ export interface NameDescriptionDialogOptions {
   readonly title: string;
   readonly submitLabel: string;
   readonly initial?: { readonly name: string; readonly description: string };
+  /** Se presente, mostra il campo "Numero catena" con il valore iniziale (dati di una via). */
+  readonly chainNumber?: { readonly initial: string };
   /** Se presente, mostra il campo foto con l'eventuale anteprima corrente. */
   readonly photo?: { readonly currentUrl: string | null };
   /** Esegue il salvataggio; restituisce un messaggio d'errore da mostrare, oppure null per chiudere. */
@@ -120,10 +124,16 @@ export function nameDescriptionDialog(options: NameDescriptionDialogOptions): Pr
     const description = el('textarea', { attrs: { name: 'description', maxlength: '2000', rows: '3' } });
     description.value = options.initial?.description ?? '';
     const error = el('p', { className: 'form-error', attrs: { 'aria-live': 'assertive' }, dataset: { formError: '' } });
-    form.append(
-      el('label', {}, ['Nome', name]),
-      el('label', {}, ['Descrizione', description]),
-    );
+    form.append(el('label', {}, ['Nome', name]));
+    let chainInput: HTMLInputElement | null = null;
+    if (options.chainNumber) {
+      chainInput = el('input', {
+        attrs: { type: 'text', name: 'chainNumber', maxlength: String(MAX_CHAIN_NUMBER_LENGTH), autocomplete: 'off' },
+      });
+      chainInput.value = options.chainNumber.initial;
+      form.append(el('label', {}, ['Numero catena', chainInput]));
+    }
+    form.append(el('label', {}, ['Descrizione', description]));
 
     let photoInput: HTMLInputElement | null = null;
     if (options.photo) {
@@ -166,6 +176,7 @@ export function nameDescriptionDialog(options: NameDescriptionDialogOptions): Pr
           name: name.value.trim(),
           description: description.value.trim(),
           photo: photoInput?.files?.[0] ?? null,
+          chainNumber: chainInput?.value.trim() ?? '',
         };
         if (!values.name) {
           error.textContent = 'Il nome e obbligatorio.';

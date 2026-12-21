@@ -2,6 +2,7 @@ import {
   createRoute,
   createZone,
   fetchZones,
+  MAX_CHAIN_NUMBER_LENGTH,
   uploadZonePhoto,
   validateZonePhoto,
   type Zone,
@@ -86,12 +87,16 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
     });
 
     const routeName = el('input', { attrs: { type: 'text', name: 'routeName', maxlength: '80', required: '', autocomplete: 'off' } });
+    const chainNumber = el('input', {
+      attrs: { type: 'text', name: 'chainNumber', maxlength: String(MAX_CHAIN_NUMBER_LENGTH), autocomplete: 'off' },
+    });
     const routeDescription = el('textarea', { attrs: { name: 'routeDescription', maxlength: '2000', rows: '3' } });
     const submit = el('button', { text: 'Crea la via e inizia a tracciare', attrs: { type: 'submit' } });
     form.append(
       el('label', {}, ['Zona', zoneSelect]),
       newZoneFields,
       el('label', {}, ['Nome della via', routeName]),
+      el('label', {}, ['Numero catena', chainNumber]),
       el('label', {}, ['Descrizione della via', routeDescription]),
       error,
       el('div', { className: 'dialog-actions' }, [submit]),
@@ -132,7 +137,9 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
               }
             }
           }
-          const route = await createRoute(zoneId, { name, description: routeDescription.value.trim() });
+          const route = await createRoute(zoneId, {
+            name, description: routeDescription.value.trim(), chainNumber: chainNumber.value.trim(),
+          });
           if (disposed) return;
           context.navigate({ view: 'editor', routeId: route.id, revision: 1 }, { flash: `Via "${route.name}" creata.` });
         } catch (failure) {

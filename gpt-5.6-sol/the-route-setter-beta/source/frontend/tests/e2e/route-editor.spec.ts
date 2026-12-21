@@ -220,7 +220,7 @@ test('modifiche non salvate: indicatore, conferma all\'uscita, beforeunload e co
   await expect(saveState).toHaveAttribute('data-save-state', 'dirty');
 
   // Uscita dalla vista: conferma esplicita, "Resta" annulla la navigazione.
-  await page.getByRole('button', { name: 'Torna alla via' }).click();
+  await page.getByRole('button', { name: 'Torna alla zona' }).click();
   const dialog = page.getByRole('dialog', { name: 'Modifiche non salvate' });
   await expect(dialog).toBeVisible();
   await screenshot(page, '12-conferma-uscita');
@@ -253,9 +253,10 @@ test('modifiche non salvate: indicatore, conferma all\'uscita, beforeunload e co
   expect((await revisionHoldsApi(page.request, route.id, 1)).map((hold) => hold.holdId)).toEqual(['Hold3']);
 
   // Uscita senza salvare.
-  await page.getByRole('button', { name: 'Torna alla via' }).click();
+  await page.getByRole('button', { name: 'Torna alla zona' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Esci senza salvare' }).click();
-  await expect(page.locator('[data-registry-view="route"]')).toBeVisible();
+  await expect(page.locator('[data-registry-view="zone"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: zone.name })).toBeVisible();
   expect(await page.evaluate(() => window.__ROUTE_SETTER_SCENE__)).toBeUndefined();
 });
 
@@ -295,7 +296,7 @@ test('uscire e rientrare nell\'editor rilascia e ricrea scena, listener e catalo
     // Escape e gestito una sola volta: nessun listener residuo delle aperture precedenti.
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-catalog-feedback]')).toHaveText('Interazione annullata e presa deselezionata.');
-    await page.getByRole('button', { name: 'Torna alla via' }).click();
+    await page.getByRole('button', { name: 'Revisioni' }).click();
     await expect(page.locator('[data-registry-view="route"]')).toBeVisible();
     await expect(page.locator('canvas')).toHaveCount(0);
     expect(await page.evaluate(() => window.__ROUTE_SETTER_SCENE__)).toBeUndefined();
