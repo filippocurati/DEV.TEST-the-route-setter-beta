@@ -37,19 +37,19 @@ public sealed class HoldSetsController : ControllerBase
     public ActionResult<IReadOnlyList<HoldSet>> GetSets() => Ok(holdSets.GetSets());
 
     /// <summary>
-    /// Crea un set vuoto con descrizione (1..200 caratteri) e colore #RRGGBB.
+    /// Crea un set vuoto con nome (1..80 caratteri), descrizione facoltativa (fino a 500) e colore #RRGGBB.
     /// </summary>
     [HttpPost]
     [ProducesResponseType<HoldSet>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<HoldSet>> CreateSet([FromBody] HoldSetRequest request, CancellationToken cancellationToken)
     {
-        if (!HoldSetRules.TryNormalize(request, out var description, out var color))
+        if (!HoldSetRules.TryNormalize(request, out var name, out var description, out var color))
         {
             return BadRequest();
         }
 
-        var set = await holdSets.CreateSetAsync(description, color, cancellationToken);
+        var set = await holdSets.CreateSetAsync(name, description, color, cancellationToken);
         return CreatedAtAction(nameof(GetSet), new { setId = set.Id }, set);
     }
 
@@ -64,7 +64,7 @@ public sealed class HoldSetsController : ControllerBase
         holdSets.GetSet(setId) is { } set ? Ok(set) : NotFound();
 
     /// <summary>
-    /// Aggiorna descrizione e colore di un set.
+    /// Aggiorna nome, descrizione e colore di un set; le prese non vengono modificate.
     /// </summary>
     [HttpPut("{setId}")]
     [ProducesResponseType<HoldSet>(StatusCodes.Status200OK)]
@@ -75,12 +75,12 @@ public sealed class HoldSetsController : ControllerBase
         [FromBody] HoldSetRequest request,
         CancellationToken cancellationToken)
     {
-        if (!HoldSetRules.TryNormalize(request, out var description, out var color))
+        if (!HoldSetRules.TryNormalize(request, out var name, out var description, out var color))
         {
             return BadRequest();
         }
 
-        var set = await holdSets.UpdateSetAsync(setId, description, color, cancellationToken);
+        var set = await holdSets.UpdateSetAsync(setId, name, description, color, cancellationToken);
         return set is null ? NotFound() : Ok(set);
     }
 
@@ -114,7 +114,9 @@ public sealed class HoldSetsController : ControllerBase
         holdSets.GetHoldStatuses(setId) is { } statuses ? Ok(statuses) : NotFound();
 
     /// <summary>
-    /// Carica una presa nel set: campo file model (GLB 2.0, massimo 50 MB) e campo file preview facoltativo (PNG, massimo 5 MB).
+    /// Carica una presa nel set: campo file model (GLB 2.0, massimo 50 MB), campo file preview facoltativo (PNG, massimo 5 MB),
+    /// campi testo type e anchoring obbligatori (codici di GET /api/hold-options), name facoltativo (1..80 caratteri,
+    /// predefinito il nome del file senza estensione) e color facoltativo (#RRGGBB, colore rilevato della presa).
     /// La presa riceve il primo numero libero e il collider viene generato in background.
     /// </summary>
     [HttpPost("{setId}/holds")]
@@ -128,6 +130,10 @@ public sealed class HoldSetsController : ControllerBase
         string setId,
         IFormFile? model,
         IFormFile? preview,
+        [FromForm] string? type,
+        [FromForm] string? anchoring,
+        [FromForm] string? name,
+        [FromForm] string? color,
         CancellationToken cancellationToken)
     {
         if (holdSets.GetSet(setId) is null)
@@ -136,15 +142,44 @@ public sealed class HoldSetsController : ControllerBase
         }
 
         if (!await IsValidModelAsync(model, cancellationToken)
-            || (preview is not null && !await IsValidPreviewAsync(preview, cancellationToken)))
+            || (preview is not null && !await IsValidPreviewAsync(preview, cancellationToken))
+            || !HoldSetRules.TryNormalizeUploadDetails(model!.FileName, name, type, anchoring, color, out var details))
         {
             return BadRequest();
         }
 
-        await using var modelStream = model!.OpenReadStream();
+        await using var modelStream = model.OpenReadStream();
         await using var previewStream = preview?.OpenReadStream();
-        var manifest = await holdSets.AddHoldAsync(setId, model.FileName, modelStream, previewStream, cancellationToken);
+        var manifest = await holdSets.AddHoldAsync(setId, model.FileName, modelStream, previewStream, details, cancellationToken);
         return manifest is null ? NotFound() : StatusCode(StatusCodes.Status201Created, manifest);
+    }
+
+    /// <summary>
+    /// Aggiorna l'anagrafica di una presa del set: nome (1..80 caratteri), tipologia e ancoraggio (codici di GET /api/hold-options).
+    /// Il colore rilevato al caricamento viene conservato.
+    /// </summary>
+    [HttpPut("{setId}/holds/{id}")]
+    [ProducesResponseType<HoldSetHoldManifest>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<HoldSetHoldManifest>> UpdateHold(
+        string setId,
+        string id,
+        [FromBody] HoldDetailsRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (holdSets.GetHoldModel(setId, id) is null)
+        {
+            return NotFound();
+        }
+
+        if (!HoldSetRules.TryNormalizeHoldDetails(request, out var name, out var type, out var anchoring))
+        {
+            return BadRequest();
+        }
+
+        var manifest = await holdSets.UpdateHoldDetailsAsync(setId, id, name, type, anchoring, cancellationToken);
+        return manifest is null ? NotFound() : Ok(manifest);
     }
 
     /// <summary>

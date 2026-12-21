@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Sorgente dei "Set prese" dimostrativi: scrive demo-sets/sets.json e demo-sets/<setId>/<nome>.spec.json.
+// Il manifest porta anche l'anagrafica: nome del set e, per ogni presa, nome leggibile e tipologia (CATALOG_TYPES);
+// l'ancoraggio lo ricava build-demo-sets.js dai fori reali della spec.
 // Uso (dalla cartella tools/hold-generator): node demo-sets/genera-spec.js
 // Dopo aver modificato questo file rigenera le spec e poi i modelli con: npm run build:demo-sets
 //
@@ -82,6 +84,7 @@ const faceted = (o) => ({
 const SETS = [
   {
     id: 'set-giallo',
+    name: 'Tecnico giallo',
     description: 'Giallo – tacche, liste e appoggi tecnici',
     color: '#F2C200',
     createdAt: '2026-12-01T09:00:00Z',
@@ -184,6 +187,7 @@ const SETS = [
   },
   {
     id: 'set-rosso',
+    name: 'Potenza rossa',
     description: 'Rosso – maniglioni, pinze e rovesci',
     color: '#D92B2B',
     createdAt: '2026-12-01T09:01:00Z',
@@ -293,6 +297,7 @@ const SETS = [
   },
   {
     id: 'set-blu',
+    name: 'Svasi blu',
     description: 'Blu – svasi, macro e forme tonde',
     color: '#2D6FD6',
     createdAt: '2026-12-01T09:02:00Z',
@@ -401,6 +406,7 @@ const SETS = [
   },
   {
     id: 'set-verde',
+    name: 'Volumi verdi',
     description: 'Verde – volumi sfaccettati e forme miste',
     color: '#2FA84F',
     createdAt: '2026-12-01T09:03:00Z',
@@ -506,6 +512,37 @@ const SETS = [
   },
 ];
 
+// ---------------------------------------------------------------- anagrafica
+/**
+ * Tipologia di catalogo di ogni presa (codici di src/catalog-options.js, allineati al backend), scelta
+ * in base alla forma: deterministica e coerente con il campo descrittivo holdType della spec.
+ */
+const CATALOG_TYPES = {
+  // set-giallo
+  'tacca-svasata': 'tacca', 'tacca-a-mezzaluna': 'tacca', 'lista-lunga': 'lista', 'lista-ondulata': 'lista',
+  'tacca-doppia': 'tacca', 'regletta-a-gradino': 'lista', 'appoggio-ovale': 'appoggio', 'appoggio-a-goccia': 'appoggio',
+  'tacca-laterale': 'laterale', 'tacca-a-terrazze': 'tacca', pinzetta: 'pinza', 'tacca-a-cucchiaio': 'tacca',
+  monodito: 'monodito', bidito: 'bidito', 'tacca-sfaccettata': 'tacca',
+  // set-rosso
+  'maniglione-classico': 'maniglione', 'maniglione-a-secchio': 'maniglione', 'maniglione-a-becco': 'maniglione',
+  'rovescio-largo': 'rovescio', 'rovescio-a-banana': 'rovescio', 'pinza-verticale': 'pinza', 'pinza-a-pera': 'pinza',
+  'pinza-a-dente': 'pinza', corno: 'corno', 'maniglione-laterale': 'laterale', 'ansa-doppia': 'maniglione',
+  mensola: 'maniglione', 'maniglione-a-tazza': 'maniglione', 'pinza-a-clessidra': 'pinza', 'rovescio-a-tasca': 'buco',
+  // set-blu
+  'svaso-tondo': 'svaso', 'svaso-a-cupola-piatta': 'svaso', 'svaso-a-goccia': 'svaso', 'svaso-inclinato': 'svaso',
+  'mezza-sfera': 'svaso', 'svaso-con-catino': 'macro', 'macro-ovale': 'macro', 'macro-a-nuvola': 'macro',
+  'svaso-a-sella': 'svaso', 'ciottolo-piatto': 'svaso', 'svaso-a-fagiolo': 'svaso', 'svaso-a-fasce': 'svaso',
+  pagnotta: 'svaso', 'svaso-a-conchiglia': 'svaso', 'bolla-doppia': 'svaso',
+  // set-verde
+  'volumetto-piramide': 'volume', 'volumetto-tetraedro': 'volume', 'volumetto-cuneo': 'volume', 'volumetto-tronco': 'volume',
+  'volumetto-a-tetto': 'volume', scheggia: 'volume', 'mensola-sfaccettata': 'lista', gemma: 'volume',
+  'pinza-sfaccettata': 'pinza', 'volumetto-asimmetrico': 'volume', 'macro-roccia': 'macro', 'presa-a-onda': 'svaso',
+  'presa-a-cresta': 'corno', 'volumetto-trapezio': 'volume', 'presa-a-fiore': 'maniglione',
+};
+
+/** Nome leggibile dal nome file: trattini in spazi e iniziale maiuscola (tacca-svasata -> Tacca svasata). */
+const displayName = (file) => file.charAt(0).toUpperCase() + file.slice(1).replace(/-/g, ' ');
+
 // ---------------------------------------------------------------- scrittura
 /** JSON leggibile: array di numeri (e array di array di numeri brevi) su una riga. */
 function toJson(value, indent = '') {
@@ -535,7 +572,11 @@ for (const s of SETS) {
     const spec = { description, holdType, size: rest.size, scale: rest.scale, color: s.color, shape: rest.shape, holes: rest.holes };
     fs.writeFileSync(path.join(dir, `${name}.spec.json`), `${toJson(spec)}\n`, 'utf8');
   }
-  manifest.sets.push({ id: s.id, description: s.description, color: s.color, createdAt: s.createdAt, holds: names });
+  const holds = names.map((file) => {
+    if (!CATALOG_TYPES[file]) throw new Error(`${s.id}/${file}: manca la tipologia in CATALOG_TYPES`);
+    return { file, name: displayName(file), type: CATALOG_TYPES[file] };
+  });
+  manifest.sets.push({ id: s.id, name: s.name, description: s.description, color: s.color, createdAt: s.createdAt, holds });
 }
 fs.writeFileSync(path.join(here, 'sets.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 console.log(`scritte ${SETS.reduce((n, s) => n + Object.keys(s.holds).length, 0)} spec in ${SETS.length} set`);

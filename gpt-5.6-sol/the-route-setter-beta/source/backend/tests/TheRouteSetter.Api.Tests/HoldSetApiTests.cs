@@ -44,10 +44,11 @@ public sealed class HoldSetApiTests : IDisposable
             Assert.Equal("[]", await empty.Content.ReadAsStringAsync());
         }
 
-        using var created = await client.PostAsJsonAsync("/api/hold-sets", new { description = "  Prese gialle  ", color = "#ffcc00" });
+        using var created = await client.PostAsJsonAsync("/api/hold-sets", new { name = "  Tecnico giallo  ", description = "  Prese gialle  ", color = "#ffcc00" });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var set = (await created.Content.ReadFromJsonAsync<HoldSet>())!;
         Assert.Matches("^set-[0-9a-f]{12}$", set.Id);
+        Assert.Equal("Tecnico giallo", set.Name);
         Assert.Equal("Prese gialle", set.Description);
         Assert.Equal("#FFCC00", set.Color);
         Assert.Equal(0, set.HoldCount);
@@ -57,6 +58,7 @@ public sealed class HoldSetApiTests : IDisposable
         using (var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(SetsRoot, set.Id, "set.json"))))
         {
             Assert.Equal(set.Id, file.RootElement.GetProperty("id").GetString());
+            Assert.Equal("Tecnico giallo", file.RootElement.GetProperty("name").GetString());
             Assert.Equal("Prese gialle", file.RootElement.GetProperty("description").GetString());
             Assert.Equal("#FFCC00", file.RootElement.GetProperty("color").GetString());
             Assert.EndsWith("Z", file.RootElement.GetProperty("createdAt").GetString());
@@ -64,22 +66,23 @@ public sealed class HoldSetApiTests : IDisposable
 
         using (var raw = JsonDocument.Parse(await client.GetStringAsync($"/api/hold-sets/{set.Id}")))
         {
-            Assert.Equal(["id", "description", "color", "holdCount", "createdAt"],
+            Assert.Equal(["id", "name", "description", "color", "holdCount", "createdAt"],
                 raw.RootElement.EnumerateObject().Select(property => property.Name));
         }
 
-        using var updated = await client.PutAsJsonAsync($"/api/hold-sets/{set.Id}", new { description = "Blu", color = "#0000aa" });
+        using var updated = await client.PutAsJsonAsync($"/api/hold-sets/{set.Id}", new { name = "Svasi blu", color = "#0000aa" });
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var changed = (await updated.Content.ReadFromJsonAsync<HoldSet>())!;
-        Assert.Equal((set.Id, "Blu", "#0000AA", set.CreatedAt), (changed.Id, changed.Description, changed.Color, changed.CreatedAt));
+        Assert.Equal((set.Id, "Svasi blu", "", "#0000AA", set.CreatedAt),
+            (changed.Id, changed.Name, changed.Description, changed.Color, changed.CreatedAt));
 
         await Task.Delay(5);
         var second = await CreateSetAsync("Secondo");
         var list = (await client.GetFromJsonAsync<HoldSet[]>("/api/hold-sets"))!;
         Assert.Equal([set.Id, second], list.Select(item => item.Id));
-        Assert.Equal("Blu", list[0].Description);
+        Assert.Equal(("Svasi blu", ""), (list[0].Name, list[0].Description));
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync("/api/hold-sets/set-missing", new { description = "x", color = "#000000" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync("/api/hold-sets/set-missing", new { name = "x", color = "#000000" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/hold-sets/{set.Id}")).StatusCode);
         Assert.False(Directory.Exists(Path.Combine(SetsRoot, set.Id)));
         await AssertErrorAsync(await client.GetAsync($"/api/hold-sets/{set.Id}"), HttpStatusCode.NotFound);
@@ -88,14 +91,15 @@ public sealed class HoldSetApiTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{\"description\":\"\",\"color\":\"#FFFFFF\"}")]
-    [InlineData("{\"description\":\"   \",\"color\":\"#FFFFFF\"}")]
+    [InlineData("{\"name\":\"\",\"color\":\"#FFFFFF\"}")]
+    [InlineData("{\"name\":\"   \",\"color\":\"#FFFFFF\"}")]
     [InlineData("{\"color\":\"#FFFFFF\"}")]
-    [InlineData("{\"description\":\"ok\",\"color\":\"#FFF\"}")]
-    [InlineData("{\"description\":\"ok\",\"color\":\"red\"}")]
-    [InlineData("{\"description\":\"ok\",\"color\":\"#GGGGGG\"}")]
-    [InlineData("{\"description\":\"ok\"}")]
-    [InlineData("{\"description\":\"ok\",\"color\":\" #FFFFFF\"}")]
+    [InlineData("{\"description\":\"solo descrizione\",\"color\":\"#FFFFFF\"}")]
+    [InlineData("{\"name\":\"ok\",\"color\":\"#FFF\"}")]
+    [InlineData("{\"name\":\"ok\",\"color\":\"red\"}")]
+    [InlineData("{\"name\":\"ok\",\"color\":\"#GGGGGG\"}")]
+    [InlineData("{\"name\":\"ok\"}")]
+    [InlineData("{\"name\":\"ok\",\"color\":\" #FFFFFF\"}")]
     [InlineData("not json")]
     [InlineData("")]
     public async Task Sets_RejectInvalidBodies(string body)
@@ -107,10 +111,46 @@ public sealed class HoldSetApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Sets_DescriptionLengthLimit()
+    public async Task Sets_NameAndDescriptionLimits()
     {
-        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/hold-sets", new { description = new string('a', 200), color = "#123456" })).StatusCode);
-        await AssertErrorAsync(await client.PostAsJsonAsync("/api/hold-sets", new { description = new string('a', 201), color = "#123456" }), HttpStatusCode.BadRequest);
+        using (var created = await client.PostAsJsonAsync("/api/hold-sets", new { name = new string('n', 80), description = new string('a', 500), color = "#123456" }))
+        {
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var set = (await created.Content.ReadFromJsonAsync<HoldSet>())!;
+            Assert.Equal((80, 500), (set.Name.Length, set.Description.Length));
+        }
+
+        using (var noDescription = await client.PostAsJsonAsync("/api/hold-sets", new { name = "Senza descrizione", description = (string?)null, color = "#123456" }))
+        {
+            Assert.Equal(HttpStatusCode.Created, noDescription.StatusCode);
+            Assert.Equal("", (await noDescription.Content.ReadFromJsonAsync<HoldSet>())!.Description);
+        }
+
+        await AssertErrorAsync(await client.PostAsJsonAsync("/api/hold-sets", new { name = new string('n', 81), color = "#123456" }), HttpStatusCode.BadRequest);
+        await AssertErrorAsync(await client.PostAsJsonAsync("/api/hold-sets", new { name = "ok", description = new string('a', 501), color = "#123456" }), HttpStatusCode.BadRequest);
+        Assert.Equal(2, (await client.GetFromJsonAsync<HoldSet[]>("/api/hold-sets"))!.Length);
+    }
+
+    [Fact]
+    public async Task Discovery_LegacySetJsonWithoutNameUsesFallback()
+    {
+        var longDescription = new string('d', 90) + new string('e', 210);
+        WriteSet("set-lungo", $"{{\"id\":\"set-lungo\",\"description\":\"{longDescription}\",\"color\":\"#010203\",\"createdAt\":\"2026-01-01T00:00:00Z\"}}");
+        WriteSet("set-breve", "{\"id\":\"set-breve\",\"description\":\"  Gialle  \",\"color\":\"#010203\",\"createdAt\":\"2026-01-02T00:00:00Z\"}");
+        WriteSet("set-muto", "{\"id\":\"set-muto\",\"color\":\"#010203\",\"createdAt\":\"2026-01-03T00:00:00Z\"}");
+        WriteSet("set-nome-vuoto", "{\"id\":\"set-nome-vuoto\",\"name\":\"  \",\"description\":\"\",\"color\":\"#010203\",\"createdAt\":\"2026-01-04T00:00:00Z\"}");
+        WriteSet("set-nominato", "{\"id\":\"set-nominato\",\"name\":\" Nome \",\"description\":\"Altro\",\"color\":\"#010203\",\"createdAt\":\"2026-01-05T00:00:00Z\"}");
+
+        var sets = (await client.GetFromJsonAsync<HoldSet[]>("/api/hold-sets"))!;
+        Assert.Equal(
+            [("set-lungo", new string('d', 80), longDescription), ("set-breve", "Gialle", "Gialle"), ("set-muto", "set-muto", ""),
+             ("set-nome-vuoto", "set-nome-vuoto", ""), ("set-nominato", "Nome", "Altro")],
+            sets.Select(set => (set.Id, set.Name, set.Description)));
+
+        // L'aggiornamento persiste il nome sul set legacy.
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/hold-sets/set-muto", new { name = "Ora con nome", color = "#010203" })).StatusCode);
+        using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(SetsRoot, "set-muto", "set.json")));
+        Assert.Equal("Ora con nome", file.RootElement.GetProperty("name").GetString());
     }
 
     [Fact]
@@ -134,11 +174,12 @@ public sealed class HoldSetApiTests : IDisposable
 
         using var raw = JsonDocument.Parse(await client.GetStringAsync("/api/hold-sets/set-giallo/holds"));
         var first = raw.RootElement[0];
-        Assert.Equal(["id", "name", "previewUrl", "modelUrl", "colliderUrl", "colliderStatus", "optionalAssetUrls", "colliderFailureReason"],
+        Assert.Equal(["id", "name", "type", "anchoring", "color", "previewUrl", "modelUrl", "colliderUrl", "colliderStatus", "optionalAssetUrls", "colliderFailureReason"],
             first.EnumerateObject().Select(property => property.Name));
         var holds = raw.RootElement.Deserialize<HoldSetHoldManifest[]>(Web)!;
         Assert.Equal(["Hold2", "Hold10"], holds.Select(hold => hold.Id));
         Assert.Equal("due", holds[0].Name);
+        Assert.All(holds, hold => Assert.Equal(((string?)null, (string?)null, (string?)null), (hold.Type, hold.Anchoring, hold.Color)));
         Assert.Equal("/api/hold-sets/set-giallo/holds/Hold2/preview", holds[0].PreviewUrl);
         Assert.Equal("/api/hold-sets/set-giallo/holds/Hold2/model", holds[0].ModelUrl);
         Assert.Null(holds[1].PreviewUrl);
@@ -179,7 +220,8 @@ public sealed class HoldSetApiTests : IDisposable
         using var response = await client.PostAsync($"/api/hold-sets/{setId}/holds", Upload(model, "C:\\Users\\x\\Presa Gialla #1.glb", preview));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var hold = (await response.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!;
-        Assert.Equal(("Hold1", "Presa_Gialla__1"), (hold.Id, hold.Name));
+        Assert.Equal(("Hold1", "Presa Gialla #1"), (hold.Id, hold.Name));
+        Assert.Equal(("tacca", "bullone", (string?)null), (hold.Type, hold.Anchoring, hold.Color));
         Assert.Equal($"/api/hold-sets/{setId}/holds/Hold1/preview", hold.PreviewUrl);
         Assert.Equal($"/api/hold-sets/{setId}/holds/Hold1/model", hold.ModelUrl);
         Assert.Null(hold.ColliderUrl);
@@ -190,14 +232,18 @@ public sealed class HoldSetApiTests : IDisposable
         var directory = Path.Combine(SetsRoot, setId, "holds", "Hold1");
         Assert.Equal(model, File.ReadAllBytes(Path.Combine(directory, "Presa_Gialla__1.glb")));
         Assert.Equal(preview, File.ReadAllBytes(Path.Combine(directory, "PREV_Presa_Gialla__1.png")));
+        Assert.Equal(["PREV_Presa_Gialla__1.png", "Presa_Gialla__1.glb", "hold.json"],
+            Directory.GetFiles(directory).Select(Path.GetFileName).Order(StringComparer.Ordinal));
 
         using var second = await client.PostAsync($"/api/hold-sets/{setId}/holds", Upload(Glb(), "../../..\\evil.glb"));
         var secondHold = (await second.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!;
         Assert.Equal(("Hold2", "evil", (string?)null), (secondHold.Id, secondHold.Name, secondHold.PreviewUrl));
         using var third = await client.PostAsync($"/api/hold-sets/{setId}/holds", Upload(Glb(), "PREV_x.glb"));
-        Assert.Equal("hold-PREV_x", (await third.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!.Name);
+        Assert.Equal("PREV_x", (await third.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!.Name);
+        Assert.True(File.Exists(Path.Combine(SetsRoot, setId, "holds", "Hold3", "hold-PREV_x.glb")));
         using var fourth = await client.PostAsync($"/api/hold-sets/{setId}/holds", Upload(Glb(), "###.glb"));
-        Assert.Equal("model", (await fourth.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!.Name);
+        Assert.Equal("###", (await fourth.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!.Name);
+        Assert.True(File.Exists(Path.Combine(SetsRoot, setId, "holds", "Hold4", "model.glb")));
 
         Assert.Equal(["Hold1", "Hold2", "Hold3", "Hold4"],
             Directory.GetDirectories(Path.Combine(SetsRoot, setId, "holds")).Select(Path.GetFileName).Order());
@@ -329,8 +375,8 @@ public sealed class HoldSetApiTests : IDisposable
         var second = Png(128);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/Hold1/preview", PreviewForm(second))).StatusCode);
         Assert.Equal(second, await client.GetByteArrayAsync(hold.PreviewUrl));
-        Assert.Equal(["PREV_uno.png", "uno.glb"],
-            Directory.GetFiles(Path.Combine(SetsRoot, setId, "holds", "Hold1")).Select(Path.GetFileName).Order());
+        Assert.Equal(["PREV_uno.png", "hold.json", "uno.glb"],
+            Directory.GetFiles(Path.Combine(SetsRoot, setId, "holds", "Hold1")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
 
         await AssertErrorAsync(await client.PutAsync($"{url}/Hold1/preview", PreviewForm("not a png"u8.ToArray())), HttpStatusCode.BadRequest);
         await AssertErrorAsync(await client.PutAsync($"{url}/Hold1/preview", new MultipartFormDataContent()), HttpStatusCode.BadRequest);
@@ -428,6 +474,231 @@ public sealed class HoldSetApiTests : IDisposable
         Assert.Equal(ColliderProcessingStatus.Ready, store.GetStatus("set-a/Hold1", false));
     }
 
+    [Fact]
+    public async Task HoldOptions_ReturnsFullOrderedLists()
+    {
+        using var response = await client.GetAsync("/api/hold-options");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.MaxAge > TimeSpan.Zero);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(["holdTypes", "anchorings"], document.RootElement.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(["code", "label"], document.RootElement.GetProperty("holdTypes")[0].EnumerateObject().Select(property => property.Name));
+
+        var options = document.RootElement.Deserialize<HoldOptionsResponse>(Web)!;
+        Assert.Equal(
+            [("maniglione", "Maniglione (jug)"), ("tacca", "Tacca (crimp)"), ("lista", "Lista / regletta (edge)"),
+             ("svaso", "Svaso (sloper)"), ("pinza", "Pinza (pinch)"), ("rovescio", "Rovescio (undercling)"),
+             ("laterale", "Laterale (sidepull)"), ("buco", "Buco / tasca (pocket)"), ("monodito", "Monodito"),
+             ("bidito", "Bidito"), ("corno", "Corno (horn)"), ("appoggio", "Appoggio / piede (foothold)"),
+             ("macro", "Macro"), ("volume", "Volume")],
+            options.HoldTypes.Select(option => (option.Code, option.Label)));
+        Assert.Equal([("viti", "Viti"), ("bullone", "Bullone"), ("viti-e-bullone", "Viti e bullone")],
+            options.Anchorings.Select(option => (option.Code, option.Label)));
+    }
+
+    [Theory]
+    [InlineData(null, "bullone", null, null)]
+    [InlineData("tacca", null, null, null)]
+    [InlineData("", "bullone", null, null)]
+    [InlineData("Tacca", "bullone", null, null)]
+    [InlineData("jug", "bullone", null, null)]
+    [InlineData("tacca", "vite", null, null)]
+    [InlineData("tacca", "viti e bullone", null, null)]
+    [InlineData("tacca", "bullone", "#FFF", null)]
+    [InlineData("tacca", "bullone", "rosso", null)]
+    [InlineData("tacca", "bullone", " #FFFFFF", null)]
+    [InlineData("tacca", "bullone", null, 81)]
+    public async Task Upload_RejectsInvalidDetailsWithoutWritingFiles(string? type, string? anchoring, string? color, int? nameLength)
+    {
+        var setId = await CreateSetAsync("Anagrafica");
+        var fields = new Dictionary<string, string>();
+        if (type is not null)
+        {
+            fields["type"] = type;
+        }
+
+        if (anchoring is not null)
+        {
+            fields["anchoring"] = anchoring;
+        }
+
+        if (color is not null)
+        {
+            fields["color"] = color;
+        }
+
+        if (nameLength is not null)
+        {
+            fields["name"] = new string('n', nameLength.Value);
+        }
+
+        await AssertErrorAsync(await client.PostAsync($"/api/hold-sets/{setId}/holds", Upload(Glb(), "x.glb", fields: fields)), HttpStatusCode.BadRequest);
+        Assert.False(Directory.Exists(Path.Combine(SetsRoot, setId, "holds")) && Directory.GetDirectories(Path.Combine(SetsRoot, setId, "holds")).Length > 0);
+        Assert.Empty(StagingEntries());
+    }
+
+    [Fact]
+    public async Task Upload_WritesHoldJsonAndReturnsDetails()
+    {
+        var setId = await CreateSetAsync("Anagrafica");
+        var url = $"/api/hold-sets/{setId}/holds";
+        var fields = new Dictionary<string, string>
+        {
+            ["type"] = "svaso", ["anchoring"] = "viti-e-bullone", ["name"] = "  Svaso a goccia  ", ["color"] = "#abcdef",
+        };
+        using (var response = await client.PostAsync(url, Upload(Glb(), "svaso.glb", Png(), fields: fields)))
+        {
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            using var raw = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(["id", "name", "type", "anchoring", "color", "previewUrl", "modelUrl", "colliderUrl", "colliderStatus", "optionalAssetUrls", "colliderFailureReason"],
+                raw.RootElement.EnumerateObject().Select(property => property.Name));
+            var hold = raw.RootElement.Deserialize<HoldSetHoldManifest>(Web)!;
+            Assert.Equal(("Hold1", "Svaso a goccia", "svaso", "viti-e-bullone", "#ABCDEF"), (hold.Id, hold.Name, hold.Type, hold.Anchoring, hold.Color));
+            Assert.Empty(hold.OptionalAssetUrls);
+        }
+
+        using (var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(SetsRoot, setId, "holds", "Hold1", "hold.json"))))
+        {
+            Assert.Equal(["name", "type", "anchoring", "color"], file.RootElement.EnumerateObject().Select(property => property.Name));
+            Assert.Equal("Svaso a goccia", file.RootElement.GetProperty("name").GetString());
+            Assert.Equal("#ABCDEF", file.RootElement.GetProperty("color").GetString());
+        }
+
+        // Nome a 80 caratteri ammesso; nome assente o vuoto: nome del file senza estensione, colore null.
+        var longName = new string('n', 80);
+        using (var named = await client.PostAsync(url, Upload(Glb(), "x.glb", fields: new Dictionary<string, string> { ["type"] = "volume", ["anchoring"] = "viti", ["name"] = longName })))
+        {
+            Assert.Equal(longName, (await named.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!.Name);
+        }
+
+        using (var unnamed = await client.PostAsync(url, Upload(Glb(), "C:\\prese\\Presa Blu (2).GLB", fields: new Dictionary<string, string> { ["type"] = "pinza", ["anchoring"] = "viti", ["name"] = "   " })))
+        {
+            var hold = (await unnamed.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!;
+            Assert.Equal(("Hold3", "Presa Blu (2)", "pinza", "viti", (string?)null), (hold.Id, hold.Name, hold.Type, hold.Anchoring, hold.Color));
+            Assert.True(File.Exists(Path.Combine(SetsRoot, setId, "holds", "Hold3", "Presa_Blu__2.glb")));
+            using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(SetsRoot, setId, "holds", "Hold3", "hold.json")));
+            Assert.Equal(JsonValueKind.Null, file.RootElement.GetProperty("color").ValueKind);
+        }
+
+        var longFile = new string('f', 120) + ".glb";
+        using (var truncated = await client.PostAsync(url, Upload(Glb(), longFile)))
+        {
+            Assert.Equal(new string('f', 80), (await truncated.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!.Name);
+        }
+
+        var holds = (await client.GetFromJsonAsync<HoldSetHoldManifest[]>(url))!;
+        Assert.Equal(["Svaso a goccia", longName, "Presa Blu (2)", new string('f', 80)], holds.Select(hold => hold.Name));
+        Assert.All(holds, hold => Assert.Empty(hold.OptionalAssetUrls));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(holds[0].ModelUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(holds[0].PreviewUrl)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Discovery_InvalidHoldJsonKeepsHoldWithNullFields()
+    {
+        WriteSet("set-anagrafica", "{\"id\":\"set-anagrafica\",\"name\":\"Anagrafica\",\"color\":\"#112233\",\"createdAt\":\"2026-01-01T00:00:00Z\"}");
+        WriteHold("set-anagrafica", "Hold1", "assente.glb");
+        WriteHold("set-anagrafica", "Hold2", "rotto.glb", holdJson: "{ non json");
+        WriteHold("set-anagrafica", "Hold3", "ignoti.glb", holdJson: "{\"name\":\"\",\"type\":\"jug\",\"anchoring\":\"colla\",\"color\":\"giallo\"}");
+        WriteHold("set-anagrafica", "Hold4", "parziale.glb", holdJson: "{\"name\":\" Parziale \",\"type\":\"corno\",\"anchoring\":\"VITI\",\"color\":\"#00ff00\"}");
+        WriteHold("set-anagrafica", "Hold5", "tipi.glb", holdJson: "{\"name\":5,\"type\":\"tacca\"}");
+        WriteHold("set-anagrafica", "Hold6", "array.glb", holdJson: "[]");
+
+        var holds = (await client.GetFromJsonAsync<HoldSetHoldManifest[]>("/api/hold-sets/set-anagrafica/holds"))!;
+        Assert.Equal(
+            [("Hold1", "assente", null, null, null), ("Hold2", "rotto", null, null, null), ("Hold3", "ignoti", null, null, null),
+             ("Hold4", "Parziale", "corno", null, "#00FF00"), ("Hold5", "tipi", null, null, null), ("Hold6", "array", null, null, null)],
+            holds.Select(hold => (hold.Id, hold.Name, hold.Type, hold.Anchoring, hold.Color)));
+        Assert.All(holds, hold => Assert.Empty(hold.OptionalAssetUrls));
+        Assert.Equal(6, (await client.GetFromJsonAsync<HoldSet>("/api/hold-sets/set-anagrafica"))!.HoldCount);
+    }
+
+    [Fact]
+    public async Task UpdateHold_ChangesDetailsAndPreservesColor()
+    {
+        var setId = await CreateSetAsync("Modifica");
+        var url = $"/api/hold-sets/{setId}/holds";
+        var fields = new Dictionary<string, string> { ["type"] = "tacca", ["anchoring"] = "bullone", ["color"] = "#F2C200" };
+        await client.PostAsync(url, Upload(Glb(), "uno.glb", Png(), fields: fields));
+        var holdDirectory = Path.Combine(SetsRoot, setId, "holds", "Hold1");
+        var modelBefore = File.ReadAllBytes(Path.Combine(holdDirectory, "uno.glb"));
+
+        using (var updated = await client.PutAsJsonAsync($"{url}/Hold1", new { name = "  Maniglione giallo ", type = "maniglione", anchoring = "viti-e-bullone" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+            var hold = (await updated.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!;
+            Assert.Equal(("Hold1", "Maniglione giallo", "maniglione", "viti-e-bullone", "#F2C200"), (hold.Id, hold.Name, hold.Type, hold.Anchoring, hold.Color));
+            Assert.Equal($"{url}/Hold1/preview", hold.PreviewUrl);
+        }
+
+        var listed = Assert.Single((await client.GetFromJsonAsync<HoldSetHoldManifest[]>(url))!);
+        Assert.Equal(("Maniglione giallo", "maniglione", "#F2C200"), (listed.Name, listed.Type, listed.Color));
+        Assert.Equal(["PREV_uno.png", "hold.json", "uno.glb"], Directory.GetFiles(holdDirectory).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(modelBefore, File.ReadAllBytes(Path.Combine(holdDirectory, "uno.glb")));
+
+        // Il nome di display non cambia il nome dei file: la nuova anteprima segue il GLB.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/Hold1/preview", PreviewForm(Png(64)))).StatusCode);
+        Assert.Equal(["PREV_uno.png", "hold.json", "uno.glb"], Directory.GetFiles(holdDirectory).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+
+        // Cambiare il colore del set non tocca le prese.
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/hold-sets/{setId}", new { name = "Modifica", color = "#0000FF" })).StatusCode);
+        Assert.Equal("#F2C200", Assert.Single((await client.GetFromJsonAsync<HoldSetHoldManifest[]>(url))!).Color);
+    }
+
+    [Fact]
+    public async Task UpdateHold_CreatesMissingHoldJson()
+    {
+        WriteSet("set-vecchio", "{\"id\":\"set-vecchio\",\"description\":\"Vecchio\",\"color\":\"#112233\",\"createdAt\":\"2026-01-01T00:00:00Z\"}");
+        WriteHold("set-vecchio", "Hold1", "vecchia.glb");
+        using var updated = await client.PutAsJsonAsync("/api/hold-sets/set-vecchio/holds/Hold1", new { name = "Vecchia", type = "appoggio", anchoring = "viti" });
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var hold = (await updated.Content.ReadFromJsonAsync<HoldSetHoldManifest>())!;
+        Assert.Equal(("Vecchia", "appoggio", "viti", (string?)null), (hold.Name, hold.Type, hold.Anchoring, hold.Color));
+        using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(SetsRoot, "set-vecchio", "holds", "Hold1", "hold.json")));
+        Assert.Equal(["name", "type", "anchoring", "color"], file.RootElement.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(JsonValueKind.Null, file.RootElement.GetProperty("color").ValueKind);
+        Assert.Equal(["hold.json", "vecchia.glb"], Directory.GetFiles(Path.Combine(SetsRoot, "set-vecchio", "holds", "Hold1")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("{\"type\":\"tacca\",\"anchoring\":\"viti\"}")]
+    [InlineData("{\"name\":\"  \",\"type\":\"tacca\",\"anchoring\":\"viti\"}")]
+    [InlineData("{\"name\":\"ok\",\"anchoring\":\"viti\"}")]
+    [InlineData("{\"name\":\"ok\",\"type\":\"tacca\"}")]
+    [InlineData("{\"name\":\"ok\",\"type\":\"TACCA\",\"anchoring\":\"viti\"}")]
+    [InlineData("{\"name\":\"ok\",\"type\":\"tacca\",\"anchoring\":\"chiodi\"}")]
+    [InlineData("not json")]
+    [InlineData("")]
+    public async Task UpdateHold_RejectsInvalidBodies(string body)
+    {
+        var setId = await CreateSetAsync("Invalidi");
+        var url = $"/api/hold-sets/{setId}/holds";
+        await client.PostAsync(url, Upload(Glb(), "uno.glb"));
+        var before = File.ReadAllText(Path.Combine(SetsRoot, setId, "holds", "Hold1", "hold.json"));
+        await AssertErrorAsync(await client.PutAsync($"{url}/Hold1", Json(body)), HttpStatusCode.BadRequest);
+        Assert.Equal(before, File.ReadAllText(Path.Combine(SetsRoot, setId, "holds", "Hold1", "hold.json")));
+    }
+
+    [Fact]
+    public async Task UpdateHold_NameLengthAndMissingResources()
+    {
+        var setId = await CreateSetAsync("Limiti");
+        var url = $"/api/hold-sets/{setId}/holds";
+        await client.PostAsync(url, Upload(Glb(), "uno.glb"));
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"{url}/Hold1", new { name = new string('n', 80), type = "buco", anchoring = "viti" })).StatusCode);
+        await AssertErrorAsync(await client.PutAsJsonAsync($"{url}/Hold1", new { name = new string('n', 81), type = "buco", anchoring = "viti" }), HttpStatusCode.BadRequest);
+
+        var body = new { name = "ok", type = "tacca", anchoring = "viti" };
+        foreach (var missing in new[] { $"{url}/Hold9", $"{url}/hold1", $"{url}/..%2F..%2Fset.json", "/api/hold-sets/set-missing/holds/Hold1", "/api/hold-sets/Set-Upper/holds/Hold1" })
+        {
+            await AssertErrorAsync(await client.PutAsJsonAsync(missing, body), HttpStatusCode.NotFound);
+        }
+
+        Directory.CreateDirectory(Path.Combine(SetsRoot, setId, "holds", "Hold7")); // senza GLB
+        await AssertErrorAsync(await client.PutAsJsonAsync($"{url}/Hold7", body), HttpStatusCode.NotFound);
+        Assert.False(File.Exists(Path.Combine(SetsRoot, setId, "holds", "Hold7", "hold.json")));
+    }
+
     /// <summary>Elimina client, host e radice temporanea.</summary>
     public void Dispose()
     {
@@ -436,9 +707,9 @@ public sealed class HoldSetApiTests : IDisposable
         data.Dispose();
     }
 
-    private async Task<string> CreateSetAsync(string description)
+    private async Task<string> CreateSetAsync(string name)
     {
-        using var response = await client.PostAsJsonAsync("/api/hold-sets", new { description, color = "#00FF00" });
+        using var response = await client.PostAsJsonAsync("/api/hold-sets", new { name, color = "#00FF00" });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<HoldSet>())!.Id;
     }
@@ -455,7 +726,7 @@ public sealed class HoldSetApiTests : IDisposable
         File.WriteAllText(Path.Combine(SetsRoot, folder, "set.json"), json);
     }
 
-    private void WriteHold(string setId, string holdId, string model, string? preview = null)
+    private void WriteHold(string setId, string holdId, string model, string? preview = null, string? holdJson = null)
     {
         var directory = Path.Combine(SetsRoot, setId, "holds", holdId);
         Directory.CreateDirectory(directory);
@@ -463,6 +734,11 @@ public sealed class HoldSetApiTests : IDisposable
         if (preview is not null)
         {
             File.WriteAllBytes(Path.Combine(directory, preview), Png());
+        }
+
+        if (holdJson is not null)
+        {
+            File.WriteAllText(Path.Combine(directory, "hold.json"), holdJson);
         }
     }
 
@@ -480,7 +756,15 @@ public sealed class HoldSetApiTests : IDisposable
         return bytes;
     }
 
-    internal static MultipartFormDataContent Upload(byte[] model, string fileName, byte[]? preview = null, string field = "model")
+    /// <summary>
+    /// Compone l'upload di una presa; senza campi espliciti invia type=tacca e anchoring=bullone.
+    /// </summary>
+    internal static MultipartFormDataContent Upload(
+        byte[] model,
+        string fileName,
+        byte[]? preview = null,
+        string field = "model",
+        IReadOnlyDictionary<string, string>? fields = null)
     {
         var content = new MultipartFormDataContent { { new ByteArrayContent(model), field, fileName } };
         if (preview is not null)
@@ -488,8 +772,15 @@ public sealed class HoldSetApiTests : IDisposable
             content.Add(new ByteArrayContent(preview), "preview", "preview.png");
         }
 
+        foreach (var (key, value) in fields ?? DefaultFields)
+        {
+            content.Add(new StringContent(value), key);
+        }
+
         return content;
     }
+
+    private static readonly Dictionary<string, string> DefaultFields = new() { ["type"] = "tacca", ["anchoring"] = "bullone" };
 
     private static MultipartFormDataContent PreviewForm(byte[] preview) =>
         new() { { new ByteArrayContent(preview), "preview", "preview.png" } };

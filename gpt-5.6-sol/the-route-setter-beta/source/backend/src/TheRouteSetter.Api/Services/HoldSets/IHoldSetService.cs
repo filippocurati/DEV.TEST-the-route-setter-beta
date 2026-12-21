@@ -19,14 +19,14 @@ public interface IHoldSetService
     HoldSet? GetSet(string setId);
 
     /// <summary>
-    /// Crea un set vuoto con identificativo generato; descrizione e colore devono essere gia normalizzati.
+    /// Crea un set vuoto con identificativo generato; nome, descrizione e colore devono essere gia normalizzati.
     /// </summary>
-    Task<HoldSet> CreateSetAsync(string description, string color, CancellationToken cancellationToken);
+    Task<HoldSet> CreateSetAsync(string name, string description, string color, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Aggiorna descrizione e colore, oppure restituisce null se il set non esiste.
+    /// Aggiorna nome, descrizione e colore senza toccare le prese, oppure restituisce null se il set non esiste.
     /// </summary>
-    Task<HoldSet?> UpdateSetAsync(string setId, string description, string color, CancellationToken cancellationToken);
+    Task<HoldSet?> UpdateSetAsync(string setId, string name, string description, string color, CancellationToken cancellationToken);
 
     /// <summary>
     /// Elimina il set con le sue prese e i relativi stati collider; false se non esiste.
@@ -50,13 +50,26 @@ public interface IHoldSetService
 
     /// <summary>
     /// Salva una nuova presa con il primo numero libero e ne accoda il collider; null se il set non esiste.
-    /// I contenuti devono essere gia validati.
+    /// Contenuti e anagrafica devono essere gia validati; hold.json compare insieme al modello.
     /// </summary>
     Task<HoldSetHoldManifest?> AddHoldAsync(
         string setId,
         string? originalFileName,
         Stream model,
         Stream? preview,
+        HoldDetails details,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Aggiorna nome, tipologia e ancoraggio gia validati di una presa, preservando il colore rilevato
+    /// e creando hold.json se mancante; null se set o presa non esistono.
+    /// </summary>
+    Task<HoldSetHoldManifest?> UpdateHoldDetailsAsync(
+        string setId,
+        string holdId,
+        string name,
+        string type,
+        string anchoring,
         CancellationToken cancellationToken);
 
     /// <summary>

@@ -18,6 +18,7 @@ public sealed class FileSystemHoldSetService : IHoldSetService
     private const string SetFileName = "set.json";
     private const string HoldsFolderName = "holds";
     private const string ColliderFileName = "collider.json";
+    private const string HoldFileName = "hold.json";
     private const string PreviewPrefix = "PREV_";
 
     /// <summary>Cartella delle scritture in corso: il punto iniziale la esclude dalla discovery.</summary>
@@ -66,7 +67,7 @@ public sealed class FileSystemHoldSetService : IHoldSetService
     }
 
     /// <inheritdoc />
-    public async Task<HoldSet> CreateSetAsync(string description, string color, CancellationToken cancellationToken)
+    public async Task<HoldSet> CreateSetAsync(string name, string description, string color, CancellationToken cancellationToken)
     {
         string setId;
         do
@@ -79,8 +80,8 @@ public sealed class FileSystemHoldSetService : IHoldSetService
         var staging = CreateStagingDirectory();
         try
         {
-            await WriteSetFileAsync(Path.Combine(staging, SetFileName),
-                new SetFile(setId, description, color, createdAt), cancellationToken);
+            await WriteJsonFileAsync(Path.Combine(staging, SetFileName),
+                new SetFile(setId, name, description, color, createdAt), cancellationToken);
             Directory.Move(staging, SetDirectory(setId));
         }
         finally
@@ -88,11 +89,11 @@ public sealed class FileSystemHoldSetService : IHoldSetService
             TryDeleteDirectory(staging);
         }
 
-        return new HoldSet(setId, description, color, 0, createdAt);
+        return new HoldSet(setId, name, description, color, 0, createdAt);
     }
 
     /// <inheritdoc />
-    public async Task<HoldSet?> UpdateSetAsync(string setId, string description, string color, CancellationToken cancellationToken)
+    public async Task<HoldSet?> UpdateSetAsync(string setId, string name, string description, string color, CancellationToken cancellationToken)
     {
         if (!HoldSetRules.IsValidSetId(setId))
         {
@@ -106,19 +107,10 @@ public sealed class FileSystemHoldSetService : IHoldSetService
             return null;
         }
 
-        var updated = set with { Description = description, Color = color };
-        var path = Path.Combine(set.Directory, SetFileName);
-        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await WriteSetFileAsync(temporary, new SetFile(setId, description, color, set.CreatedAt), cancellationToken);
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            TryDeleteFile(temporary);
-        }
-
+        // Il colore del set e indicativo: le prese e la loro anagrafica non vengono toccate.
+        var updated = set with { Name = name, Description = description, Color = color };
+        await ReplaceJsonFileAsync(Path.Combine(set.Directory, SetFileName),
+            new SetFile(setId, name, description, color, set.CreatedAt), cancellationToken);
         return updated.ToModel(CountHolds(updated));
     }
 
@@ -153,7 +145,7 @@ public sealed class FileSystemHoldSetService : IHoldSetService
     public IReadOnlyList<HoldSetHoldManifest>? GetHolds(string setId)
     {
         var set = ResolveSet(setId);
-        return set is null ? null : DiscoverHolds(set).Select(hold => hold.Manifest).ToArray();
+        return set is null ? null : DiscoverHolds(set, readDetails: true).Select(hold => hold.Manifest).ToArray();
     }
 
     /// <inheritdoc />
@@ -179,6 +171,7 @@ public sealed class FileSystemHoldSetService : IHoldSetService
         string? originalFileName,
         Stream model,
         Stream? preview,
+        HoldDetails details,
         CancellationToken cancellationToken)
     {
         if (ResolveSet(setId) is null)
@@ -187,7 +180,7 @@ public sealed class FileSystemHoldSetService : IHoldSetService
         }
 
         // I file vengono scritti fuori dal lock in una cartella esclusa dalla discovery,
-        // poi la cartella completa viene rinominata in Hold<n> con un'unica operazione.
+        // poi la cartella completa (modello, anteprima e hold.json) viene rinominata in Hold<n> con un'unica operazione.
         var name = HoldSetRules.SanitizeModelName(originalFileName);
         var modelFileName = $"{name}.glb";
         var staging = CreateStagingDirectory();
@@ -198,6 +191,9 @@ public sealed class FileSystemHoldSetService : IHoldSetService
             {
                 await CopyToFileAsync(preview, Path.Combine(staging, $"{PreviewPrefix}{name}.png"), cancellationToken);
             }
+
+            await WriteJsonFileAsync(Path.Combine(staging, HoldFileName),
+                new HoldFile(details.Name, details.Type, details.Anchoring, details.Color), cancellationToken);
 
             using var setLock = await LockSetAsync(setId, cancellationToken);
             var set = ResolveSet(setId);
@@ -225,13 +221,42 @@ public sealed class FileSystemHoldSetService : IHoldSetService
             }
 
             colliderJobs.SetPending(key, Path.Combine(target, modelFileName));
-            return ReadHold(set, target)?.Manifest
+            return ReadHold(set, target, readDetails: true)?.Manifest
                 ?? throw new IOException("La presa appena salvata non e leggibile.");
         }
         finally
         {
             TryDeleteDirectory(staging);
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<HoldSetHoldManifest?> UpdateHoldDetailsAsync(
+        string setId,
+        string holdId,
+        string name,
+        string type,
+        string anchoring,
+        CancellationToken cancellationToken)
+    {
+        if (!HoldSetRules.IsValidSetId(setId) || !HoldSetRules.TryParseHoldId(holdId, out _))
+        {
+            return null;
+        }
+
+        using var setLock = await LockSetAsync(setId, cancellationToken);
+        var set = ResolveSet(setId);
+        var directory = set is null ? null : Path.Combine(set.Directory, HoldsFolderName, holdId);
+        var hold = directory is not null && Directory.Exists(directory) ? ReadHold(set!, directory, readDetails: true) : null;
+        if (hold is null)
+        {
+            return null;
+        }
+
+        // Il colore rilevato al caricamento e informativo e non modificabile: si conserva quello valido gia presente.
+        await ReplaceJsonFileAsync(Path.Combine(hold.Directory, HoldFileName),
+            new HoldFile(name, type, anchoring, hold.Manifest.Color), cancellationToken);
+        return ReadHold(set!, hold.Directory, readDetails: true)?.Manifest;
     }
 
     /// <inheritdoc />
@@ -250,7 +275,8 @@ public sealed class FileSystemHoldSetService : IHoldSetService
         }
 
         // Il temporaneo non inizia con PREV_, quindi la discovery non lo scambia per l'anteprima.
-        var target = Path.Combine(hold.Directory, $"{PreviewPrefix}{hold.Manifest.Name}.png");
+        // Il nome dell'anteprima segue il nome del file GLB, non il nome di display di hold.json.
+        var target = Path.Combine(hold.Directory, $"{PreviewPrefix}{Path.GetFileNameWithoutExtension(hold.ModelPath)}.png");
         var temporary = Path.Combine(hold.Directory, $".preview-{Guid.NewGuid():N}.tmp");
         try
         {
@@ -395,11 +421,24 @@ public sealed class FileSystemHoldSetService : IHoldSetService
             file = null;
         }
 
-        var description = file?.Description?.Trim();
-        if (file is null || string.IsNullOrEmpty(description) || !HoldSetRules.IsValidColor(file.Color))
+        if (file is null || !HoldSetRules.IsValidColor(file.Color))
         {
             ReportInvalidFolder(folder, "set.json mancante o non valido");
             return null;
+        }
+
+        var description = file.Description?.Trim() ?? string.Empty;
+        if (description.Length > HoldSetRules.MaxDescriptionLength)
+        {
+            description = description[..HoldSetRules.MaxDescriptionLength].TrimEnd();
+        }
+
+        // Set creati prima dell'introduzione del nome: si ricava dalla descrizione, oppure dall'identificativo.
+        if (!HoldSetRules.TryNormalizeName(file.Name, out var name))
+        {
+            name = description.Length > 0
+                ? description[..Math.Min(description.Length, HoldSetRules.MaxNameLength)].TrimEnd()
+                : folder;
         }
 
         if (!string.Equals(file.Id, folder, StringComparison.Ordinal))
@@ -410,7 +449,7 @@ public sealed class FileSystemHoldSetService : IHoldSetService
         var createdAt = file.CreatedAt is { } value
             ? value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime()
             : Directory.GetCreationTimeUtc(directory);
-        return new SetDescriptor(folder, directory, description, file.Color!.ToUpperInvariant(), TruncateToMilliseconds(createdAt));
+        return new SetDescriptor(folder, directory, name, description, file.Color!.ToUpperInvariant(), TruncateToMilliseconds(createdAt));
     }
 
     /// <summary>Registra una sola volta per cartella e motivo un'anomalia dei set su disco.</summary>
@@ -443,9 +482,9 @@ public sealed class FileSystemHoldSetService : IHoldSetService
         }
     }
 
-    /// <summary>Descrive le prese valide del set in ordine numerico.</summary>
-    private IReadOnlyList<HoldDescriptor> DiscoverHolds(SetDescriptor set) => ListHoldDirectories(set)
-        .Select(directory => ReadHold(set, directory)).OfType<HoldDescriptor>()
+    /// <summary>Descrive le prese valide del set in ordine numerico; l'anagrafica si legge solo se richiesta.</summary>
+    private IReadOnlyList<HoldDescriptor> DiscoverHolds(SetDescriptor set, bool readDetails = false) => ListHoldDirectories(set)
+        .Select(directory => ReadHold(set, directory, readDetails)).OfType<HoldDescriptor>()
         .OrderBy(hold => hold.Number)
         .ThenBy(hold => hold.Manifest.Id, StringComparer.Ordinal)
         .ToArray();
@@ -463,9 +502,10 @@ public sealed class FileSystemHoldSetService : IHoldSetService
     }
 
     /// <summary>
-    /// Compone il manifest di una presa dai nomi dei file e dallo stato del job collider, senza leggere il GLB.
+    /// Compone il manifest di una presa dai nomi dei file, dallo stato del job collider e, se richiesto,
+    /// dall'anagrafica in hold.json, senza leggere il GLB. Senza readDetails i campi anagrafici valgono null.
     /// </summary>
-    private HoldDescriptor? ReadHold(SetDescriptor set, string directory)
+    private HoldDescriptor? ReadHold(SetDescriptor set, string directory, bool readDetails = false)
     {
         var id = Path.GetFileName(directory);
         if (!HoldSetRules.TryParseHoldId(id, out var number))
@@ -500,10 +540,14 @@ public sealed class FileSystemHoldSetService : IHoldSetService
             ColliderProcessingStatus.Failed => ColliderAvailability.Failed,
             _ => ColliderAvailability.Missing
         };
+        var details = readDetails ? ReadHoldDetails(set.Id, id, directory) : null;
         var baseUrl = $"/api/hold-sets/{Uri.EscapeDataString(set.Id)}/holds/{Uri.EscapeDataString(id)}";
         var manifest = new HoldSetHoldManifest(
             id,
-            Path.GetFileNameWithoutExtension(modelPath),
+            details?.Name ?? Path.GetFileNameWithoutExtension(modelPath),
+            details?.Type,
+            details?.Anchoring,
+            details?.Color,
             previewPath is null ? null : $"{baseUrl}/preview",
             $"{baseUrl}/model",
             availability == ColliderAvailability.Ready ? $"{baseUrl}/collider" : null,
@@ -511,6 +555,50 @@ public sealed class FileSystemHoldSetService : IHoldSetService
             [],
             availability == ColliderAvailability.Failed ? colliderJobs.GetFailureReason(key) : null);
         return new HoldDescriptor(number, directory, modelPath, previewPath, manifest);
+    }
+
+    /// <summary>
+    /// Legge hold.json: file assente o illeggibile, o singoli valori non validi, producono campi null
+    /// senza scartare la presa, con un solo warning per presa e motivo.
+    /// </summary>
+    private HoldFile ReadHoldDetails(string setId, string holdId, string directory)
+    {
+        HoldFile? file;
+        try
+        {
+            var path = Path.Combine(directory, HoldFileName);
+            file = File.Exists(path) ? JsonSerializer.Deserialize<HoldFile>(File.ReadAllBytes(path), JsonOptions) : null;
+            if (file is null)
+            {
+                ReportInvalidHold(setId, holdId, File.Exists(path) ? "hold.json non valido" : "hold.json mancante");
+                return new HoldFile(null, null, null, null);
+            }
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            ReportInvalidHold(setId, holdId, "hold.json illeggibile");
+            return new HoldFile(null, null, null, null);
+        }
+
+        var name = HoldSetRules.TryNormalizeName(file.Name, out var normalized) ? normalized : null;
+        var type = HoldCatalogOptions.IsValidType(file.Type) ? file.Type : null;
+        var anchoring = HoldCatalogOptions.IsValidAnchoring(file.Anchoring) ? file.Anchoring : null;
+        var color = HoldSetRules.IsValidColor(file.Color) ? file.Color!.ToUpperInvariant() : null;
+        if (name is null || type is null || anchoring is null || (file.Color is not null && color is null))
+        {
+            ReportInvalidHold(setId, holdId, "hold.json con valori mancanti o non ammessi");
+        }
+
+        return new HoldFile(name, type, anchoring, color);
+    }
+
+    /// <summary>Registra una sola volta per presa e motivo un'anomalia dell'anagrafica su disco.</summary>
+    private void ReportInvalidHold(string setId, string holdId, string reason)
+    {
+        if (reportedFolders.TryAdd($"{setId}/{holdId}|{reason}", 0))
+        {
+            logger.LogWarning("Presa {Hold} del set {Folder}: {Reason}, i campi non validi valgono null", holdId, setId, reason);
+        }
     }
 
     /// <summary>Riconosce l'anteprima dal prefisso PREV_, come nel catalogo legacy.</summary>
@@ -533,11 +621,29 @@ public sealed class FileSystemHoldSetService : IHoldSetService
         return path;
     }
 
-    /// <summary>Scrive set.json in camelCase su un file nuovo.</summary>
-    private static async Task WriteSetFileAsync(string path, SetFile file, CancellationToken cancellationToken)
+    /// <summary>Scrive un documento JSON (set.json o hold.json) in camelCase su un file nuovo.</summary>
+    private static async Task WriteJsonFileAsync<T>(string path, T file, CancellationToken cancellationToken)
     {
         await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
         await JsonSerializer.SerializeAsync(stream, file, JsonOptions, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sostituisce atomicamente un documento JSON: scrittura su temporaneo nella stessa cartella e rinomina.
+    /// Il temporaneo non ha estensione .glb ne prefisso PREV_, quindi la discovery lo ignora.
+    /// </summary>
+    private static async Task ReplaceJsonFileAsync<T>(string path, T file, CancellationToken cancellationToken)
+    {
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await WriteJsonFileAsync(temporary, file, cancellationToken);
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            TryDeleteFile(temporary);
+        }
     }
 
     /// <summary>Copia uno stream su un file nuovo.</summary>
@@ -632,13 +738,16 @@ public sealed class FileSystemHoldSetService : IHoldSetService
         new(value.Ticks - value.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
 
     /// <summary>Contenuto persistito di set.json.</summary>
-    private sealed record SetFile(string? Id, string? Description, string? Color, DateTime? CreatedAt);
+    private sealed record SetFile(string? Id, string? Name, string? Description, string? Color, DateTime? CreatedAt);
+
+    /// <summary>Contenuto persistito di hold.json: anagrafica della presa.</summary>
+    private sealed record HoldFile(string? Name, string? Type, string? Anchoring, string? Color);
 
     /// <summary>Set valido risolto su disco.</summary>
-    private sealed record SetDescriptor(string Id, string Directory, string Description, string Color, DateTime CreatedAt)
+    private sealed record SetDescriptor(string Id, string Directory, string Name, string Description, string Color, DateTime CreatedAt)
     {
         /// <summary>Converte nel modello pubblico.</summary>
-        public HoldSet ToModel(int holdCount) => new(Id, Description, Color, holdCount, CreatedAt);
+        public HoldSet ToModel(int holdCount) => new(Id, Name, Description, Color, holdCount, CreatedAt);
     }
 
     /// <summary>Presa valida di un set con i percorsi interni autorizzati.</summary>

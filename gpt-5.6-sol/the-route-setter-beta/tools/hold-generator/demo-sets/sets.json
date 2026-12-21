@@ -2,94 +2,338 @@
   "sets": [
     {
       "id": "set-giallo",
+      "name": "Tecnico giallo",
       "description": "Giallo – tacche, liste e appoggi tecnici",
       "color": "#F2C200",
       "createdAt": "2026-12-01T09:00:00Z",
       "holds": [
-        "tacca-svasata",
-        "tacca-a-mezzaluna",
-        "lista-lunga",
-        "lista-ondulata",
-        "tacca-doppia",
-        "regletta-a-gradino",
-        "appoggio-ovale",
-        "appoggio-a-goccia",
-        "tacca-laterale",
-        "tacca-a-terrazze",
-        "pinzetta",
-        "tacca-a-cucchiaio",
-        "monodito",
-        "bidito",
-        "tacca-sfaccettata"
+        {
+          "file": "tacca-svasata",
+          "name": "Tacca svasata",
+          "type": "tacca"
+        },
+        {
+          "file": "tacca-a-mezzaluna",
+          "name": "Tacca a mezzaluna",
+          "type": "tacca"
+        },
+        {
+          "file": "lista-lunga",
+          "name": "Lista lunga",
+          "type": "lista"
+        },
+        {
+          "file": "lista-ondulata",
+          "name": "Lista ondulata",
+          "type": "lista"
+        },
+        {
+          "file": "tacca-doppia",
+          "name": "Tacca doppia",
+          "type": "tacca"
+        },
+        {
+          "file": "regletta-a-gradino",
+          "name": "Regletta a gradino",
+          "type": "lista"
+        },
+        {
+          "file": "appoggio-ovale",
+          "name": "Appoggio ovale",
+          "type": "appoggio"
+        },
+        {
+          "file": "appoggio-a-goccia",
+          "name": "Appoggio a goccia",
+          "type": "appoggio"
+        },
+        {
+          "file": "tacca-laterale",
+          "name": "Tacca laterale",
+          "type": "laterale"
+        },
+        {
+          "file": "tacca-a-terrazze",
+          "name": "Tacca a terrazze",
+          "type": "tacca"
+        },
+        {
+          "file": "pinzetta",
+          "name": "Pinzetta",
+          "type": "pinza"
+        },
+        {
+          "file": "tacca-a-cucchiaio",
+          "name": "Tacca a cucchiaio",
+          "type": "tacca"
+        },
+        {
+          "file": "monodito",
+          "name": "Monodito",
+          "type": "monodito"
+        },
+        {
+          "file": "bidito",
+          "name": "Bidito",
+          "type": "bidito"
+        },
+        {
+          "file": "tacca-sfaccettata",
+          "name": "Tacca sfaccettata",
+          "type": "tacca"
+        }
       ]
     },
     {
       "id": "set-rosso",
+      "name": "Potenza rossa",
       "description": "Rosso – maniglioni, pinze e rovesci",
       "color": "#D92B2B",
       "createdAt": "2026-12-01T09:01:00Z",
       "holds": [
-        "maniglione-classico",
-        "maniglione-a-secchio",
-        "maniglione-a-becco",
-        "rovescio-largo",
-        "rovescio-a-banana",
-        "pinza-verticale",
-        "pinza-a-pera",
-        "pinza-a-dente",
-        "corno",
-        "maniglione-laterale",
-        "ansa-doppia",
-        "mensola",
-        "maniglione-a-tazza",
-        "pinza-a-clessidra",
-        "rovescio-a-tasca"
+        {
+          "file": "maniglione-classico",
+          "name": "Maniglione classico",
+          "type": "maniglione"
+        },
+        {
+          "file": "maniglione-a-secchio",
+          "name": "Maniglione a secchio",
+          "type": "maniglione"
+        },
+        {
+          "file": "maniglione-a-becco",
+          "name": "Maniglione a becco",
+          "type": "maniglione"
+        },
+        {
+          "file": "rovescio-largo",
+          "name": "Rovescio largo",
+          "type": "rovescio"
+        },
+        {
+          "file": "rovescio-a-banana",
+          "name": "Rovescio a banana",
+          "type": "rovescio"
+        },
+        {
+          "file": "pinza-verticale",
+          "name": "Pinza verticale",
+          "type": "pinza"
+        },
+        {
+          "file": "pinza-a-pera",
+          "name": "Pinza a pera",
+          "type": "pinza"
+        },
+        {
+          "file": "pinza-a-dente",
+          "name": "Pinza a dente",
+          "type": "pinza"
+        },
+        {
+          "file": "corno",
+          "name": "Corno",
+          "type": "corno"
+        },
+        {
+          "file": "maniglione-laterale",
+          "name": "Maniglione laterale",
+          "type": "laterale"
+        },
+        {
+          "file": "ansa-doppia",
+          "name": "Ansa doppia",
+          "type": "maniglione"
+        },
+        {
+          "file": "mensola",
+          "name": "Mensola",
+          "type": "maniglione"
+        },
+        {
+          "file": "maniglione-a-tazza",
+          "name": "Maniglione a tazza",
+          "type": "maniglione"
+        },
+        {
+          "file": "pinza-a-clessidra",
+          "name": "Pinza a clessidra",
+          "type": "pinza"
+        },
+        {
+          "file": "rovescio-a-tasca",
+          "name": "Rovescio a tasca",
+          "type": "buco"
+        }
       ]
     },
     {
       "id": "set-blu",
+      "name": "Svasi blu",
       "description": "Blu – svasi, macro e forme tonde",
       "color": "#2D6FD6",
       "createdAt": "2026-12-01T09:02:00Z",
       "holds": [
-        "svaso-tondo",
-        "svaso-a-cupola-piatta",
-        "svaso-a-goccia",
-        "svaso-inclinato",
-        "mezza-sfera",
-        "svaso-con-catino",
-        "macro-ovale",
-        "macro-a-nuvola",
-        "svaso-a-sella",
-        "ciottolo-piatto",
-        "svaso-a-fagiolo",
-        "svaso-a-fasce",
-        "pagnotta",
-        "svaso-a-conchiglia",
-        "bolla-doppia"
+        {
+          "file": "svaso-tondo",
+          "name": "Svaso tondo",
+          "type": "svaso"
+        },
+        {
+          "file": "svaso-a-cupola-piatta",
+          "name": "Svaso a cupola piatta",
+          "type": "svaso"
+        },
+        {
+          "file": "svaso-a-goccia",
+          "name": "Svaso a goccia",
+          "type": "svaso"
+        },
+        {
+          "file": "svaso-inclinato",
+          "name": "Svaso inclinato",
+          "type": "svaso"
+        },
+        {
+          "file": "mezza-sfera",
+          "name": "Mezza sfera",
+          "type": "svaso"
+        },
+        {
+          "file": "svaso-con-catino",
+          "name": "Svaso con catino",
+          "type": "macro"
+        },
+        {
+          "file": "macro-ovale",
+          "name": "Macro ovale",
+          "type": "macro"
+        },
+        {
+          "file": "macro-a-nuvola",
+          "name": "Macro a nuvola",
+          "type": "macro"
+        },
+        {
+          "file": "svaso-a-sella",
+          "name": "Svaso a sella",
+          "type": "svaso"
+        },
+        {
+          "file": "ciottolo-piatto",
+          "name": "Ciottolo piatto",
+          "type": "svaso"
+        },
+        {
+          "file": "svaso-a-fagiolo",
+          "name": "Svaso a fagiolo",
+          "type": "svaso"
+        },
+        {
+          "file": "svaso-a-fasce",
+          "name": "Svaso a fasce",
+          "type": "svaso"
+        },
+        {
+          "file": "pagnotta",
+          "name": "Pagnotta",
+          "type": "svaso"
+        },
+        {
+          "file": "svaso-a-conchiglia",
+          "name": "Svaso a conchiglia",
+          "type": "svaso"
+        },
+        {
+          "file": "bolla-doppia",
+          "name": "Bolla doppia",
+          "type": "svaso"
+        }
       ]
     },
     {
       "id": "set-verde",
+      "name": "Volumi verdi",
       "description": "Verde – volumi sfaccettati e forme miste",
       "color": "#2FA84F",
       "createdAt": "2026-12-01T09:03:00Z",
       "holds": [
-        "volumetto-piramide",
-        "volumetto-tetraedro",
-        "volumetto-cuneo",
-        "volumetto-tronco",
-        "volumetto-a-tetto",
-        "scheggia",
-        "mensola-sfaccettata",
-        "gemma",
-        "pinza-sfaccettata",
-        "volumetto-asimmetrico",
-        "macro-roccia",
-        "presa-a-onda",
-        "presa-a-cresta",
-        "volumetto-trapezio",
-        "presa-a-fiore"
+        {
+          "file": "volumetto-piramide",
+          "name": "Volumetto piramide",
+          "type": "volume"
+        },
+        {
+          "file": "volumetto-tetraedro",
+          "name": "Volumetto tetraedro",
+          "type": "volume"
+        },
+        {
+          "file": "volumetto-cuneo",
+          "name": "Volumetto cuneo",
+          "type": "volume"
+        },
+        {
+          "file": "volumetto-tronco",
+          "name": "Volumetto tronco",
+          "type": "volume"
+        },
+        {
+          "file": "volumetto-a-tetto",
+          "name": "Volumetto a tetto",
+          "type": "volume"
+        },
+        {
+          "file": "scheggia",
+          "name": "Scheggia",
+          "type": "volume"
+        },
+        {
+          "file": "mensola-sfaccettata",
+          "name": "Mensola sfaccettata",
+          "type": "lista"
+        },
+        {
+          "file": "gemma",
+          "name": "Gemma",
+          "type": "volume"
+        },
+        {
+          "file": "pinza-sfaccettata",
+          "name": "Pinza sfaccettata",
+          "type": "pinza"
+        },
+        {
+          "file": "volumetto-asimmetrico",
+          "name": "Volumetto asimmetrico",
+          "type": "volume"
+        },
+        {
+          "file": "macro-roccia",
+          "name": "Macro roccia",
+          "type": "macro"
+        },
+        {
+          "file": "presa-a-onda",
+          "name": "Presa a onda",
+          "type": "svaso"
+        },
+        {
+          "file": "presa-a-cresta",
+          "name": "Presa a cresta",
+          "type": "corno"
+        },
+        {
+          "file": "volumetto-trapezio",
+          "name": "Volumetto trapezio",
+          "type": "volume"
+        },
+        {
+          "file": "presa-a-fiore",
+          "name": "Presa a fiore",
+          "type": "maniglione"
+        }
       ]
     }
   ]

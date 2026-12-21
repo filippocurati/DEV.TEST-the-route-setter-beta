@@ -31,17 +31,26 @@ Se la verifica fallisce, il comando termina con codice 1 ed elenca i problemi. I
 
 Quattro "Set prese" pronti per le prove nell'applicazione, ognuno con 15 prese di forma diversa e tutte del colore del set:
 
-| set | descrizione | colore |
-|---|---|---|
-| `set-giallo` | Giallo – tacche, liste e appoggi tecnici | `#F2C200` |
-| `set-rosso` | Rosso – maniglioni, pinze e rovesci | `#D92B2B` |
-| `set-blu` | Blu – svasi, macro e forme tonde | `#2D6FD6` |
-| `set-verde` | Verde – volumi sfaccettati e forme miste | `#2FA84F` |
+| set | nome | descrizione | colore |
+|---|---|---|---|
+| `set-giallo` | Tecnico giallo | Giallo – tacche, liste e appoggi tecnici | `#F2C200` |
+| `set-rosso` | Potenza rossa | Rosso – maniglioni, pinze e rovesci | `#D92B2B` |
+| `set-blu` | Svasi blu | Blu – svasi, macro e forme tonde | `#2D6FD6` |
+| `set-verde` | Volumi verdi | Verde – volumi sfaccettati e forme miste | `#2FA84F` |
+
+Ogni presa ha anche l'anagrafica letta dal backend (`hold.json`):
+
+- `name`: nome leggibile ricavato dal nome file (`tacca-svasata` -> "Tacca svasata");
+- `type`: tipologia scelta in base alla forma, dalla tabella `CATALOG_TYPES` di `genera-spec.js`;
+- `anchoring`: ricavato dai fori reali della spec: solo `bolt` -> `bullone`, solo fori a vite (`screw`, `blindScrew`, `insert`) -> `viti`, entrambi -> `viti-e-bullone`;
+- `color`: il colore della spec.
+
+I codici ammessi di `type` e `anchoring` stanno in un solo punto del tool, `src/catalog-options.js`, da tenere allineato a `HoldCatalogOptions` del backend (`GET /api/hold-options`).
 
 I sorgenti sono in `demo-sets/`:
 
 - `genera-spec.js`: la definizione di tutte le prese (forme, misure reali in mm, fori); scrive le spec e il manifest;
-- `sets.json`: il manifest dei set (id, descrizione, colore, `createdAt` fisso, ordine delle prese);
+- `sets.json`: il manifest dei set (id, nome, descrizione, colore, `createdAt` fisso e, nell'ordine, le prese con `file`, `name` e `type`);
 - `<setId>/<nome>.spec.json`: le 60 spec generate, normali spec di questo strumento.
 
 Per rigenerarli:
@@ -58,6 +67,7 @@ npm run build:demo-sets   # genera GLB e anteprime e scrive ../../hold-sets/
 hold-sets/<setId>/set.json
 hold-sets/<setId>/holds/Hold<n>/<nome>.glb
 hold-sets/<setId>/holds/Hold<n>/PREV_<nome>.png
+hold-sets/<setId>/holds/Hold<n>/hold.json
 ```
 
 Gli altri set presenti in `hold-sets/` (per esempio quelli creati dall'utente) non vengono toccati; `collider.json` lo genera il backend. Se una spec non passa la verifica il comando termina con codice 1 e `hold-sets/` resta com'era. Con `--out <cartella>` scrive altrove. La cartella `hold-sets/` non è versionata.

@@ -33,7 +33,7 @@ public sealed class HoldSetWorkerTests
         var legacy = await client.GetFromJsonAsync<HoldStatus[]>("/api/holds/status");
         Assert.Equal(ColliderAvailability.Failed, legacy![0].ColliderStatus);
 
-        using var created = await client.PostAsJsonAsync("/api/hold-sets", new { description = "Runtime", color = "#abcdef" });
+        using var created = await client.PostAsJsonAsync("/api/hold-sets", new { name = "Runtime", color = "#abcdef" });
         var setId = (await created.Content.ReadFromJsonAsync<HoldSet>())!.Id;
         var url = $"/api/hold-sets/{setId}/holds";
         using var upload = await client.PostAsync(url, HoldSetApiTests.Upload(HoldSetApiTests.Glb(), "runtime.glb"));

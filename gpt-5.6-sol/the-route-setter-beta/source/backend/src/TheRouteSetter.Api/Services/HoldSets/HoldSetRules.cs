@@ -18,8 +18,11 @@ public static partial class HoldSetRules
     /// <summary>Dimensione massima dell'anteprima PNG caricata: 5 MB.</summary>
     public const long MaxPreviewBytes = 5L * 1024 * 1024;
 
-    /// <summary>Lunghezza massima della descrizione dopo il trim.</summary>
-    public const int MaxDescriptionLength = 200;
+    /// <summary>Lunghezza massima della descrizione del set dopo il trim.</summary>
+    public const int MaxDescriptionLength = 500;
+
+    /// <summary>Lunghezza massima del nome di un set o di una presa dopo il trim.</summary>
+    public const int MaxNameLength = 80;
 
     /// <summary>Lunghezza massima del nome base del modello salvato.</summary>
     private const int MaxModelNameLength = 100;
@@ -58,13 +61,101 @@ public static partial class HoldSetRules
     public static string NewSetId() => $"set-{Guid.NewGuid():N}"[..16];
 
     /// <summary>
-    /// Valida e normalizza descrizione (trim, 1..200 caratteri) e colore (#RRGGBB maiuscolo).
+    /// Valida e normalizza nome (trim, 1..80 caratteri), descrizione facoltativa (trim, 0..500, null come vuota)
+    /// e colore (#RRGGBB maiuscolo).
     /// </summary>
-    public static bool TryNormalize(HoldSetRequest? request, out string description, out string color)
+    public static bool TryNormalize(HoldSetRequest? request, out string name, out string description, out string color)
     {
         description = request?.Description?.Trim() ?? string.Empty;
         color = request?.Color?.ToUpperInvariant() ?? string.Empty;
-        return description.Length is >= 1 and <= MaxDescriptionLength && IsValidColor(color);
+        return TryNormalizeName(request?.Name, out name)
+            && description.Length <= MaxDescriptionLength
+            && IsValidColor(color);
+    }
+
+    /// <summary>
+    /// Valida e normalizza un nome obbligatorio di set o presa: trim, da 1 a 80 caratteri.
+    /// </summary>
+    public static bool TryNormalizeName(string? value, out string name)
+    {
+        name = value?.Trim() ?? string.Empty;
+        return name.Length is >= 1 and <= MaxNameLength;
+    }
+
+    /// <summary>
+    /// Valida e normalizza l'anagrafica modificabile di una presa: nome obbligatorio, tipologia e ancoraggio ammessi.
+    /// </summary>
+    public static bool TryNormalizeHoldDetails(HoldDetailsRequest? request, out string name, out string type, out string anchoring)
+    {
+        type = request?.Type ?? string.Empty;
+        anchoring = request?.Anchoring ?? string.Empty;
+        return TryNormalizeName(request?.Name, out name)
+            && HoldCatalogOptions.IsValidType(type)
+            && HoldCatalogOptions.IsValidAnchoring(anchoring);
+    }
+
+    /// <summary>
+    /// Valida i campi testo dell'upload di una presa: tipologia e ancoraggio obbligatori; nome facoltativo
+    /// (assente o vuoto: nome del file caricato senza estensione); colore facoltativo #RRGGBB maiuscolo.
+    /// </summary>
+    public static bool TryNormalizeUploadDetails(
+        string? originalFileName,
+        string? name,
+        string? type,
+        string? anchoring,
+        string? color,
+        out HoldDetails details)
+    {
+        details = null!;
+        if (!HoldCatalogOptions.IsValidType(type) || !HoldCatalogOptions.IsValidAnchoring(anchoring))
+        {
+            return false;
+        }
+
+        string normalizedName;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            normalizedName = DefaultHoldName(originalFileName);
+        }
+        else if (!TryNormalizeName(name, out normalizedName))
+        {
+            return false;
+        }
+
+        string? normalizedColor = null;
+        if (!string.IsNullOrEmpty(color))
+        {
+            if (!IsValidColor(color))
+            {
+                return false;
+            }
+
+            normalizedColor = color.ToUpperInvariant();
+        }
+
+        details = new HoldDetails(normalizedName, type!, anchoring!, normalizedColor);
+        return true;
+    }
+
+    /// <summary>
+    /// Nome di display predefinito di una presa caricata: nome del file senza percorso ne estensione .glb,
+    /// non sanificato ma privo di caratteri di controllo e limitato a 80 caratteri; fallback sul nome sanificato.
+    /// </summary>
+    public static string DefaultHoldName(string? originalFileName)
+    {
+        var name = (originalFileName ?? string.Empty).Split('/', '\\')[^1];
+        if (name.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+        {
+            name = name[..^4];
+        }
+
+        name = new string(name.Where(character => !char.IsControl(character)).ToArray()).Trim();
+        if (name.Length > MaxNameLength)
+        {
+            name = name[..MaxNameLength].TrimEnd();
+        }
+
+        return name.Length > 0 ? name : SanitizeModelName(originalFileName);
     }
 
     /// <summary>
