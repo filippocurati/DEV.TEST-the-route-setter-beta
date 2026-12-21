@@ -1,6 +1,7 @@
 import { createElement } from '../app/dom';
 import { holdDisplayName, type HoldManifest } from '../api/holdApi';
 import { optionLabel, type HoldOptions, type HoldSet } from '../api/holdSetApi';
+import { versionedPreviewUrl } from '../holds/previewVersions';
 
 /** Comandi del carosello verso la vista che lo ospita. */
 export interface HoldCarouselCallbacks {
@@ -140,7 +141,7 @@ export class HoldCarousel {
     const media = createElement('span', 'carousel-card-media');
     if (hold.previewUrl) {
       const image = createElement('img');
-      image.src = hold.previewUrl;
+      image.src = versionedPreviewUrl(hold.previewUrl);
       image.alt = '';
       image.loading = 'lazy';
       image.decoding = 'async';

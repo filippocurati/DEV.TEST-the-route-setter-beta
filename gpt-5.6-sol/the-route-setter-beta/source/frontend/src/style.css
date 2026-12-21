@@ -181,8 +181,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .hold-tile { display: grid; grid-template-rows: auto 1fr; overflow: hidden; border: 1px solid #35423c; border-radius: .55rem; background: #19221e; box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / 16%); }
 .page .hold-tile-thumb { display: grid; aspect-ratio: 4 / 3; width: 100%; min-height: 0; padding: 0; place-items: center; border: 0; border-bottom: 1px solid #2c3832; border-radius: 0; color: #6f7c75; background: radial-gradient(circle at 50% 40%, #2a3630, #121915 75%); font-weight: 400; cursor: zoom-in; }
 .page .hold-tile-thumb:hover { filter: none; background: radial-gradient(circle at 50% 40%, #33413a, #151d19 75%); }
-.hold-tile-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.08); transition: transform .25s ease; }
-.hold-tile-thumb:hover img { transform: scale(1.14); }
+.hold-tile-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; transition: transform .25s ease; }
+.hold-tile-thumb:hover img { transform: scale(1.04); }
 .hold-tile-placeholder { font-size: .75rem; }
 .hold-tile-body { display: grid; align-content: start; gap: .45rem; padding: .65rem .75rem .8rem; }
 .hold-tile-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; }
@@ -313,13 +313,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .page .carousel-card:not(:disabled):hover, .carousel-card:hover { border-color: color-mix(in oklab, var(--set-color) 85%, white); box-shadow: 0 .9rem 1.8rem rgb(0 0 0 / 32%), 0 0 1.2rem color-mix(in oklab, var(--set-color) 22%, transparent); filter: none; transform: translateY(-3px); }
 .page .carousel-card:focus-visible { outline: 2px solid color-mix(in oklab, var(--set-color) 60%, white); outline-offset: 2px; }
 .carousel-card-media { display: grid; aspect-ratio: 4 / 3; place-items: center; overflow: hidden; }
-.carousel-card-media img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.12); filter: drop-shadow(0 .5rem .55rem rgb(0 0 0 / 38%)); transition: transform .25s ease; pointer-events: none; }
-.carousel-card:hover .carousel-card-media img { transform: scale(1.2) rotate(-2deg); }
+.carousel-card-media img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 .5rem .55rem rgb(0 0 0 / 38%)); transition: transform .25s ease; pointer-events: none; }
+.carousel-card:hover .carousel-card-media img { transform: scale(1.05); }
 .carousel-card-placeholder { color: #8d9a92; font-size: .72rem; text-align: center; }
 .carousel-card-body { display: grid; align-content: start; gap: .12rem; padding: .55rem .75rem .7rem; border-top: 1px solid rgb(255 255 255 / 6%); background: rgb(8 12 10 / 42%); }
 .carousel-card-name { overflow: hidden; color: #f3f6f1; font-size: .86rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .carousel-card-type { overflow: hidden; color: color-mix(in oklab, var(--set-color) 45%, #dfe6e0); font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
-.carousel-card--more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35rem; min-height: 100%; padding: 1rem; border-style: dashed; background: rgb(255 255 255 / 2%); text-align: center; }
+.page .carousel-card--more, .carousel-card--more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35rem; min-height: 100%; padding: 1rem; border-style: dashed; background: rgb(255 255 255 / 2%); text-align: center; }
 .carousel-more-icon { display: grid; width: 2.6rem; height: 2.6rem; place-items: center; border-radius: 50%; color: #04150b; background: linear-gradient(180deg, #62d48f, #3fb26b); font-size: 1.5rem; font-weight: 700; box-shadow: 0 .4rem 1rem rgb(63 178 107 / 25%); }
 .carousel-more-title { font-weight: 700; font-size: .86rem; }
 .carousel-more-text { color: #9ba79f; font-size: .72rem; line-height: 1.35; }

@@ -54,7 +54,7 @@ test.describe('CON04 lifecycle browser', () => {
       await delivered;
       // Lascia consumare parsing, catch e callback DOM del vecchio caricamento.
       await page.waitForTimeout(500);
-      await expect(page.locator('[data-details-title]')).toHaveText(`Dettagli ${holdName('Hold2')}`);
+      await expect(page.locator('[data-details-title]')).toHaveText(holdName('Hold2'));
       await expect(page.locator('[data-details-canvas]')).toHaveCount(1);
       await expect(page.locator('dialog[open]')).toBeVisible();
       expect(faults).toEqual([]);

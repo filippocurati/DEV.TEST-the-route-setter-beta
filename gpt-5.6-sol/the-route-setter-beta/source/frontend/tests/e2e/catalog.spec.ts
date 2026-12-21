@@ -37,7 +37,7 @@ test.describe('catalogo prese', () => {
     await hold1.getByRole('button', { name: 'Dettagli' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading', { name: `Dettagli ${holdName('Hold1')}` })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: holdName('Hold1'), exact: true })).toBeVisible();
     await expect(dialog.locator('[data-details-canvas]')).toBeVisible({ timeout: 60_000 });
     expect(modelRequests).toEqual([`${holdApi('Hold1')}/model`]);
 

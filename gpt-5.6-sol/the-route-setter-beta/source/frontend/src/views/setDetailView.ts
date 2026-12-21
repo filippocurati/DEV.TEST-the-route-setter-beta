@@ -9,6 +9,7 @@ import {
   deleteHold, fetchHoldOptions, fetchHoldSet, fetchSetHolds, isNotFoundError, optionLabel, type HoldOptions, type HoldSet,
 } from '../api/holdSetApi';
 import { createHoldDetailsDialog, HoldDetailsModal } from '../catalog/holdDetailsModal';
+import { versionedPreviewUrl } from '../holds/previewVersions';
 import { addHoldDialog, editHoldDialog } from './holdDialogs';
 import { createPageShell, showFlash, showNotice, type PageShell } from './pageShell';
 import { deleteSetFlow, editSetFlow } from './setActions';
@@ -88,7 +89,7 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     thumb.setAttribute('aria-label', `Dettagli ${name}`);
     if (hold.previewUrl) {
       const image = createElement('img');
-      image.src = hold.previewUrl;
+      image.src = versionedPreviewUrl(hold.previewUrl);
       image.alt = `Anteprima ${name}`;
       image.loading = 'lazy';
       image.decoding = 'async';

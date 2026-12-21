@@ -6,7 +6,10 @@
 
 /** Identificativo del set di base, presente solo nella cartella temporanea dei test. */
 export const BASE_SET_ID = 'e2e-base';
-export const BASE_SET_DESCRIPTION = 'Set E2E di base';
+/** Nome del set di base, mostrato come titolo in anagrafica e tracciatura. */
+export const BASE_SET_NAME = 'Set E2E di base';
+/** Descrizione del set di base (diversa dal nome, per distinguere i due campi nei test). */
+export const BASE_SET_DESCRIPTION = 'Prese reali hold1 e hold2 per i test E2E';
 /** Colore del set di base (`#RRGGBB` maiuscolo, come lo salva il backend). */
 export const BASE_SET_COLOR = '#E6A25C';
 
@@ -58,6 +61,6 @@ export function holdSetsFixtureDirectory(name: 'e2e' | 'performance'): string {
 
 /** Comando che ricrea da zero la fixture del set di base nella cartella indicata. */
 export function prepareHoldSetsCommand(directory: string): string {
-  return ['node', 'tests/e2e/support/prepare-hold-sets.mjs', directory, BASE_SET_ID, BASE_SET_COLOR, BASE_SET_DESCRIPTION,
+  return ['node', 'tests/e2e/support/prepare-hold-sets.mjs', directory, BASE_SET_ID, BASE_SET_COLOR, BASE_SET_NAME, BASE_SET_DESCRIPTION,
     ...BASE_SET_HOLD_IDS].map(argument => `"${argument}"`).join(' ');
 }

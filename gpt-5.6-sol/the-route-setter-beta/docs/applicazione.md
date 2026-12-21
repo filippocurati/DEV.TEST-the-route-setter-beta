@@ -8,7 +8,7 @@ Il target ufficiale e solo Google Chrome Stable desktop con WebGL 2.0; la versio
 
 TheRouteSetter consente di comporre una tracciatura di arrampicata su una parete tridimensionale. Il browser visualizza la parete e il catalogo locale, crea le istanze delle prese, gestisce la fisica Rapier, il targeting, le trasformazioni e l'esportazione JPG. Il backend ASP.NET Core scopre e distribuisce gli asset, genera i collider Convex Hull mancanti e gestisce logging server ed errori applicativi. Il frontend inoltra al server riepiloghi diagnostici sicuri tramite un reporter globale e applicativo con coda volatile limitata, senza logging di rete per frame.
 
-Le prese sono organizzate in **Set prese**: gruppi con descrizione e colore comune, gestiti dall'anagrafica dell'applicazione e salvati dal backend in `hold-sets/<setId>`. In tracciatura si lavora con un solo set alla volta e tutte le sue prese sono mostrate con il colore del set.
+Le prese sono organizzate in **Set prese**: gruppi di prese affini con nome, descrizione facoltativa e colore indicativo, gestiti dall'anagrafica dell'applicazione e salvati dal backend in `hold-sets/<setId>`. Il colore del set non viene mai applicato alle prese: ogni presa conserva il proprio colore e la conformita cromatica del set resta a cura dell'utente, aiutato da un controllo indicativo al momento dell'aggiunta. Ogni presa ha un'anagrafica (nome, tipologia, ancoraggio, colore rilevato). In tracciatura si lavora con un solo set alla volta.
 
 Non esistono account, autenticazione o persistenza delle tracciature. Lo stato della composizione vive esclusivamente nella sessione browser; i set e le loro prese sono invece persistiti dal backend.
 
@@ -72,7 +72,7 @@ flowchart TD
   FE --> APP[app: router, dialog, DOM]
   FE --> VIEWS[views: home, anagrafica, tracciatura]
   FE --> API_TS[api]
-  FE --> HOLDS_TS[holds: colore e miniature]
+  FE --> HOLDS_TS[holds: colore rilevato, misure e miniature]
   FE --> CATALOG[catalog]
   FE --> PHYS[physics]
   FE --> SCENE[scene]
@@ -82,7 +82,7 @@ flowchart TD
 
 Gli asset sono esterni a `source`. Le cartelle delle prese devono rispettare `Hold<number>`, sia nella cartella legacy `holds` sia dentro ogni set (`hold-sets/<setId>/holds/Hold<number>`). I sorgenti applicativi e di test sono contenuti in `source`; la documentazione stabile è in `docs`. `hold-sets` contiene dati runtime (set creati dall'utente e set dimostrativi rigenerabili con `npm run build:demo-sets` in `tools/hold-generator`) ed e ignorata da git.
 
-Nel frontend `main.ts` avvia soltanto il router a hash (`app/router.ts`), che monta una vista per rotta: `views/homeView.ts` (`#/`), `views/setRegistryView.ts` (`#/anagrafica`), `views/setDetailView.ts` (`#/anagrafica/<setId>`), `views/tracingSetPicker.ts` (`#/tracciatura`) e `views/tracingWorkspace.ts` (`#/tracciatura/<setId>`, lo spazio di lavoro con scena, catalogo, popup ed export). `api/holdSetApi.ts` incapsula le API dei set, `holds/holdColor.ts` applica il colore del set ai materiali, `holds/holdThumbnail.ts` genera le miniature PNG con un renderer WebGL offscreen e `holds/previewRegeneration.ts` le rigenera dopo un cambio colore. `app/dialogs.ts` contiene i dialog di conferma e del form del set.
+Nel frontend `main.ts` avvia soltanto il router a hash (`app/router.ts`), che monta una vista per rotta: `views/homeView.ts` (`#/`), `views/setRegistryView.ts` (`#/anagrafica`), `views/setDetailView.ts` (`#/anagrafica/<setId>`), `views/tracingSetPicker.ts` (`#/tracciatura`) e `views/tracingWorkspace.ts` (`#/tracciatura/<setId>`, lo spazio di lavoro con scena, catalogo, popup ed export). `api/holdSetApi.ts` incapsula le API dei set, dell'anagrafica delle prese e degli elenchi `GET /api/hold-options`. In `holds/`: `holdThumbnail.ts` genera le miniature PNG con un renderer WebGL offscreen e i materiali originali, `holdColorDetection.ts` stima il colore della presa, `colorSimilarity.ts` confronta i colori (CIEDE2000), `holdMeasurements.ts` misura l'ingombro in millimetri e `previewVersions.ts` versiona gli URL delle miniature cambiate nella sessione. In `views/`: `holdCarousel.ts` (carosello delle miniature di un set), `setFilters.ts` (filtri testo e colore), `holdDialogs.ts` (dialog "Aggiungi presa" e "Modifica presa") e `setActions.ts` (form e conferme del set). `catalog/measurementGuides.ts` disegna le quote 3D del modale dettagli. `app/dialogs.ts` contiene i dialog di conferma (anche in variante di avviso) e del form del set.
 
 ## API
 
@@ -90,13 +90,14 @@ Nel frontend `main.ts` avvia soltanto il router a hash (`app/router.ts`), che mo
 flowchart LR
   B[Browser] -->|GET /api/system/health| SYS[SystemController]
   B -->|GET /api/wall| WC[WallController]
+  B -->|GET /api/hold-options| HOC[HoldOptionsController]
   B -->|GET POST /api/hold-sets| HSC[HoldSetsController]
   B -->|GET PUT DELETE /api/hold-sets/setId| HSC
   B -->|GET POST /api/hold-sets/setId/holds| HSC
   B -->|GET /api/hold-sets/setId/holds/status| HSC
   B -->|GET /api/hold-sets/setId/holds/id/model preview collider| HSC
   B -->|PUT /api/hold-sets/setId/holds/id/preview| HSC
-  B -->|DELETE /api/hold-sets/setId/holds/id| HSC
+  B -->|PUT DELETE /api/hold-sets/setId/holds/id| HSC
   B -.->|legacy GET /api/holds| HC[HoldsController]
   B -->|GET /api/holds/status| HC
   B -->|GET /api/holds/id/model| HC
@@ -106,6 +107,7 @@ flowchart LR
   B -->|POST /api/logs: coda limitata| LC[LogsController]
   HC --> AS[IAssetCatalogService]
   HSC --> HSS[IHoldSetService]
+  HOC --> HCO[HoldCatalogOptions]
   WC --> AS
   LC --> LS[IFrontendLogService]
 ```
@@ -114,13 +116,15 @@ flowchart LR
 |---|---|---|
 | `GET` | `/api/system/health` | Disponibilità del backend. |
 | `GET` | `/api/wall` | Modello GLB della parete con supporto range. |
-| `GET`, `POST` | `/api/hold-sets` | Elenco dei set (`id`, `description`, `color`, `holdCount`, `createdAt`) e creazione con `{ description, color }`. |
-| `GET`, `PUT`, `DELETE` | `/api/hold-sets/{setId}` | Lettura, modifica di descrizione/colore ed eliminazione del set con le sue prese. |
-| `GET` | `/api/hold-sets/{setId}/holds` | Manifest del set: come quello legacy piu `name` (nome del GLB senza estensione). |
+| `GET` | `/api/hold-options` | Elenchi chiusi dell'anagrafica prese: `holdTypes` e `anchorings` (`{ code, label }`). |
+| `GET`, `POST` | `/api/hold-sets` | Elenco dei set (`id`, `name`, `description`, `color`, `holdCount`, `createdAt`) e creazione con `{ name, description, color }` (nome obbligatorio 1-80 caratteri, descrizione facoltativa fino a 500). |
+| `GET`, `PUT`, `DELETE` | `/api/hold-sets/{setId}` | Lettura, modifica di nome/descrizione/colore (le prese non vengono toccate) ed eliminazione del set con le sue prese. |
+| `GET` | `/api/hold-sets/{setId}/holds` | Manifest del set: come quello legacy piu l'anagrafica `name`, `type`, `anchoring`, `color` (da `hold.json`). |
 | `GET` | `/api/hold-sets/{setId}/holds/status` | Readiness `no-store` dei collider del set. |
-| `POST` | `/api/hold-sets/{setId}/holds` | Upload multipart di un GLB (`model`) con miniatura PNG opzionale (`preview`); collider generato a runtime. |
+| `POST` | `/api/hold-sets/{setId}/holds` | Upload multipart di un GLB (`model`) con miniatura PNG opzionale (`preview`), `type` e `anchoring` obbligatori, `name` e colore rilevato `color` facoltativi; collider generato a runtime. |
+| `PUT` | `/api/hold-sets/{setId}/holds/{id}` | Modifica dell'anagrafica `{ name, type, anchoring }`; il colore rilevato resta invariato. |
 | `GET` | `/api/hold-sets/{setId}/holds/{id}/model`, `/preview`, `/collider` | Modello, miniatura e collider della presa del set, con la stessa semantica degli endpoint legacy. |
-| `PUT`, `DELETE` | `/api/hold-sets/{setId}/holds/{id}/preview`, `/api/hold-sets/{setId}/holds/{id}` | Sostituzione della miniatura (rigenerazione dopo un cambio colore) ed eliminazione della presa. |
+| `PUT`, `DELETE` | `/api/hold-sets/{setId}/holds/{id}/preview`, `/api/hold-sets/{setId}/holds/{id}` | Sostituzione della miniatura (non usata dalla UI) ed eliminazione della presa. |
 | `GET` | `/api/holds` | Legacy: manifest leggero delle prese di `holds`, senza contenuto GLB; include `colliderFailureReason`. Non usato dalla UI. |
 | `GET` | `/api/holds/status` | Readiness `no-store`: solo `id`, `colliderStatus`, `colliderUrl`, `colliderFailureReason`. |
 | `GET` | `/api/holds/{id}/model` | Modello GLB caricato on demand. |
@@ -188,12 +192,18 @@ L'applicazione usa un router a hash. All'apertura mostra la home con due scelte;
 flowchart TD
   HOME["Home #/"] -->|Anagrafica set prese| REG["Elenco set #/anagrafica"]
   HOME -->|Tracciatura| PICK["Scelta set #/tracciatura"]
-  REG -->|Nuovo set: descrizione e colore| DET["Dettaglio set #/anagrafica/setId"]
-  REG -->|Apri| DET
+  REG -->|Nuovo set: nome, descrizione e colore| DET["Dettaglio set #/anagrafica/setId"]
+  REG -->|Apri / Aggiungi presa| DET
+  REG -->|Filtri testo e colore| REG
+  REG -->|Miniatura del carosello| MOD[Modale dettagli: anagrafica, quote e misure]
   REG -->|Modifica / Elimina con conferma| REG
-  DET -->|Upload GLB e miniature| DET
-  DET -->|Cambio colore: rigenera miniature| DET
-  DET -->|Dettagli 3D / Elimina presa| DET
+  DET -->|Aggiungi presa: GLB, tipologia, ancoraggio| ADD{Colore in linea col set?}
+  ADD -->|Si| DET
+  ADD -.->|No: avviso non bloccante| WARN[Aggiungi comunque / Annulla]
+  WARN --> DET
+  DET -->|Modifica presa / Elimina presa| DET
+  DET -->|Modifica set: colore solo indicativo| DET
+  DET -->|Miniatura| MOD
   PICK -->|Set con prese| WS["Spazio di lavoro #/tracciatura/setId"]
   PICK -.->|Set vuoto: non selezionabile| PICK
   WS -->|Cambia set: ricarica pagina| PICK
@@ -213,7 +223,7 @@ flowchart TD
   READY --> USE[Utilizza]
   USE --> SPAWN[Spawn detached libero]
   SPAWN --> SELECT[Selezione e popup]
-  SELECT --> DETAILS[Dettagli 3D]
+  SELECT --> DETAILS[Dettagli 3D con anagrafica e misure]
   SELECT --> ATTACH[Aggancia]
   ATTACH --> TARGET[Shadow target sulla parete]
   TARGET --> VALID{Endpoint valido?}
@@ -238,17 +248,22 @@ flowchart TD
 
 La home (`#/`) offre `Anagrafica set prese` e `Tracciatura`; un hash non riconosciuto viene normalizzato su `#/` senza nuove voci di cronologia. Le viste di anagrafica non creano scene WebGL persistenti e si smontano liberando timer, richieste e dialog.
 
-- **Elenco set** (`#/anagrafica`): card con campione colore, descrizione, numero di prese e data. `Nuovo set` apre un form con descrizione obbligatoria (1-200 caratteri dopo il trim, validata anche dal backend) e colore `#RRGGBB` (salvato maiuscolo); dopo la creazione si apre il dettaglio. `Modifica` ed `Elimina` agiscono sulla card; l'eliminazione chiede conferma e rimuove anche tutte le prese del set.
-- **Dettaglio set** (`#/anagrafica/<setId>`): area di caricamento (selettore file multiplo o trascinamento) che accetta solo `.glb` fino a `50 MB` con intestazione `glTF`; i file non validi sono scartati e riepilogati senza interrompere il lotto. Per ogni GLB valido il browser genera una miniatura PNG `512x384` con il colore del set (un solo renderer WebGL offscreen per lotto) e la invia insieme al modello; il backend la salva come `PREV_<nome>.png`. La griglia mostra miniatura, nome della presa (nome del file GLB senza estensione) e stato del collider (`In attesa`, `In elaborazione`, `Pronto`, `Fallito` con motivo), aggiornato con polling degli stati finche esistono collider in elaborazione. Il click sulla miniatura apre il modale 3D con il colore del set; `×` elimina la presa dopo conferma.
-- **Cambio colore**: modificando il colore di un set con prese, il browser scarica ogni modello, rigenera la miniatura con il nuovo colore e la sostituisce sul backend (`PUT .../preview`); l'esito riporta le anteprime aggiornate e quelle eventualmente non aggiornate. Le immagini mostrate vengono ricaricate con un parametro di versione, quindi non resta in pagina una miniatura del colore precedente.
-- **Scelta del set** (`#/tracciatura`): i set senza prese sono visibili ma non selezionabili, con un collegamento all'anagrafica. La scelta apre `#/tracciatura/<setId>`.
-- **Spazio di lavoro**: l'intestazione mostra il set attivo (campione colore e descrizione) con `Cambia set` e `Home`. Entrare, uscire o cambiare set ricarica la pagina: WebGL, Rapier e i listener globali non sopravvivono alla sessione precedente. Un set inesistente riporta alla scelta del set con un avviso. Il catalogo laterale mostra solo le prese del set scelto e la scena applica il colore del set ai materiali di tutte le prese (colore base, senza texture base ne colori per vertice; normal e roughness invariate).
+- **Elenco set** (`#/anagrafica`): ogni set occupa una sezione a tutta larghezza, uno sotto l'altro, con bordo e sfondo tinti del colore del set: campione colore, nome, descrizione (se presente), numero di prese, colore `#RRGGBB`, data e comandi `Apri`, `Modifica`, `Elimina`. Sotto l'intestazione un **carosello** mostra le miniature delle prese (nome e tipologia) con scorrimento nativo (trackpad, touch, trascinamento col mouse, frecce della tastiera) e frecce che compaiono solo con contenuto in overflow; l'ultima card porta al dettaglio per aggiungere prese, un set vuoto mostra l'invito `Aggiungi presa`. Le prese di un set sono richieste solo quando la sua sezione si avvicina alla parte visibile della pagina (caricamento pigro, una richiesta per set). Il clic su una miniatura apre il modale dettagli.
+- **Filtri dell'elenco**: la ricerca testuale cerca ogni parola nel nome o nella descrizione del set, senza distinzione di maiuscole e accenti. Il filtro colore (selettore, scorciatoie con i colori dei set esistenti) mostra i set il cui colore dista dal colore scelto al massimo la tolleranza del cursore `Somiglianza` (ΔE CIEDE2000 con peso della luminosita `kL = 2`, da `5` a `50`, predefinita `20`: `Molto simile`, `Simile`, `Affine`, `Ampia`), ordinati dal piu simile; `Azzera` disattiva il solo filtro colore. Testo e colore si combinano; senza risultati compare `Azzera filtri`. I filtri restano nella sessione del browser (`sessionStorage`).
+- **Form del set**: `Nuovo set` e `Modifica` chiedono nome obbligatorio (1-80 caratteri dopo il trim), descrizione facoltativa (fino a 500 caratteri, con contatore) e colore `#RRGGBB` (salvato maiuscolo), validati anche dal backend. Il colore e indicativo: cambiarlo non modifica le prese, ne le miniature, ne i modelli. Dopo la creazione si apre il dettaglio; l'eliminazione chiede conferma e rimuove anche tutte le prese del set.
+- **Dettaglio set** (`#/anagrafica/<setId>`): intestazione con nome, descrizione e colore; comandi `Aggiungi presa` (verde), `Modifica set` ed `Elimina set`. La griglia mostra miniatura, nome, tipologia, ancoraggio e stato del collider (`In attesa`, `In elaborazione`, `Pronto`, `Fallito` con motivo), aggiornato con polling degli stati finche esistono collider in elaborazione. Il clic sulla miniatura apre il modale dettagli, `✎` apre `Modifica presa` (nome, tipologia, ancoraggio; il colore rilevato non e modificabile) e `×` elimina la presa dopo conferma.
+- **Aggiungi presa**: un dialog per un GLB alla volta (selettore o trascinamento; solo `.glb` fino a `50 MB` con intestazione `glTF`). Il browser analizza il modello con i materiali originali: genera la miniatura PNG `512x384`, misura l'ingombro e rileva il colore della presa (media del colore d'albedo pesata per area: `baseColorFactor` per colore medio della texture base e dei colori per vertice, in spazio lineare). Il nome e proposto dal nome del file; tipologia e ancoraggio sono obbligatori e scelti dagli elenchi fissi del backend (`GET /api/hold-options`: tipologie maniglione, tacca, lista, svaso, pinza, rovescio, laterale, buco, monodito, bidito, corno, appoggio, macro, volume; ancoraggi viti, bullone, viti e bullone). Il colore rilevato e confrontato con quello del set: entro ΔE `20` e `In linea`, altrimenti, al momento dell'aggiunta, un avviso non bloccante chiede `Aggiungi comunque` o `Annulla` (che non carica nulla); se il colore non e rilevabile la presa si aggiunge senza controllo. `Aggiungi e continua` carica e riporta il dialog pronto per la presa successiva, conservando l'ancoraggio scelto. Ogni presa caricata e inviata con `type`, `anchoring`, `name` e `color` rilevato; il backend salva l'anagrafica in `hold.json` e la miniatura come `PREV_<nome>.png`.
+- **Miniature nella sessione**: il backend riusa il numero `Hold<n>` dopo un'eliminazione, quindi caricamenti ed eliminazioni fatti dalla pagina invalidano l'anteprima della presa e griglia e carosello aggiungono un parametro di versione all'URL (`holds/previewVersions.ts`): una presa nuova non mostra la miniatura di quella eliminata con lo stesso numero.
+- **Scelta del set** (`#/tracciatura`): ogni set mostra nome, descrizione, numero di prese e colore; i set senza prese sono visibili ma non selezionabili, con un collegamento all'anagrafica. La scelta apre `#/tracciatura/<setId>`.
+- **Spazio di lavoro**: l'intestazione mostra il set attivo (campione colore e nome; descrizione, numero di prese e colore nel suggerimento) con `Cambia set` e `Home`. Entrare, uscire o cambiare set ricarica la pagina: WebGL, Rapier e i listener globali non sopravvivono alla sessione precedente. Un set inesistente riporta alla scelta del set con un avviso. Il catalogo laterale mostra solo le prese del set scelto; in scena ogni presa conserva i materiali e il colore originali del proprio GLB.
 
 ### Catalogo E Dettagli
 
 Il manifest del set (`/api/hold-sets/<setId>/holds`) viene caricato una volta per sessione e validato come la readiness (ID `HoldN` univoci, stati noti, URL relativi a `/api/`); i suoi valori entrano nelle card solo come testo o attributi, mai come HTML. Se il manifest del set fallisce o non e valido la parete viene caricata comunque e il pannello mostra l'errore del catalogo al posto delle card. Le preview sono richieste subito alla creazione delle card (`eager`), anche fuori viewport, e memorizzate nella cache di sessione; non sono lazy su visibilita o click. L'immagine e contenuta nel riquadro della card qualunque sia la sua dimensione. Un guasto di caricamento preview viene segnalato al reporter e mantiene il fallback della card. GLB e collider sono invece caricati on demand: il GLB quando si aprono i dettagli o si usa una presa, il collider quando la si inserisce in scena. I modelli con lo stesso URL condividono download, parsing, geometrie e texture tramite reference counting finche esistono riferimenti attivi.
 
 Le card mostrano il nome della presa, mentre `data-hold-id` e lo snapshot di scena usano l'id `HoldN`. Solo finche esistono prese `Pending`/`Missing`, il catalogo richiede `/api/hold-sets/<setId>/holds/status` serialmente: intervallo iniziale `1 s`, timeout `10 s`, backoff degli errori fino a `30 s`. Aggiorna readiness, pulsante `Utilizza` e motivo del fallimento senza reload, refetch del manifest/preview o caricamento anticipato dei GLB; `Ready` e `Failed` sono terminali per il watcher; per `Failed` la card mostra sotto lo stato il testo `colliderFailureReason` fornito dal backend. Il dispose interrompe richiesta e timer. La discovery backend isola cartelle problematiche e suffissi numerici fuori range; dopo la discovery iniziale un ID mai accodato e `Failed`, non un Pending senza fine. Le prese caricate dall'anagrafica sono invece accodate al worker al momento dell'upload e passano a `Ready` senza riavvio. Non e un hot reload degli asset copiati a mano.
+
+Il modale dettagli, uguale in anagrafica (griglia e carosello) e in tracciatura (catalogo e popup), affianca alla vista 3D il pannello **Dati anagrafici** (set, tipologia, ancoraggio, colore rilevato o `Non rilevato`, stato del collider; i codici sconosciuti sono mostrati come `Non specificato`) e il pannello **Misure** con larghezza (X), altezza (Y) e profondita (Z, sporgenza dalla parete) in millimetri, cioe il bounding box del GLB (in metri) senza la traslazione di centratura. Nella vista 3D le stesse misure sono disegnate come quote: linee colorate per asse lungo gli spigoli del bounding box con etichette in millimetri, nascondibili con l'interruttore `Mostra misure`. Le misure sotto i `100 mm` hanno un decimale.
 
 Il viewer `Dettagli` e condiviso tra catalogo e popup. Una generazione identifica l'apertura corrente: chiusura/riapertura o aperture sovrapposte non accettano risultati obsoleti. Il cleanup viene predisposto prima dei caricamenti e rilascia observer, controlli, renderer, canvas, istanza e riferimento al modello anche dopo errori intermedi. Un caricamento completato dopo la chiusura rilascia la propria risorsa senza sostituire il viewer corrente.
 
@@ -565,8 +580,9 @@ L'avvio fallisce in modo chiuso se configurazione, parete o inizializzazione non
 - `Parete non disponibile`: verificare `AssetStorage.RootPath`, la cartella `main-wall` e `GET /api/wall`.
 - Configurazione fisica non valida/non disponibile: controllare la risposta di `physics-config.json`, numero `1..10` senza virgolette, punto decimale, nessun commento o altra chiave. Correggere il file effettivamente servito, controllare cache/proxy e ricaricare; nessun fallback automatico. Questo caso non richiede una correzione generale del backend.
 - Presa senza pulsante `Utilizza`: verificare `colliderStatus` e `colliderFailureReason` nel manifest del set e la presenza di `collider.json`.
-- Set non elencato: verificare `set.json` (descrizione non vuota, colore `#RRGGBB`) e il nome della cartella (`[a-z0-9-]`); le cartelle scartate producono un `Warning` nel log. Un set copiato a mano dopo l'avvio ha i collider `Failed` finche il backend non viene riavviato.
+- Set non elencato: verificare `set.json` (JSON leggibile, colore `#RRGGBB`; `name` mancante viene ricavato dalla descrizione o dall'id) e il nome della cartella (`[a-z0-9-]`); le cartelle scartate producono un `Warning` nel log. Un set copiato a mano dopo l'avvio ha i collider `Failed` finche il backend non viene riavviato.
 - Eliminazione di set o prese in errore HTTP 500 su Windows: un altro processo tiene aperte le cartelle di `hold-sets` (es. un watcher sul file system); chiuderlo e riprovare.
+- Tipologia o ancoraggio `Non specificato`: `hold.json` della presa manca o contiene un codice non presente in `GET /api/hold-options`; correggerlo con `Modifica presa` (il backend registra un `Warning` per presa e motivo).
 - Presa assente dal catalogo: cercare nel log di avvio i `Warning` della discovery (nome cartella diverso da `Hold<numero>`, nessun `.glb`) e il percorso della radice asset registrato a `Information`.
 - Errori proxy frontend: verificare che il backend ascolti sulla porta `5080` o impostare `E2E_BACKEND_PORT` coerentemente.
 - WebGL non disponibile: aggiornare driver/browser e verificare l'accelerazione hardware.

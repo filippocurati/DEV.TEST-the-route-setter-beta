@@ -38,7 +38,7 @@ test.describe('selezione e comandi contestuali 9UX', () => {
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading', { name: `Dettagli ${holdName('Hold1')}` })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: holdName('Hold1'), exact: true })).toBeVisible();
     await expect(dialog.locator('[data-details-canvas]')).toBeVisible({ timeout: 60_000 });
     await dialog.getByRole('button', { name: 'Chiudi dettagli' }).click();
     await expect(dialog).toBeHidden();

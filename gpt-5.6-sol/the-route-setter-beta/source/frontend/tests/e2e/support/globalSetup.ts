@@ -1,5 +1,5 @@
 import type { FullConfig } from '@playwright/test';
-import { BASE_SET_COLOR, BASE_SET_DESCRIPTION, BASE_SET_HOLDS, BASE_SET_ID, holdsApi, holdsStatusApi } from './holdSets';
+import { BASE_SET_COLOR, BASE_SET_DESCRIPTION, BASE_SET_HOLDS, BASE_SET_ID, BASE_SET_NAME, holdsApi, holdsStatusApi } from './holdSets';
 
 const READY_TIMEOUT_MS = 120_000;
 
@@ -16,7 +16,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     + 'tests/e2e/support/prepare-hold-sets.mjs (lo fa playwright.config.ts se E2E_REUSE_SERVER non e attivo).';
 
   const set = await getJson(new URL(`/api/hold-sets/${BASE_SET_ID}`, baseURL), hint) as Record<string, unknown>;
-  if (set.description !== BASE_SET_DESCRIPTION || set.color !== BASE_SET_COLOR) {
+  if (set.name !== BASE_SET_NAME || set.description !== BASE_SET_DESCRIPTION || set.color !== BASE_SET_COLOR) {
     throw new Error(`Il set ${BASE_SET_ID} non corrisponde alla fixture attesa. ${hint}`);
   }
   const holds = await getJson(new URL(holdsApi(), baseURL), hint) as Array<Record<string, unknown>>;

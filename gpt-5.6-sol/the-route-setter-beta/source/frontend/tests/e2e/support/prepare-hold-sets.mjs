@@ -4,17 +4,16 @@
 // Ogni presa riceve un hold.json (anagrafica) con nome uguale al nome del file GLB senza estensione,
 // tipologia e ancoraggio validi (codici di GET /api/hold-options) e colore rilevato null.
 //
-// Uso: node prepare-hold-sets.mjs <cartella> <setId> <colore> <descrizione> <Hold1> [<Hold2> ...]
+// Uso: node prepare-hold-sets.mjs <cartella> <setId> <colore> <nome> <descrizione> <Hold1> [<Hold2> ...]
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [target, setId, color, description, ...holdIds] = process.argv.slice(2);
-const SET_NAME = 'Set E2E di base';
+const [target, setId, color, name, description, ...holdIds] = process.argv.slice(2);
 const HOLD_DETAILS = { type: 'maniglione', anchoring: 'bullone', color: null };
 if (!target || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(setId ?? '') || !/^#[0-9A-F]{6}$/.test(color ?? '')
-  || !description || holdIds.length === 0 || !holdIds.every(id => /^Hold\d+$/.test(id))) {
-  console.error('Uso: node prepare-hold-sets.mjs <cartella> <setId> <#RRGGBB> <descrizione> <Hold1> [...]');
+  || !name || !description || holdIds.length === 0 || !holdIds.every(id => /^Hold\d+$/.test(id))) {
+  console.error('Uso: node prepare-hold-sets.mjs <cartella> <setId> <#RRGGBB> <nome> <descrizione> <Hold1> [...]');
   process.exit(2);
 }
 
@@ -32,7 +31,7 @@ rmSync(directory, { recursive: true, force: true });
 const setDirectory = join(directory, setId);
 mkdirSync(join(setDirectory, 'holds'), { recursive: true });
 writeFileSync(join(setDirectory, 'set.json'), `${JSON.stringify({
-  id: setId, name: SET_NAME, description, color, createdAt: '2026-01-01T00:00:00Z',
+  id: setId, name, description, color, createdAt: '2026-01-01T00:00:00Z',
 }, null, 2)}\n`);
 
 for (const id of holdIds) {

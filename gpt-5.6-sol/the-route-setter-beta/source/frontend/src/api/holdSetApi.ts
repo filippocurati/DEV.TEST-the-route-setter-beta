@@ -2,6 +2,7 @@ import { AppError } from '../errors/AppError';
 import {
   fetchHoldManifest, holdSetEndpoints, isValidHoldSetId, isValidManifestRow, type HoldManifest,
 } from './holdApi';
+import { invalidateHoldPreview } from '../holds/previewVersions';
 import { fetchJson, fetchNoContent, httpStatusOf, jsonRequest } from './http';
 
 /** Set di prese: insieme di prese affini con nome, descrizione e colore indicativo. */
@@ -253,6 +254,8 @@ export async function uploadHold(
   if (!isValidManifestRow(data)) {
     throw new AppError('Risposta di caricamento della presa non valida.', { category: 'Parsing' });
   }
+  // Il numero della presa puo essere quello di una presa eliminata: la miniatura va riletta.
+  invalidateHoldPreview(setId, data.id);
   return data;
 }
 
@@ -276,6 +279,7 @@ export async function deleteHold(setId: string, holdId: string): Promise<void> {
     () => fetchNoContent(holdPath(setId, holdId), 'Impossibile eliminare la presa.', { method: 'DELETE' }),
     { 404: 'La presa non esiste piu.' },
   );
+  invalidateHoldPreview(setId, holdId);
 }
 
 /** Voce di un elenco anagrafico (tipologie, ancoraggi): codice stabile ed etichetta in italiano. */
