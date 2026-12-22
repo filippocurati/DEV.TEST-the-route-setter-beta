@@ -53,6 +53,7 @@ vi.mock('three', async importOriginal => {
           ghosts: scene.getObjectByName('RouteGhostGroup')?.visible ?? null,
           previews: scene.getObjectByName('HoldPreviewGroup')?.visible ?? null,
         });
+        this.revisionVisibility.push(scene.getObjectByName('RevisionComparisonGroup')?.visible ?? null);
         // Materiali delle prese della via effettivamente disegnati (evidenziazioni comprese).
         const materials: Record<string, unknown> = {};
         scene.traverse((object: any) => {
@@ -62,6 +63,7 @@ vi.mock('three', async importOriginal => {
       });
       visibility: Array<{ ghosts: boolean | null; previews: boolean | null }> = [];
       holdMaterials: Array<Record<string, unknown>> = [];
+      revisionVisibility: Array<boolean | null> = [];
       dispose = vi.fn();
       forceContextLoss = vi.fn();
       setPixelRatio = vi.fn();
@@ -692,6 +694,96 @@ describe('ombre delle altre vie', () => {
     await stale;
     expect(debug().ghostRouteIds).toEqual(['r3']);
     expect(models.find(resource => resource.definition.id === 'Hold1')!.dispose).toHaveBeenCalledOnce();
+    frame();
+  });
+});
+
+describe('confronto fra revisioni', () => {
+  it('mostra le prese delle revisioni con il loro colore e attenua in grigio le prese della via', async () => {
+    const { controller, renderer } = await wallScene();
+    await controller.restoreState({ camera: null, holds: [attachedAt('Hold1', 0, 0), attachedAt('Hold2', 1, 1)] }, HOLDS);
+    const skipped = await controller.setRevisionComparison([
+      { revision: 2, color: 0x3b82f6, holds: [attachedAt('Hold3', 2, 2)] },
+      { revision: 1, color: 0x22c55e, holds: [attachedAt('Hold9', 3, 3), attachedAt('Hold8', 4, 4)] },
+    ], HOLDS);
+    expect(skipped).toEqual([{ revision: 1, holdId: 'Hold8' }]);
+    const overlayModels = models.filter((resource) => ['Hold3', 'Hold9'].includes(resource.definition.id));
+    expect(overlayModels).toHaveLength(2);
+    expect(debug().revisionComparisonActive).toBe(true);
+    expect(debug().revisionOverlayHolds).toEqual([
+      { revision: 2, holdId: 'Hold3', color: '#3b82f6' },
+      { revision: 1, holdId: 'Hold9', color: '#22c55e' },
+    ]);
+    expect(debug().mutedHoldIds).toEqual(['Hold1', 'Hold2']);
+
+    const scene = sceneOf(renderer);
+    const overlay = findMesh(scene.getObjectByName('revision:2/Hold3') as unknown as Scene, () => true);
+    expect((overlay.material as MeshStandardMaterial).color.getHex()).toBe(0x3b82f6);
+    // Le copie delle revisioni non sono prese selezionabili e non entrano nella fisica.
+    expect(overlay.userData.holdModelId).toBeUndefined();
+    expect(overlay.userData.revisionOverlay).toBe(true);
+    expect(debug().holdInstanceIds).toEqual(['Hold1', 'Hold2']);
+    // Prese della via grigie e traslucide come le ombre, senza texture ne bagliori.
+    const muted = holdMesh(scene, 'Hold1').material as MeshStandardMaterial;
+    expect(muted.color.getHex()).toBe(0x9aa0a6);
+    expect(muted).toMatchObject({ transparent: true, depthWrite: false, map: null });
+    expect(muted.opacity).toBeLessThanOrEqual(0.35);
+    expect(muted.emissive.getHex()).toBe(0x000000);
+    expect(originalMaterial('Hold1').color.getHex()).toBe(0x3366ff);
+
+    // Le ombre visibili non riportano l'evidenza di conflitto: prevale l'attenuazione.
+    await controller.setGhostRoutes([ghostRoute('r2', [attachedAt('Hold9', 0.05, 0)])], HOLDS);
+    controller.setGhostVisibility(true);
+    expect(debug().conflictHighlightedHoldIds).toEqual([]);
+    expect(debug().mutedHoldIds).toEqual(['Hold1', 'Hold2']);
+    controller.setGhostVisibility(false);
+
+    // Immagine guida e miniatura: niente revisioni a confronto e prese della via con l'aspetto originale.
+    await controller.generateGuideImage();
+    expect(mocks.renderers.at(-1).revisionVisibility).toEqual([false]);
+    expect(mocks.renderers.at(-1).holdMaterials).toEqual([{ Hold1: originalMaterial('Hold1'), Hold2: originalMaterial('Hold2') }]);
+    await controller.generateRoutePreview();
+    expect(mocks.renderers.at(-1).revisionVisibility).toEqual([false]);
+    expect(debug().mutedHoldIds).toEqual(['Hold1', 'Hold2']);
+    renderer.revisionVisibility.length = 0;
+    frame();
+    controller.setGhostVisibility(false);
+    frame();
+    expect(renderer.revisionVisibility.at(-1)).toBe(true);
+
+    // Chiusura: modelli e materiali rilasciati, prese della via di nuovo con il loro aspetto.
+    const overlayMaterial = overlay.material as MeshStandardMaterial;
+    const disposeMaterial = vi.spyOn(overlayMaterial, 'dispose');
+    controller.clearRevisionComparison();
+    overlayModels.forEach((resource) => expect(resource.dispose).toHaveBeenCalledOnce());
+    expect(disposeMaterial).toHaveBeenCalledOnce();
+    expect(scene.getObjectByName('revision:2/Hold3')).toBeUndefined();
+    expect(debug().revisionComparisonActive).toBe(false);
+    expect(debug().revisionOverlayHolds).toEqual([]);
+    expect(debug().mutedHoldIds).toEqual([]);
+    expect(lookOf(scene, 'Hold1').original).toBe(true);
+  });
+
+  it('scarta un caricamento superato dalla chiusura del confronto e rilascia le copie alla chiusura della scena', async () => {
+    const { controller } = await wallScene();
+    await controller.restoreState({ camera: null, holds: [attachedAt('Hold1', 0, 0)] }, HOLDS);
+    let release!: () => void;
+    vi.mocked(fetchHoldCollider).mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(CUBE); }));
+    // Collider con un URL non ancora in cache, cosi il caricamento resta in sospeso.
+    const stale = controller.setRevisionComparison([{ revision: 1, color: 0x3b82f6, holds: [attachedAt('Hold2', 1, 1)] }], [manifest('Hold2', '/collider2')]);
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    controller.clearRevisionComparison();
+    release();
+    await expect(stale).resolves.toEqual([]);
+    expect(debug().revisionComparisonActive).toBe(false);
+    expect(debug().mutedHoldIds).toEqual([]);
+    expect(models.find(resource => resource.definition.id === 'Hold2')!.dispose).toHaveBeenCalledOnce();
+
+    await controller.setRevisionComparison([{ revision: 1, color: 0x3b82f6, holds: [attachedAt('Hold3', 1, 1)] }], HOLDS);
+    const copy = models.find(resource => resource.definition.id === 'Hold3')!;
+    expect(copy.dispose).not.toHaveBeenCalled();
+    controller.dispose();
+    expect(copy.dispose).toHaveBeenCalledOnce();
     frame();
   });
 });

@@ -2,19 +2,24 @@ import type { HoldManifest } from '../api/holdApi';
 import { httpStatusOf } from '../api/http';
 import {
   changeRevisionStatus,
+  createRevision,
+  deleteRevision,
+  deleteRoute,
   fetchPlacedHolds,
   fetchRevision,
   fetchRoute,
   saveRevisionContent,
   updateRoute,
   uploadRevisionPreview,
+  MAX_CHAIN_NUMBER_LENGTH,
   type PlacedHoldsEntry,
   type Revision,
+  type RevisionSummary,
   type RouteDetail,
 } from '../api/routeApi';
-import { choiceDialog, confirmDialog, nameDescriptionDialog } from '../app/dialogs';
-import { el, plural, requiredElement } from '../app/dom';
-import { chainLabel, STATUS_LABELS } from '../app/statusRules';
+import { choiceDialog, confirmDialog } from '../app/dialogs';
+import { button, el, plural, requiredElement } from '../app/dom';
+import { chainLabel, editorRevisionOf, revisionActions, routeActions, STATUS_LABELS, type ActionRule } from '../app/statusRules';
 import { UnsavedTracker } from '../app/unsavedTracker';
 import type { AppView, ViewContext } from '../app/view';
 import { HoldDetailsModal } from '../catalog/holdDetailsModal';
@@ -25,6 +30,12 @@ import { downloadGuideImage } from '../export/guideImage';
 import { HoldOverlay } from '../interaction/holdOverlay';
 import type { GhostConflict } from '../routes/routeTypes';
 import { createWallScene, type WallSceneController } from '../scene/wallScene';
+import {
+  buildRevisionComparison,
+  toRevisionOverlays,
+  type RevisionComparisonEntry,
+} from './revisionComparison';
+import type { RevisionOverlaySkippedHold } from '../routes/routeTypes';
 import {
   browserPreferenceStorage,
   completionProblems,
@@ -45,7 +56,8 @@ type NoticeKind = 'info' | 'warning' | 'error';
 
 /**
  * Editor 3D di una revisione: scena, catalogo, overlay, salvataggio, ombre delle altre vie,
- * dati anagrafici della via, passaggio a Completata e riapertura di una revisione completata.
+ * pannello laterale con dati e azioni di stato della via, confronto con le altre revisioni,
+ * passaggio a Completata e riapertura di una revisione completata.
  * Sola lettura se la revisione non e in corso.
  * Tutte le risorse e i listener globali sono registrati nel montaggio e rilasciati da dispose.
  */
@@ -66,7 +78,19 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   const completeButton = requiredElement<HTMLButtonElement>(root, '[data-complete]');
   const reopenButton = requiredElement<HTMLButtonElement>(root, '[data-reopen]');
   const revisionsButton = requiredElement<HTMLButtonElement>(root, '[data-route-revisions]');
-  const editRouteButton = requiredElement<HTMLButtonElement>(root, '[data-edit-route]');
+  const panelToggle = requiredElement<HTMLButtonElement>(root, '[data-route-panel-toggle]');
+  const workspaceBody = requiredElement<HTMLElement>(root, '[data-workspace-body]');
+  const routePanel = requiredElement<HTMLElement>(root, '[data-route-panel]');
+  const routeForm = requiredElement<HTMLFormElement>(root, '[data-route-form]');
+  const routeNameInput = requiredElement<HTMLInputElement>(routeForm, 'input[name="name"]');
+  const routeChainInput = requiredElement<HTMLInputElement>(routeForm, 'input[name="chainNumber"]');
+  const routeDescriptionInput = requiredElement<HTMLTextAreaElement>(routeForm, 'textarea[name="description"]');
+  const routeFormError = requiredElement<HTMLElement>(routeForm, '[data-route-form-error]');
+  const saveRouteButton = requiredElement<HTMLButtonElement>(routeForm, '[data-save-route]');
+  const routePanelStatus = requiredElement<HTMLElement>(root, '[data-route-panel-status]');
+  const routeActionsBox = requiredElement<HTMLElement>(root, '[data-route-actions]');
+  const routeActionsNote = requiredElement<HTMLElement>(root, '[data-route-actions-note]');
+  const legend = requiredElement<HTMLElement>(root, '[data-revision-legend]');
   const routeChain = requiredElement<HTMLElement>(root, '[data-route-chain]');
   const ghostButton = requiredElement<HTMLButtonElement>(root, '[data-ghost-toggle]');
   const routeName = requiredElement<HTMLElement>(root, '[data-route-name]');
@@ -95,6 +119,10 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   let ghostsReliable = false;
   let busy = false;
   let sceneFailed = false;
+  /** Confronto con le altre revisioni attivo: la scena e solo da guardare. */
+  let comparing = false;
+  /** Uscita gia decisa (via o revisione eliminata): nessuna conferma per modifiche ormai inutili. */
+  let leaveWithoutPrompt = false;
   const cleanups: Array<() => void> = [];
 
   /** Registra un listener su window rimosso da dispose. */
@@ -110,8 +138,18 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   });
   // Senza dati della via (caricamento fallito) si torna all'elenco delle zone.
   exitButton.addEventListener('click', () => context.navigate(route ? { view: 'zone', zoneId: route.zoneId } : { view: 'zones' }));
-  revisionsButton.addEventListener('click', () => context.navigate({ view: 'route', routeId: target.routeId }));
-  editRouteButton.addEventListener('click', () => void runExclusive(editRouteData));
+  revisionsButton.addEventListener('click', () => void toggleComparison());
+  panelToggle.addEventListener('click', () => setRoutePanelOpen(routePanel.hidden));
+  requiredElement<HTMLButtonElement>(root, '[data-close-route-panel]').addEventListener('click', () => setRoutePanelOpen(false));
+  routeForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void runExclusive(saveRouteData);
+  });
+  routeForm.addEventListener('input', () => {
+    routeFormError.textContent = '';
+    routeNameInput.removeAttribute('aria-invalid');
+    refreshControls();
+  });
   reopenButton.addEventListener('click', () => void runExclusive(reopen));
   saveButton.addEventListener('click', () => void runExclusive(save));
   completeButton.addEventListener('click', () => void runExclusive(complete));
@@ -142,11 +180,34 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     saveState.dataset.saveState = snapshot?.state ?? 'loading';
     saveState.textContent = snapshot?.label ?? 'Caricamento...';
     const ready = scene !== null && !sceneFailed && tracker !== null;
-    saveButton.disabled = !ready || !editable || busy;
-    completeButton.disabled = !ready || !editable || busy;
-    reopenButton.disabled = !ready || busy;
-    editRouteButton.disabled = route === null || busy;
+    saveButton.disabled = !ready || !editable || busy || comparing;
+    completeButton.disabled = !ready || !editable || busy || comparing;
+    reopenButton.disabled = !ready || busy || comparing;
+    const otherRevisions = route ? route.revisions.length - 1 : 0;
+    revisionsButton.disabled = !comparing && (!ready || busy || otherRevisions === 0 || catalogError !== null);
+    revisionsButton.title = otherRevisions === 0
+      ? 'La via ha una sola revisione.'
+      : catalogError !== null ? 'Revisioni non confrontabili: catalogo delle prese non caricato.' : '';
+    saveRouteButton.disabled = route === null || busy || !routeFormChanged();
+    routeActionsBox.querySelectorAll<HTMLButtonElement>('button').forEach((action) => {
+      action.disabled = busy || action.dataset.ruleAllowed !== 'true';
+    });
     ghostButton.disabled = !ready || busy;
+  }
+
+  /** Mostra o nasconde il pannello laterale con i dati della via (visibile all'apertura). */
+  function setRoutePanelOpen(open: boolean): void {
+    routePanel.hidden = !open;
+    workspaceBody.dataset.panelState = open ? 'open' : 'closed';
+    panelToggle.setAttribute('aria-pressed', String(open));
+  }
+
+  /** Indica se il modulo dei dati contiene valori diversi da quelli salvati. */
+  function routeFormChanged(): boolean {
+    if (!route) return false;
+    return routeNameInput.value.trim() !== route.name
+      || routeChainInput.value.trim() !== route.chainNumber
+      || routeDescriptionInput.value.trim() !== route.description;
   }
 
   /** Impedisce operazioni concorrenti di salvataggio e cambio di stato. */
@@ -340,39 +401,281 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       { force: true, flash: `Revisione ${target.revision} riaperta.` });
   }
 
-  /** Modifica nome, numero della catena e descrizione della via senza uscire dall'editor. */
-  async function editRouteData(): Promise<void> {
+  /** Salva nome (obbligatorio), numero della catena e descrizione dal pannello, senza toccare la scena. */
+  async function saveRouteData(): Promise<void> {
     if (!route) return;
-    const current = route;
-    const saved = await nameDescriptionDialog({
-      title: 'Dati della via',
-      submitLabel: 'Salva dati',
-      initial: { name: current.name, description: current.description },
-      chainNumber: { initial: current.chainNumber },
-      onSubmit: async (values) => {
-        try {
-          const updated = await updateRoute(current.id, {
-            name: values.name, description: values.description, chainNumber: values.chainNumber,
-          });
-          if (!disposed) {
-            route = updated;
-            renderRouteData(updated);
-          }
-          return null;
-        } catch (error) {
-          return toAppError(error, 'Impossibile aggiornare la via.').publicMessage;
-        }
-      },
-    });
-    if (saved && !disposed) feedback.textContent = 'Dati della via salvati.';
+    const values = {
+      name: routeNameInput.value.trim(),
+      chainNumber: routeChainInput.value.trim(),
+      description: routeDescriptionInput.value.trim(),
+    };
+    if (!values.name) {
+      routeFormError.textContent = 'Il nome della via e obbligatorio.';
+      routeNameInput.setAttribute('aria-invalid', 'true');
+      routeNameInput.focus();
+      return;
+    }
+    try {
+      const updated = await updateRoute(route.id, values);
+      if (disposed) return;
+      route = updated;
+      renderRouteData(updated, true);
+      feedback.textContent = 'Dati della via salvati.';
+    } catch (error) {
+      if (!disposed) routeFormError.textContent = actionMessage(error, 'Impossibile aggiornare la via.');
+    }
   }
 
-  /** Mostra nome e numero della catena della via nella barra superiore. */
-  function renderRouteData(current: RouteDetail): void {
+  /** Mostra nome e catena nella barra superiore e, se richiesto, riallinea il modulo del pannello. */
+  function renderRouteData(current: RouteDetail, resetForm: boolean): void {
     routeName.textContent = current.name;
     const chain = chainLabel(current.chainNumber);
     routeChain.textContent = chain ?? '';
     routeChain.hidden = chain === null;
+    if (resetForm) {
+      routeNameInput.value = current.name;
+      routeChainInput.value = current.chainNumber;
+      routeDescriptionInput.value = current.description;
+    }
+  }
+
+  /** Messaggio per l'utente: i rifiuti previsti dal server sono mostrati, gli altri guasti anche registrati. */
+  function actionMessage(error: unknown, fallback: string): string {
+    const status = httpStatusOf(error);
+    return status === 400 || status === 404 || status === 409
+      ? toAppError(error, fallback).publicMessage
+      : reporter.report(error, 'RouteAction', fallback);
+  }
+
+  /** Stato della via e azioni ammesse per la revisione aperta nell'editor (Monta, Smonta, revisioni, eliminazioni). */
+  function renderRouteActions(current: RouteDetail): void {
+    const summary = current.revisions.find((candidate) => candidate.number === target.revision);
+    const open = current.openRevision;
+    routePanelStatus.replaceChildren(
+      el('span', { text: 'Stato della via:' }),
+      el('span', { className: 'status-badge', text: STATUS_LABELS[current.status], dataset: { status: current.status } }),
+    );
+    if (open) {
+      routePanelStatus.append(el('span', { className: 'card-meta', text: `revisione ${open.number} ${STATUS_LABELS[open.status].toLowerCase()}` }));
+    }
+    routePanelStatus.dataset.routeStatus = current.status;
+    routeActionsBox.replaceChildren();
+    const notes: string[] = [];
+    if (summary) {
+      const rules = revisionActions(current, summary);
+      if (rules.mount.allowed) routeActionsBox.append(ruleButton('Monta', rules.mount, () => void runExclusive(() => mount(summary)), 'primary', { mount: '' }));
+      if (summary.status === 'Montata') {
+        const routeRules = routeActions(current);
+        routeActionsBox.append(
+          ruleButton('Crea nuova revisione', routeRules.createRevision, () => void runExclusive(newRevision), 'primary', { createRevision: '' }),
+          ruleButton('Smonta', rules.unmount, () => void runExclusive(() => unmount(summary)), 'danger', { unmount: '' }),
+        );
+      }
+      if (rules.remove.allowed) {
+        routeActionsBox.append(ruleButton('Elimina revisione', rules.remove, () => void runExclusive(() => removeRevision(summary)), 'danger', { deleteRevision: '' }));
+      }
+      if (summary.status === 'InCorso') notes.push('Per montarla completa prima la via con «Completa la via».');
+      if (summary.status === 'Smontata') notes.push('Revisione smontata: resta solo come storico.');
+    }
+    const removeRule = routeActions(current).remove;
+    routeActionsBox.append(ruleButton('Elimina via', removeRule, () => void runExclusive(removeRoute), 'danger', { deleteRoute: '' }));
+    routeActionsNote.textContent = notes.join(' ');
+    routeActionsNote.hidden = notes.length === 0;
+  }
+
+  /** Pulsante di azione abilitato dalla regola; se negata ne mostra il motivo come suggerimento. */
+  function ruleButton(
+    label: string,
+    rule: ActionRule,
+    onClick: () => void,
+    variant: 'primary' | 'secondary' | 'danger',
+    dataset: Record<string, string>,
+  ): HTMLButtonElement {
+    return button(label, onClick, {
+      variant,
+      disabled: !rule.allowed,
+      title: rule.reason ?? undefined,
+      dataset: { ...dataset, ruleAllowed: String(rule.allowed) },
+    });
+  }
+
+  /** Mostra l'esito negativo di un'azione di stato nell'avviso della scena. */
+  function showActionError(title: string, error: unknown, fallback: string): void {
+    if (!disposed) showNotice('error', title, actionMessage(error, fallback), [], 'route-action-error');
+  }
+
+  /** Monta la revisione completata dopo conferma; la precedente montata diventa smontata. */
+  async function mount(summary: RevisionSummary): Promise<void> {
+    if (!route) return;
+    const mounted = route.revisions.find((candidate) => candidate.status === 'Montata');
+    const confirmed = await confirmDialog({
+      title: `Montare la revisione ${summary.number}?`,
+      message: mounted
+        ? `La revisione ${mounted.number} ora montata diventera smontata. La revisione montata non sara piu modificabile: per cambiarla si crea una nuova revisione.`
+        : 'La revisione montata non sara piu modificabile: per cambiarla si crea una nuova revisione.',
+      confirmLabel: 'Monta',
+    });
+    if (!confirmed || disposed) return;
+    try {
+      await changeRevisionStatus(target.routeId, summary.number, 'Montata', version);
+    } catch (error) {
+      showActionError('Impossibile montare la revisione', error, 'Impossibile montare la revisione.');
+      return;
+    }
+    if (!disposed) context.navigate({ view: 'editor', routeId: target.routeId, revision: summary.number }, { force: true, flash: `Revisione ${summary.number} montata.` });
+  }
+
+  /** Smonta la via dopo conferma: resta solo come storico. */
+  async function unmount(summary: RevisionSummary): Promise<void> {
+    const confirmed = await confirmDialog({
+      title: 'Smontare la via?',
+      message: 'La via smontata resta solo come storico: non si potranno creare nuove revisioni.',
+      confirmLabel: 'Smonta',
+      danger: true,
+    });
+    if (!confirmed || disposed) return;
+    try {
+      await changeRevisionStatus(target.routeId, summary.number, 'Smontata', version);
+    } catch (error) {
+      showActionError('Impossibile smontare la via', error, 'Impossibile smontare la via.');
+      return;
+    }
+    if (!disposed) context.navigate({ view: 'editor', routeId: target.routeId, revision: summary.number }, { force: true, flash: 'Via smontata: resta solo come storico.' });
+  }
+
+  /** Crea una nuova revisione dalla montata e la apre modificabile. */
+  async function newRevision(): Promise<void> {
+    try {
+      const created = await createRevision(target.routeId);
+      if (!disposed) {
+        context.navigate({ view: 'editor', routeId: target.routeId, revision: created.number },
+          { flash: `Revisione ${created.number} creata dalla revisione montata.` });
+      }
+    } catch (error) {
+      showActionError('Impossibile creare la nuova revisione', error, 'Impossibile creare la nuova revisione.');
+    }
+  }
+
+  /** Elimina la revisione aperta dopo conferma e apre la revisione che resta corrente. */
+  async function removeRevision(summary: RevisionSummary): Promise<void> {
+    const confirmed = await confirmDialog({
+      title: `Eliminare la revisione ${summary.number}?`,
+      message: 'Le modifiche di questa revisione andranno perse; la revisione montata resta invariata.',
+      confirmLabel: 'Elimina revisione',
+      danger: true,
+    });
+    if (!confirmed || disposed) return;
+    let next: number;
+    try {
+      await deleteRevision(target.routeId, summary.number);
+      next = editorRevisionOf(await fetchRoute(target.routeId));
+    } catch (error) {
+      showActionError('Impossibile eliminare la revisione', error, 'Impossibile eliminare la revisione.');
+      return;
+    }
+    if (disposed) return;
+    leaveWithoutPrompt = true;
+    context.navigate({ view: 'editor', routeId: target.routeId, revision: next }, { flash: `Revisione ${summary.number} eliminata.` });
+  }
+
+  /** Elimina la via (mai montata) dopo conferma e torna alla zona. */
+  async function removeRoute(): Promise<void> {
+    if (!route) return;
+    const current = route;
+    const confirmed = await confirmDialog({
+      title: 'Eliminare la via?',
+      message: `La via "${current.name}" e tutte le sue revisioni verranno eliminate definitivamente.`,
+      confirmLabel: 'Elimina via',
+      danger: true,
+    });
+    if (!confirmed || disposed) return;
+    try {
+      await deleteRoute(current.id);
+    } catch (error) {
+      showActionError('Impossibile eliminare la via', error, 'Impossibile eliminare la via.');
+      return;
+    }
+    if (disposed) return;
+    leaveWithoutPrompt = true;
+    context.navigate({ view: 'zone', zoneId: current.zoneId }, { flash: `Via "${current.name}" eliminata.` });
+  }
+
+  /** Attiva o chiude il confronto con le altre revisioni della via. */
+  async function toggleComparison(): Promise<void> {
+    if (comparing) {
+      stopComparison();
+      return;
+    }
+    if (!scene || !route || busy) return;
+    const activeScene = scene;
+    const currentRoute = route;
+    const others = currentRoute.revisions.filter((candidate) => candidate.number !== target.revision);
+    if (others.length === 0) return;
+    // Solo visualizzazione: selezione, trasformazioni e aggiunte sono sospese fino alla chiusura.
+    comparing = true;
+    activeScene.setReadOnly(true);
+    workspace.dataset.comparing = 'true';
+    revisionsButton.setAttribute('aria-pressed', 'true');
+    legend.hidden = false;
+    legend.dataset.state = 'loading';
+    requiredElement<HTMLElement>(legend, '[data-legend-items]').replaceChildren(el('li', { text: 'Caricamento revisioni...' }));
+    requiredElement<HTMLElement>(legend, '[data-legend-skipped]').hidden = true;
+    refreshControls();
+    try {
+      const revisions = await Promise.all(others.map((candidate) => fetchRevision(currentRoute.id, candidate.number)));
+      if (disposed || !comparing) return;
+      const entries = buildRevisionComparison(
+        revisions.map((loaded) => ({ number: loaded.number, status: loaded.status, holds: loaded.holds })),
+        activeScene.exportState().holds,
+      );
+      const skipped = await activeScene.setRevisionComparison(toRevisionOverlays(entries), manifest);
+      if (disposed || !comparing) return;
+      renderLegend(entries, skipped);
+    } catch (error) {
+      if (disposed || !comparing) return;
+      stopComparison();
+      showActionError('Impossibile mostrare le revisioni', error, 'Impossibile caricare le revisioni della via.');
+    }
+  }
+
+  /** Chiude il confronto: rimuove le prese delle revisioni e ripristina aspetto e modificabilita della via. */
+  function stopComparison(): void {
+    comparing = false;
+    scene?.clearRevisionComparison();
+    scene?.setReadOnly(!editable);
+    delete workspace.dataset.comparing;
+    revisionsButton.setAttribute('aria-pressed', 'false');
+    legend.hidden = true;
+    refreshControls();
+  }
+
+  /** Legenda del confronto: la via in lavorazione in grigio e ogni revisione con il suo colore. */
+  function renderLegend(entries: readonly RevisionComparisonEntry[], skipped: readonly RevisionOverlaySkippedHold[]): void {
+    legend.dataset.state = 'ready';
+    const items: HTMLElement[] = [
+      el('li', { dataset: { legendCurrent: '' } }, [
+        el('span', { className: 'legend-swatch legend-swatch-muted', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { className: 'legend-label', text: `Revisione ${target.revision} (in lavorazione)` }),
+        el('span', { className: 'legend-meta', text: 'prese in grigio' }),
+      ]),
+      ...entries.map((entry) => {
+        const swatch = el('span', { className: 'legend-swatch', attrs: { 'aria-hidden': 'true' } });
+        swatch.style.backgroundColor = entry.cssColor;
+        const changed = entry.changedHolds.length;
+        return el('li', { dataset: { legendRevision: String(entry.revision), legendColor: entry.cssColor } }, [
+          swatch,
+          el('span', { className: 'legend-label', text: `Revisione ${entry.revision} · ${STATUS_LABELS[entry.status]}` }),
+          el('span', {
+            className: 'legend-meta',
+            text: changed === 0 ? 'nessuna presa in posizione diversa' : `${plural(changed, 'presa', 'prese')} in posizione diversa`,
+          }),
+        ]);
+      }),
+    ];
+    requiredElement<HTMLElement>(legend, '[data-legend-items]').replaceChildren(...items);
+    const skippedBox = requiredElement<HTMLElement>(legend, '[data-legend-skipped]');
+    skippedBox.hidden = skipped.length === 0;
+    skippedBox.textContent = skipped.length === 0 ? '' : `Prese non mostrate: ${skipped.map((hold) => `${hold.holdId} (revisione ${hold.revision})`).join(', ')}.`;
   }
 
   /** Mostra le prese della via in sola lettura al posto del catalogo. */
@@ -381,7 +684,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     catalogTitle.textContent = 'Prese della via';
     count.textContent = String(current.holds.length);
     const explanation = current.status === 'Montata'
-      ? 'Revisione montata: per modificarla crea una nuova revisione dal dettaglio della via.'
+      ? 'Revisione montata: per modificarla crea una nuova revisione dal pannello «Dati via».'
       : current.status === 'Completata'
         ? 'Revisione completata: per modificarla usa «Riapri».'
         : current.status === 'Smontata'
@@ -419,7 +722,8 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
         hold,
         catalog,
         async () => {
-          if (!catalog.use(hold.id)) {
+          // Durante il confronto fra revisioni la via e solo da guardare.
+          if (comparing || !catalog.use(hold.id)) {
             return;
           }
           feedback.textContent = `Caricamento ${hold.id}...`;
@@ -589,7 +893,8 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       if (disposed) return;
       [route, revision] = loaded;
       version = revision.version;
-      renderRouteData(route);
+      renderRouteData(route, true);
+      renderRouteActions(route);
       revisionLabel.textContent = `Revisione ${revision.number}`;
       statusBadge.textContent = STATUS_LABELS[revision.status];
       statusBadge.dataset.status = revision.status;
@@ -681,7 +986,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       delete document.documentElement.dataset.exporting;
     },
     canLeave: async () => {
-      if (!tracker?.dirty || disposed) return true;
+      if (leaveWithoutPrompt || !tracker?.dirty || disposed) return true;
       const choice = await choiceDialog({
         title: 'Modifiche non salvate',
         message: 'La via contiene modifiche non salvate. Cosa vuoi fare?',
@@ -767,7 +1072,6 @@ const EDITOR_MARKUP = `
         <p class="route-context">
           <span class="chain-badge" data-route-chain hidden></span>
           <span class="route-context-name" data-route-name>Caricamento via...</span>
-          <button type="button" class="link-button" data-edit-route disabled>Dati via</button>
           <span data-revision-label></span>
           <span class="status-badge" data-revision-status></span>
           <span class="save-state" data-save-state="loading" aria-live="polite">Caricamento...</span>
@@ -777,7 +1081,8 @@ const EDITOR_MARKUP = `
       </div>
       <nav class="topbar-actions" aria-label="Comandi tracciatura">
         <button type="button" class="secondary" data-exit>Torna alla zona</button>
-        <button type="button" class="secondary" data-route-revisions>Revisioni</button>
+        <button type="button" class="secondary toggle" data-route-panel-toggle aria-pressed="true" aria-controls="route-panel">Dati via</button>
+        <button type="button" class="secondary toggle" data-route-revisions aria-pressed="false" disabled>Revisioni</button>
         <button type="button" data-save disabled>Salva</button>
         <button type="button" class="secondary toggle" data-ghost-toggle aria-pressed="false" disabled>Mostra altre vie</button>
         <button type="button" class="secondary" data-complete disabled>Completa la via</button>
@@ -786,7 +1091,7 @@ const EDITOR_MARKUP = `
       </nav>
       <p class="scene-status" role="status" data-scene-status>Caricamento parete...</p>
     </header>
-    <div class="workspace-body">
+    <div class="workspace-body" data-workspace-body data-panel-state="open">
       <aside class="catalog" aria-labelledby="catalog-title">
         <div class="catalog-heading">
           <div>
@@ -807,7 +1112,35 @@ const EDITOR_MARKUP = `
           <p data-notice-message></p>
           <ul data-notice-items hidden></ul>
         </section>
+        <section class="revision-legend" data-revision-legend aria-live="polite" aria-labelledby="revision-legend-title" hidden>
+          <h2 id="revision-legend-title">Confronto revisioni</h2>
+          <p class="legend-hint">Sono mostrate solo le prese in posizione diversa dalla revisione in lavorazione.</p>
+          <ul data-legend-items></ul>
+          <p class="legend-skipped" data-legend-skipped hidden></p>
+        </section>
       </section>
+      <aside class="route-panel" id="route-panel" data-route-panel aria-labelledby="route-panel-title">
+        <header class="route-panel-heading">
+          <div>
+            <p class="eyebrow">Anagrafica</p>
+            <h2 id="route-panel-title">Dati della via</h2>
+          </div>
+          <button type="button" class="icon-button" data-close-route-panel aria-label="Nascondi i dati della via">×</button>
+        </header>
+        <form class="app-form route-data-form" data-route-form novalidate>
+          <label>Nome <input type="text" name="name" maxlength="80" required autocomplete="off"></label>
+          <label>Numero catena <input type="text" name="chainNumber" maxlength="${MAX_CHAIN_NUMBER_LENGTH}" autocomplete="off"></label>
+          <label>Descrizione <textarea name="description" maxlength="2000" rows="4"></textarea></label>
+          <p class="form-error" data-route-form-error aria-live="assertive"></p>
+          <button type="submit" data-save-route disabled>Salva dati</button>
+        </form>
+        <section class="route-panel-section" aria-labelledby="route-panel-state-title">
+          <h3 id="route-panel-state-title">Stato</h3>
+          <p class="route-panel-status" data-route-panel-status></p>
+          <div class="route-panel-actions" data-route-actions></div>
+          <p class="card-meta" data-route-actions-note hidden></p>
+        </section>
+      </aside>
     </div>
   </main>
   <dialog class="details-dialog" data-details-dialog aria-labelledby="details-title">

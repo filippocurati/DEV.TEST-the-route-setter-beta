@@ -46,8 +46,11 @@ export function closeAllDialogs(): void {
   for (const close of [...openDialogs]) close();
 }
 
-/** Crea un dialogo modale nel body, rimosso alla chiusura insieme ai suoi listener. */
-function createDialog(title: string, onClosed: () => void): { dialog: HTMLDialogElement; body: HTMLElement; close: () => void } {
+/**
+ * Crea un dialogo modale nel body, rimosso alla chiusura insieme ai suoi listener;
+ * chiuso anche da Escape e al cambio di vista.
+ */
+export function createDialog(title: string, onClosed: () => void): { dialog: HTMLDialogElement; body: HTMLElement; close: () => void } {
   const dialog = el('dialog', { className: 'app-dialog', attrs: { 'aria-label': title } });
   const body = el('div', { className: 'app-dialog-body' });
   dialog.append(el('h2', { text: title }), body);

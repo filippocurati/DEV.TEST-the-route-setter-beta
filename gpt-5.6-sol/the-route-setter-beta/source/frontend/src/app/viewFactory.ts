@@ -2,7 +2,7 @@ import { mountEditorView } from '../editor/editorView';
 import { mountHomeView } from '../registry/homeView';
 import { mountNewRouteView } from '../registry/newRouteView';
 import { createRegistryPage, link } from '../registry/registryPage';
-import { mountRouteDetailView } from '../registry/routeDetailView';
+import { mountRouteRedirectView } from '../registry/routeRedirectView';
 import { mountZonesView } from '../registry/zonesView';
 import { mountZoneView } from '../registry/zoneView';
 import type { AppRoute } from './router';
@@ -15,7 +15,7 @@ export function createView(root: HTMLElement, route: AppRoute, context: ViewCont
     case 'zones': return mountZonesView(root, context);
     case 'zone': return mountZoneView(root, route.zoneId, context);
     case 'new-route': return mountNewRouteView(root, route.zoneId, context);
-    case 'route': return mountRouteDetailView(root, route.routeId, context);
+    case 'route': return mountRouteRedirectView(root, route.routeId, context);
     case 'editor': return mountEditorView(root, { routeId: route.routeId, revision: route.revision }, context);
     case 'not-found': return mountNotFoundView(root);
   }

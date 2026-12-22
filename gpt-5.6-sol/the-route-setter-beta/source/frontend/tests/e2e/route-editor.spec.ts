@@ -66,6 +66,10 @@ test('ombre delle altre vie: pulsante a due stati, preferenza ricordata, ombra r
   // Un clic le mostra e restano visibili senza tenere premuto; l'ombra in conflitto e rossa.
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  // Attivo il pulsante diventa verde, senza simboli prima della scritta.
+  await expect(toggle).toHaveText('Mostra altre vie');
+  expect(await toggle.evaluate((element) => [getComputedStyle(element).backgroundColor, getComputedStyle(element, '::before').content]))
+    .toEqual(['rgb(74, 222, 128)', 'none']);
   await page.mouse.move(10, 10);
   await page.waitForTimeout(500);
   state = await sceneState(page);
@@ -210,8 +214,9 @@ test('il passaggio a Completata e bloccato da prese non agganciate', async ({ pa
 test('modifiche non salvate: indicatore, conferma all\'uscita, beforeunload e conflitto di versione', async ({ page }) => {
   const zone = await createZoneApi(page.request, uniqueName('Zona Modifiche'));
   const route = await createRouteApi(page.request, zone.id, uniqueName('Via Modifiche'));
-  await page.goto(`/#/vie/${route.id}`);
-  await page.locator('[data-revision="1"]').getByRole('link', { name: 'Apri l\'editor' }).click();
+  // Dalla pagina della zona, cosi il pulsante indietro del browser ha una vista applicativa a cui tornare.
+  await page.goto(`/#/zone/${zone.id}`);
+  await page.locator(`[data-route-id="${route.id}"] [data-open-route]`).click();
   await waitEditorReady(page);
   const saveState = page.locator('[data-save-state]');
   await expect(saveState).toHaveText('Tutto salvato');
@@ -289,23 +294,106 @@ test('uscire e rientrare nell\'editor rilascia e ricrea scena, listener e catalo
   const route = await createRouteApi(page.request, zone.id, uniqueName('Via Rientro'));
   for (let round = 0; round < 3; round += 1) {
     await page.goto(`/#/vie/${route.id}`);
-    await page.locator('[data-revision="1"]').getByRole('link', { name: 'Apri l\'editor' }).click();
     await waitEditorReady(page);
     await expect(page.locator('[data-scene-canvas]')).toHaveCount(1);
     await expect(page.locator('.hold-card').first()).toBeVisible();
     // Escape e gestito una sola volta: nessun listener residuo delle aperture precedenti.
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-catalog-feedback]')).toHaveText('Interazione annullata e presa deselezionata.');
-    await page.getByRole('button', { name: 'Revisioni' }).click();
-    await expect(page.locator('[data-registry-view="route"]')).toBeVisible();
+    await page.getByRole('button', { name: 'Torna alla zona' }).click();
+    await expect(page.locator('[data-registry-view="zone"]')).toBeVisible();
     await expect(page.locator('canvas')).toHaveCount(0);
     expect(await page.evaluate(() => window.__ROUTE_SETTER_SCENE__)).toBeUndefined();
   }
-  // Rientro finale: l'editor funziona ancora (aggiunta e salvataggio).
-  await page.locator('[data-revision="1"]').getByRole('link', { name: 'Apri l\'editor' }).click();
+  // Rientro finale dalla scheda della via: l'editor funziona ancora (aggiunta e salvataggio).
+  await page.locator(`[data-route-id="${route.id}"] [data-open-route]`).click();
   await waitEditorReady(page);
   await addHoldFromCatalog(page, 'Hold1');
   await page.getByRole('button', { name: 'Salva', exact: true }).click();
   await expect(page.locator('[data-catalog-feedback]')).toHaveText('Via salvata.', { timeout: 60_000 });
   expect((await revisionHoldsApi(page.request, route.id, 1)).map((hold) => hold.holdId)).toEqual(['Hold1']);
+});
+
+test('Revisioni: confronto a due stati con le prese in posizione diversa, un colore per revisione e legenda', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const zone = await createZoneApi(page.request, uniqueName('Zona Confronto'));
+  const route = await createRouteApi(page.request, zone.id, uniqueName('Via Confronto'));
+  const p1 = [-0.4, 1.4, 0.6];
+  const p2 = [0.4, 1.4, 0.6];
+  const p2moved = [0.4, 1.9, 0.6];
+  const p3 = [0, 2.3, 0.6];
+  // Revisione 1 montata, poi sostituita dalla 2 (Hold2 spostata, Hold3 aggiunta); la 3 e in corso.
+  await putRevisionContentApi(page.request, route.id, 1, [attachedHold('Hold1', p1), attachedHold('Hold2', p2)]);
+  await setRevisionStatusApi(page.request, route.id, 1, 'Completata');
+  await setRevisionStatusApi(page.request, route.id, 1, 'Montata');
+  expect((await page.request.post(`/api/routes/${route.id}/revisions`)).status()).toBe(201);
+  await putRevisionContentApi(page.request, route.id, 2, [attachedHold('Hold1', p1), attachedHold('Hold2', p2moved), attachedHold('Hold3', p3)]);
+  await setRevisionStatusApi(page.request, route.id, 2, 'Completata');
+  await setRevisionStatusApi(page.request, route.id, 2, 'Montata');
+  expect((await page.request.post(`/api/routes/${route.id}/revisions`)).status()).toBe(201);
+  await putRevisionContentApi(page.request, route.id, 3, [attachedHold('Hold1', p1), attachedHold('Hold2', p2moved)]);
+
+  await page.goto(editorUrl(route.id, 3));
+  await waitEditorReady(page);
+  const button = page.getByRole('button', { name: 'Revisioni' });
+  const legend = page.locator('[data-revision-legend]');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(legend).toBeHidden();
+  const before = await sceneState(page);
+  expect(before.readOnly).toBe(false);
+  expect(before.revisionComparisonActive).toBe(false);
+
+  // Attivo: prese della via grigie, solo le prese in posizione diversa, un colore per revisione.
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(legend).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  const comparing = await sceneState(page);
+  expect(comparing.revisionComparisonActive).toBe(true);
+  expect(comparing.mutedHoldIds).toEqual(['Hold1', 'Hold2']);
+  expect(comparing.revisionOverlayHolds).toEqual([
+    { revision: 2, holdId: 'Hold3', color: '#3b82f6' },
+    { revision: 1, holdId: 'Hold2', color: '#22c55e' },
+  ]);
+  expect([...comparing.holdInstanceIds].sort()).toEqual(['Hold1', 'Hold2']);
+  await expect(legend.locator('[data-legend-current]')).toContainText('Revisione 3 (in lavorazione)');
+  await expect(legend.locator('[data-legend-revision="2"]')).toContainText('Revisione 2 · Montata');
+  await expect(legend.locator('[data-legend-revision="2"]')).toContainText('1 presa in posizione diversa');
+  await expect(legend.locator('[data-legend-revision="2"]')).toHaveAttribute('data-legend-color', '#3b82f6');
+  await expect(legend.locator('[data-legend-revision="1"]')).toContainText('Revisione 1 · Smontata');
+  await expect(legend.locator('[data-legend-revision="1"]')).toHaveAttribute('data-legend-color', '#22c55e');
+  expect(await legend.locator('[data-legend-revision="1"] .legend-swatch').evaluate((element) => getComputedStyle(element).backgroundColor))
+    .toBe('rgb(34, 197, 94)');
+  // Solo visualizzazione: niente salvataggio, completamento ne aggiunte dal catalogo.
+  expect(comparing.readOnly).toBe(true);
+  await expect(page.getByRole('button', { name: 'Salva', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Completa la via' })).toBeDisabled();
+  await page.locator('[data-hold-id="Hold4"] [data-use]').click({ force: true });
+  expect([...(await sceneState(page)).holdInstanceIds].sort()).toEqual(['Hold1', 'Hold2']);
+  await screenshot(page, '13-confronto-revisioni');
+
+  // Di nuovo: le prese delle revisioni spariscono e la via torna con i suoi colori, modificabile.
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(legend).toBeHidden();
+  const after = await sceneState(page);
+  expect(after.revisionComparisonActive).toBe(false);
+  expect(after.revisionOverlayHolds).toEqual([]);
+  expect(after.mutedHoldIds).toEqual([]);
+  expect(after.readOnly).toBe(false);
+  expect(after.changeCount).toBe(before.changeCount);
+  await expect(page.getByRole('button', { name: 'Salva', exact: true })).toBeEnabled();
+  await addHoldFromCatalog(page, 'Hold4');
+  expect([...(await sceneState(page)).holdInstanceIds].sort()).toEqual(['Hold1', 'Hold2', 'Hold4']);
+});
+
+test('Revisioni non disponibile per una via con una sola revisione', async ({ page }) => {
+  const zone = await createZoneApi(page.request, uniqueName('Zona Singola'));
+  const route = await createRouteApi(page.request, zone.id, uniqueName('Via Singola'));
+  await page.goto(editorUrl(route.id));
+  await waitEditorReady(page);
+  const button = page.getByRole('button', { name: 'Revisioni' });
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAttribute('title', 'La via ha una sola revisione.');
 });

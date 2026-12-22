@@ -68,10 +68,10 @@ Struttura delle cartelle sorgente (percorsi relativi a `source`); gli asset `mai
     main.ts           avvio di AppShell
     /app              appShell.ts, router.ts, viewFactory.ts, view.ts, statusRules.ts,
                       unsavedTracker.ts, dialogs.ts, dom.ts
-    /registry         homeView.ts, zonesView.ts, zoneView.ts, routeDetailView.ts, newRouteView.ts,
-                      registryPage.ts
+    /registry         homeView.ts, zonesView.ts, zoneView.ts, routeRedirectView.ts, newRouteView.ts,
+                      revisionPreviewsDialog.ts, registryPage.ts
     /editor           editorView.ts (catalogo DOM, collegamento HoldOverlay/scena/export,
-                      salvataggio), ghostPreference.ts
+                      salvataggio, pannello della via), ghostPreference.ts, revisionComparison.ts
     /routes           routeTypes.ts (stato scena della via, ombre, compenetrazioni)
     /api              http.ts, holdApi.ts, wallApi.ts, routeApi.ts
     /catalog          sessionCatalog.ts, holdDetailsModal.ts
@@ -610,6 +610,8 @@ Regola aggiornamenti:
 
 `main.ts` avvia `AppShell` (`app/appShell.ts`), che installa `ErrorReporter`, ascolta `hashchange` e monta una vista alla volta tramite `viewFactory.ts`. `router.ts` converte hash e rotte (`#/`, `#/zone`, `#/zone/{id}`, `#/nuova-via[/{zoneId}]`, `#/vie/{id}`, `#/vie/{id}/revisioni/{n}`); ID non conformi producono la vista "non trovato". Ogni vista implementa `AppView` (`dispose`, `canLeave` facoltativo): prima di un cambio di hash la shell chiede `canLeave` e, se rifiutato, ripristina l'URL con `history.replaceState` senza rimontare. `pagehide` smonta la vista; un `pageshow` da back/forward cache ricarica la pagina.
 
+`#/vie/{id}` non ha piu una pagina propria: `routeRedirectView.ts` carica la via e apre l'editor sulla revisione aperta o corrente con `navigate(..., { replace: true })`, che sostituisce la voce della cronologia (`history.replaceState`) e monta subito la destinazione. La scheda di una via nella zona apre direttamente l'editor e, se esistono revisioni precedenti, offre `Mostra revisioni`: `revisionPreviewsDialog.ts` mostra in un `<dialog>` le sole anteprime, ingrandibili, senza collegamenti all'editor.
+
 Le viste dell'anagrafica (`registry/*`) leggono i dati con `api/routeApi.ts`, che valida ogni risposta (forma, ID, stati, URL `/api/` relativi) e rifiuta ID non validi prima del fetch. Il DOM e creato con `document.createElement`, `textContent` e attributi; le azioni ammesse per stato vengono da `app/statusRules.ts`, le conferme da `app/dialogs.ts` (`<dialog>` nativo).
 
 ### 13.3 Frontend: editor
@@ -620,4 +622,6 @@ Le viste dell'anagrafica (`registry/*`) leggono i dati con `api/routeApi.ts`, ch
 - Modifiche: `UnsavedTracker` (`app/unsavedTracker.ts`) confronta `changeCount()` della scena con il valore dell'ultimo salvataggio; `beforeunload` e `canLeave` usano il suo stato.
 - Salvataggio: `exportState()`, `PUT` del contenuto con `expectedVersion`, quindi `generateRoutePreview()` e `PUT` dell'anteprima. Il fallimento della sola anteprima e un avviso separato; un 409 non viene inviato al reporter ed e mostrato con il messaggio del server.
 - Ombre: `toGhostRoutes` (`editor/ghostPreference.ts`) converte `placed-holds` in `GhostRoute`; `setGhostRoutes`, `setGhostVisibility`, `ghostConflicts` e `onGhostConflictsChange` della scena (§8.2 esteso) alimentano pulsante, contatore e blocco del completamento. La preferenza e salvata con la chiave `theRouteSetter.showOtherRoutes`.
+- Pannello della via: `<aside>` a destra della scena, visibile all'apertura e nascondibile (`Dati via`, `aria-pressed`). Contiene il modulo di nome (obbligatorio, validato nel client e nel server), numero catena e descrizione, salvato con `PUT /api/routes/{id}` senza toccare la scena, e le azioni di stato calcolate da `revisionActions`/`routeActions` per la revisione aperta: `Monta`, `Smonta`, `Crea nuova revisione`, `Elimina revisione`, `Elimina via`. Dopo un'azione l'editor si ricarica (`force`) o naviga alla revisione o alla zona risultante; dopo un'eliminazione l'uscita non chiede conferma.
+- Confronto fra revisioni: `Revisioni` (`aria-pressed`) carica le altre revisioni della via, `buildRevisionComparison` (`editor/revisionComparison.ts`) tiene per ciascuna solo le prese assenti dalla via in lavorazione o in posa diversa (stessa presa, centro entro 1 mm, orientamento entro 0,01 rad) e assegna un colore per revisione dalla piu recente. La scena (`setRevisionComparison`/`clearRevisionComparison`) mostra le copie in un gruppo dedicato, fuori da fisica, picking, export e miniatura, e attenua in grigio le prese della via con l'aspetto `muted`, che prevale su selezione e conflitto. Durante il confronto la scena e in sola lettura, catalogo, `Salva`, `Completa la via` e `Riapri` sono sospesi; una legenda nella scena riporta revisioni, stati, colori e numero di prese diverse. Un secondo clic chiude il confronto e ripristina aspetto e modificabilita.
 - Smontaggio: `dispose` rimuove i listener globali registrati dalla vista (`keydown`, `blur`, `beforeunload`), annulla l'overlay, chiude i dettagli e rilascia scena, catalogo e object URL; nessuna richiesta di rete durante drag o pointermove.

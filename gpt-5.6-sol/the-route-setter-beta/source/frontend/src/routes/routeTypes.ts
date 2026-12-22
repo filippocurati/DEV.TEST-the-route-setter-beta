@@ -30,6 +30,20 @@ export interface GhostRoute {
   readonly holds: readonly HoldPlacement[];
 }
 
+/** Prese di un'altra revisione della stessa via mostrate a confronto con un colore proprio. */
+export interface RevisionOverlay {
+  readonly revision: number;
+  /** Colore della revisione come intero RGB (0xRRGGBB). */
+  readonly color: number;
+  readonly holds: readonly HoldPlacement[];
+}
+
+/** Presa di una revisione a confronto non caricata (modello assente, collider non pronto o asset non valido). */
+export interface RevisionOverlaySkippedHold {
+  readonly revision: number;
+  readonly holdId: string;
+}
+
 /** Compenetrazione fra una presa della via corrente e un'ombra di un'altra via. */
 export interface GhostConflict {
   readonly holdId: string;

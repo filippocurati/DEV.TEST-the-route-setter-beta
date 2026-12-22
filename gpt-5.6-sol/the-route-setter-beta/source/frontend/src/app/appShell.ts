@@ -58,6 +58,12 @@ export class AppShell {
     if (!(await this.confirmLeave())) return;
     this.flash = options.flash ?? null;
     const hash = formatRoute(route);
+    if (options.replace) {
+      // Nessun hashchange: la vista di destinazione si monta subito al posto della corrente.
+      window.history.replaceState(window.history.state, '', hash);
+      this.mount(route);
+      return;
+    }
     if (window.location.hash === hash) {
       this.mount(route);
       return;

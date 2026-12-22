@@ -1,9 +1,10 @@
 import { fetchZone, fetchZoneRoutes, type RouteSummary, type Zone } from '../api/routeApi';
-import { el, plural } from '../app/dom';
+import { button, el, plural } from '../app/dom';
 import { formatRoute } from '../app/router';
 import { chainLabel, editorRevisionOf, isHistorical, STATUS_LABELS } from '../app/statusRules';
 import type { AppView, ViewContext } from '../app/view';
 import { cardMedia, cardSection, createRegistryPage, placeholderText, statusBadge } from './registryPage';
+import { hasPreviousRevisions, openRevisionPreviewsDialog } from './revisionPreviewsDialog';
 
 /**
  * Pagina di una zona: il nome come titolo, le vie attive come schede e lo storico delle vie smontate.
@@ -73,14 +74,17 @@ export function mountZoneView(container: HTMLElement, zoneId: string, context: V
   };
 }
 
-/** Scheda di una via: miniatura, catena, nome, descrizione e stato; apre direttamente l'editor. */
+/**
+ * Scheda di una via: miniatura, catena, nome, descrizione e stato; apre direttamente l'editor.
+ * Se la via ha revisioni precedenti, "Mostra revisioni" ne apre le sole anteprime in un modale.
+ */
 function routeCard(route: RouteSummary): HTMLElement {
   const meta = [plural(route.holdCount, 'presa', 'prese')];
   if (route.openRevision) {
     meta.push(`revisione ${route.openRevision.number} ${STATUS_LABELS[route.openRevision.status].toLowerCase()}`);
   }
   const chain = chainLabel(route.chainNumber);
-  const card = el('a', { className: 'card', dataset: { routeId: route.id, routeStatus: route.status } }, [
+  const open = el('a', { className: 'card-link', dataset: { openRoute: route.id } }, [
     cardMedia(route.previewUrl, `Miniatura della via ${route.name}`, 'Nessuna miniatura'),
     el('div', { className: 'card-body' }, [
       chain ? el('span', { className: 'chain-badge', text: chain, dataset: { chainNumber: route.chainNumber } }) : null,
@@ -92,6 +96,14 @@ function routeCard(route: RouteSummary): HTMLElement {
       el('p', { className: 'card-meta', text: meta.join(' · ') }),
     ]),
   ]);
-  card.href = formatRoute({ view: 'editor', routeId: route.id, revision: editorRevisionOf(route) });
-  return card;
+  open.href = formatRoute({ view: 'editor', routeId: route.id, revision: editorRevisionOf(route) });
+  const actions = el('div', { className: 'card-actions' });
+  if (hasPreviousRevisions(route)) {
+    actions.append(button('Mostra revisioni', () => void openRevisionPreviewsDialog(route), {
+      variant: 'secondary',
+      dataset: { showRevisions: '' },
+      attrs: { 'aria-label': `Mostra le revisioni precedenti della via ${route.name}` },
+    }));
+  }
+  return el('article', { className: 'card route-card', dataset: { routeId: route.id, routeStatus: route.status } }, [open, actions]);
 }

@@ -218,3 +218,21 @@ Esiti eseguiti dall'agente il 2026-12-21 sulla workstation di sviluppo (Chromium
 | Vitest | `729` test: `682` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
 | `npm run build`, `test:docs`, `test:traceability` | Superati |
 | E2E `anagrafica.spec.ts` e `route-editor.spec.ts` (porte alternative) | `10/10` superati |
+
+### Revisione Del 2026-12-22: Pannello Della Via, Confronto Fra Revisioni E Anteprime
+
+Richiesta dell'utente nello stesso perimetro di `DEC-033`; requisiti `REQ-VIE-007` e `REQ-VIE-008` aggiornati, nessun nuovo ID. Scelte dell'utente: azioni di stato nel pannello laterale; confronto in sola visualizzazione.
+
+- frontend: pannello laterale `Dati via` nell'editor (nome obbligatorio, catena, descrizione, azioni di stato) al posto del dialogo e della pagina di dettaglio, ora sostituita da un reindirizzamento all'editor; `Mostra revisioni` sulla scheda della via con anteprime ingrandibili; `Revisioni` come confronto a due stati con prese della via in grigio, prese diverse delle altre revisioni a colori e legenda; pulsanti a due stati verdi senza pallino;
+- scena: `setRevisionComparison`/`clearRevisionComparison`, aspetto `muted` delle prese della via, gruppo delle revisioni escluso da fisica, picking, export e miniatura;
+- test: Vitest `tests/editor/revisionComparison.test.ts`, `tests/registry/revisionPreviews.test.ts`, `tests/scene/routeScene.test.ts` (confronto); E2E `anagrafica.spec.ts` e `route-editor.spec.ts` riscritti sul pannello e ampliati.
+
+Esiti eseguiti dall'agente il 2026-12-22 sulla workstation di sviluppo (Chromium Playwright headless, asset locali):
+
+| Verifica | Esito |
+|---|---|
+| Vitest | `738` test: `691` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
+| `npm run build`, `test:docs`, `test:traceability` | Superati |
+| E2E `anagrafica.spec.ts` e `route-editor.spec.ts` (porte alternative) | `12/12` superati |
+| E2E completi (porte alternative) | `73` test: `59` superati, `14` falliti; gli stessi 14 test preesistenti (catalog, compatibility, errors, selection-input, snap, startup) dovuti agli asset locali, nessuna regressione |
+| Backend | Nessuna modifica; test non rieseguiti |

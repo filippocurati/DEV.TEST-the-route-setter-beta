@@ -7,6 +7,8 @@ export interface NavigateOptions {
   readonly flash?: string;
   /** Ricarica la vista anche se la destinazione coincide con quella corrente. */
   readonly force?: boolean;
+  /** Sostituisce la voce corrente della cronologia invece di aggiungerne una (reindirizzamenti). */
+  readonly replace?: boolean;
 }
 
 /** Servizi condivisi offerti alle viste dalla shell dell'applicazione. */
