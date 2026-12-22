@@ -1,11 +1,14 @@
 import type { RevisionStatus, RevisionSummary, RouteDetail } from '../api/routeApi';
 
-/** Etichette mostrate all'utente per gli stati di revisione. */
+/**
+ * Etichette mostrate all'utente per gli stati di revisione. Lo stato `Smontata` del backend
+ * (revisione sostituita in parete o via smontata) si presenta come `Storica`: resta solo consultabile.
+ */
 export const STATUS_LABELS: Readonly<Record<RevisionStatus, string>> = Object.freeze({
   InCorso: 'In corso',
   Completata: 'Completata',
   Montata: 'Montata',
-  Smontata: 'Smontata',
+  Smontata: 'Storica',
 });
 
 /** Azione disponibile o motivo per cui non lo e. */
@@ -100,6 +103,20 @@ export function routeActions(route: Pick<RouteDetail, 'revisions'>): RouteAction
  */
 export function editorRevisionOf(route: { readonly openRevision: { readonly number: number } | null; readonly currentRevision: number }): number {
   return route.openRevision?.number ?? route.currentRevision;
+}
+
+/**
+ * Regola di "Nuova revisione" sulla scheda della via, dai soli dati del sommario: ammessa per una via
+ * montata senza revisioni aperte, come `routeActions(...).createRevision` sul dettaglio.
+ */
+export function cardNewRevisionRule(route: {
+  readonly status: RevisionStatus;
+  readonly openRevision: { readonly number: number } | null;
+}): ActionRule {
+  if (route.openRevision) return denied(`La revisione ${route.openRevision.number} e gia aperta: continua a lavorare su quella.`);
+  if (route.status === 'Smontata') return denied('La via e smontata: resta solo come storico.');
+  if (route.status !== 'Montata') return denied('Una nuova revisione si crea solo da una via montata.');
+  return ALLOWED;
 }
 
 /** Etichetta del numero della catena, oppure null se la via non lo indica. */

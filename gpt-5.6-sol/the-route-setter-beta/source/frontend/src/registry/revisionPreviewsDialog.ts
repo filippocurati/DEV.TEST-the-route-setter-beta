@@ -17,13 +17,14 @@ export function hasPreviousRevisions(route: Pick<RouteSummary, 'openRevision' | 
 }
 
 /**
- * Modale con le anteprime delle revisioni precedenti della via: solo immagini, nessun accesso all'editor.
- * Un clic su un'anteprima ingrandisce il modale sull'immagine; "Torna alle revisioni" ripristina l'elenco.
+ * Modale "Lista revisioni" con le anteprime delle revisioni precedenti della via: solo immagini, nessun accesso
+ * all'editor. "Dettagli" (o un clic sull'anteprima) ingrandisce il modale sull'immagine della revisione;
+ * "Torna alle revisioni" ripristina l'elenco.
  */
 export function openRevisionPreviewsDialog(route: RouteSummary): Promise<void> {
   return new Promise((resolve) => {
     const controller = new AbortController();
-    const { dialog, body, close } = createDialog(`Revisioni precedenti di ${route.name}`, () => {
+    const { dialog, body, close } = createDialog(`Lista revisioni di ${route.name}`, () => {
       controller.abort();
       resolve();
     });
@@ -51,12 +52,20 @@ export function openRevisionPreviewsDialog(route: RouteSummary): Promise<void> {
         }, [cardMedia(revision.previewUrl, `Anteprima della revisione ${revision.number}`, 'Nessuna anteprima')]);
         open.disabled = !revision.previewUrl;
         open.addEventListener('click', () => showLarge(revision));
+        const details = button('Dettagli', () => showLarge(revision), {
+          variant: 'secondary',
+          dataset: { revisionDetails: String(revision.number) },
+          disabled: !revision.previewUrl,
+          title: revision.previewUrl ? undefined : 'La revisione non ha un\'anteprima.',
+          attrs: { 'aria-label': `Dettagli della revisione ${revision.number}` },
+        });
         return el('figure', { className: 'revision-preview', dataset: { revisionPreview: String(revision.number) } }, [
           open,
           el('figcaption', {}, [
             el('span', { className: 'card-title', text: `Revisione ${revision.number}` }),
             statusBadge(revision.status),
             el('span', { className: 'card-meta', text: formatDateTime(revision.updatedAt) }),
+            details,
           ]),
         ]);
       })));

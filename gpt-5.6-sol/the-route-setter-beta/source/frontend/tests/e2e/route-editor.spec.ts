@@ -123,7 +123,7 @@ test('trascinare una presa sopra un\'ombra la rende rossa, avvisa al salvataggio
   await waitEditorReady(page);
   await addHoldFromCatalog(page, 'Hold2');
   await attachSelectedAtCenter(page, 'Hold2');
-  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.getByRole('button', { name: 'Salva struttura via' }).click();
   await expect(page.locator('[data-catalog-feedback]')).toHaveText('Via salvata.', { timeout: 60_000 });
   await setRevisionStatusApi(page.request, other.id, 1, 'Completata');
   await setRevisionStatusApi(page.request, other.id, 1, 'Montata');
@@ -181,7 +181,7 @@ test('trascinare una presa sopra un\'ombra la rende rossa, avvisa al salvataggio
   await screenshot(page, 'fix-conflitto');
 
   // Il salvataggio di lavoro in corso e permesso, ma l'esito dichiara le compenetrazioni.
-  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.getByRole('button', { name: 'Salva struttura via' }).click();
   const warning = 'La via contiene 1 compenetrazione con altre vie: non potra essere completata finche resta.';
   await expect(page.locator('[data-catalog-feedback]')).toHaveText(`Via salvata. ${warning}`, { timeout: 60_000 });
   const notice = page.locator('[data-route-notice]');
@@ -250,7 +250,7 @@ test('modifiche non salvate: indicatore, conferma all\'uscita, beforeunload e co
 
   // Un'altra sessione salva nel frattempo: il salvataggio e rifiutato senza sovrascrivere.
   await putRevisionContentApi(page.request, route.id, 1, [detachedHold('Hold3')]);
-  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.getByRole('button', { name: 'Salva struttura via' }).click();
   const notice = page.locator('[data-route-notice]');
   await expect(notice).toHaveAttribute('data-notice-key', 'save-error');
   await expect(notice).toContainText('La via e stata modificata nel frattempo');
@@ -276,13 +276,13 @@ test('prese non ripristinabili: avviso con elenco e conferma prima di un salvata
   await expect(notice).toHaveAttribute('data-notice-key', 'skipped');
   await expect(notice.locator('li')).toHaveText(['Hold999']);
 
-  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.getByRole('button', { name: 'Salva struttura via' }).click();
   const confirm = page.getByRole('dialog', { name: 'Prese non caricate' });
   await expect(confirm.locator('li')).toHaveText(['Hold999']);
   await confirm.getByRole('button', { name: 'Non salvare' }).click();
   expect((await revisionHoldsApi(page.request, route.id, 1)).map((hold) => hold.holdId)).toEqual(['Hold1', 'Hold999']);
 
-  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.getByRole('button', { name: 'Salva struttura via' }).click();
   await page.getByRole('dialog', { name: 'Prese non caricate' }).getByRole('button', { name: 'Salva comunque' }).click();
   await expect(page.locator('[data-catalog-feedback]')).toHaveText('Via salvata.', { timeout: 60_000 });
   expect((await revisionHoldsApi(page.request, route.id, 1)).map((hold) => hold.holdId)).toEqual(['Hold1']);
@@ -309,7 +309,7 @@ test('uscire e rientrare nell\'editor rilascia e ricrea scena, listener e catalo
   await page.locator(`[data-route-id="${route.id}"] [data-open-route]`).click();
   await waitEditorReady(page);
   await addHoldFromCatalog(page, 'Hold1');
-  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.getByRole('button', { name: 'Salva struttura via' }).click();
   await expect(page.locator('[data-catalog-feedback]')).toHaveText('Via salvata.', { timeout: 60_000 });
   expect((await revisionHoldsApi(page.request, route.id, 1)).map((hold) => hold.holdId)).toEqual(['Hold1']);
 });
@@ -361,13 +361,13 @@ test('Revisioni: confronto a due stati con le prese in posizione diversa, un col
   await expect(legend.locator('[data-legend-revision="2"]')).toContainText('Revisione 2 · Montata');
   await expect(legend.locator('[data-legend-revision="2"]')).toContainText('1 presa in posizione diversa');
   await expect(legend.locator('[data-legend-revision="2"]')).toHaveAttribute('data-legend-color', '#3b82f6');
-  await expect(legend.locator('[data-legend-revision="1"]')).toContainText('Revisione 1 · Smontata');
+  await expect(legend.locator('[data-legend-revision="1"]')).toContainText('Revisione 1 · Storica');
   await expect(legend.locator('[data-legend-revision="1"]')).toHaveAttribute('data-legend-color', '#22c55e');
   expect(await legend.locator('[data-legend-revision="1"] .legend-swatch').evaluate((element) => getComputedStyle(element).backgroundColor))
     .toBe('rgb(34, 197, 94)');
   // Solo visualizzazione: niente salvataggio, completamento ne aggiunte dal catalogo.
   expect(comparing.readOnly).toBe(true);
-  await expect(page.getByRole('button', { name: 'Salva', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Salva struttura via' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Completa la via' })).toBeDisabled();
   await page.locator('[data-hold-id="Hold4"] [data-use]').click({ force: true });
   expect([...(await sceneState(page)).holdInstanceIds].sort()).toEqual(['Hold1', 'Hold2']);
@@ -383,7 +383,7 @@ test('Revisioni: confronto a due stati con le prese in posizione diversa, un col
   expect(after.mutedHoldIds).toEqual([]);
   expect(after.readOnly).toBe(false);
   expect(after.changeCount).toBe(before.changeCount);
-  await expect(page.getByRole('button', { name: 'Salva', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Salva struttura via' })).toBeEnabled();
   await addHoldFromCatalog(page, 'Hold4');
   expect([...(await sceneState(page)).holdInstanceIds].sort()).toEqual(['Hold1', 'Hold2', 'Hold4']);
 });

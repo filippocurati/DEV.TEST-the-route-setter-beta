@@ -144,7 +144,7 @@ test('flusso completo: home, nuova zona con foto, nuova via con catena, prese ag
   expect(routeRequests).toEqual([]);
   await screenshot(page, '05-editor');
 
-  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.getByRole('button', { name: 'Salva struttura via' }).click();
   await expect(page.locator('[data-save-state]')).toHaveText('Tutto salvato');
   await expect(page.locator('[data-catalog-feedback]')).toHaveText('Via salvata.', { timeout: 60_000 });
   expect(routeRequests.filter((entry) => entry.startsWith('PUT'))).toEqual([
@@ -171,8 +171,10 @@ test('flusso completo: home, nuova zona con foto, nuova via con catena, prese ag
   await expect(routeCard).toContainText('2 prese');
   await expectImageLoaded(page, `[data-route-id="${routeId}"] img`);
   expect(await routeCard.locator('img').getAttribute('src')).toMatch(new RegExp(`^/api/routes/${routeId}/revisions/1/preview\\?v=`));
-  // Una sola revisione: nessuna revisione precedente da mostrare.
-  await expect(routeCard.locator('[data-show-revisions]')).toHaveCount(0);
+  // Via in corso con una sola revisione: nessuna nuova revisione ne revisioni precedenti.
+  await expect(routeCard.locator('[data-new-revision]')).toBeDisabled();
+  await expect(routeCard.locator('[data-new-revision]')).toHaveAttribute('title', 'Una nuova revisione si crea solo da una via montata.');
+  await expect(routeCard.locator('[data-list-revisions]')).toBeDisabled();
   await screenshot(page, '07-zona');
 
   await routeCard.locator('[data-open-route]').click();
@@ -185,16 +187,25 @@ test('flusso completo: home, nuova zona con foto, nuova via con catena, prese ag
   await expect(page.locator('[data-hold-id="Hold2"]')).toHaveCount(0);
   expect((await sceneState(page)).changeCount).toBe(0);
 
-  // Pannello laterale dei dati della via: visibile all'apertura, nascondibile e riapribile.
+  // Pannello laterale dei dati della via: espanso all'apertura, comprimibile ed espandibile ma mai chiuso.
   const panel = page.locator('[data-route-panel]');
-  const panelToggle = page.getByRole('button', { name: 'Dati via', exact: true });
+  const collapse = panel.locator('[data-route-panel-collapse]');
+  await expect(page.getByRole('button', { name: 'Dati via', exact: true })).toHaveCount(0);
   await expect(panel).toBeVisible();
-  await expect(panelToggle).toHaveAttribute('aria-pressed', 'true');
-  await panel.getByRole('button', { name: 'Nascondi i dati della via' }).click();
-  await expect(panel).toBeHidden();
-  await expect(panelToggle).toHaveAttribute('aria-pressed', 'false');
-  await panelToggle.click();
+  await expect(panel).toHaveAttribute('data-state', 'expanded');
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.getByRole('button', { name: 'Completa la via' })).toBeVisible();
+  const expandedWidth = (await panel.boundingBox())!.width;
+  await collapse.click();
   await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute('data-state', 'collapsed');
+  await expect(collapse).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel.locator('[data-route-panel-content]')).toBeHidden();
+  expect((await panel.boundingBox())!.width).toBeLessThan(expandedWidth);
+  await screenshot(page, '06-pannello-compresso');
+  await panel.getByRole('button', { name: 'Espandi i dati della via' }).click();
+  await expect(panel).toHaveAttribute('data-state', 'expanded');
+  await expect(panel.locator('[data-route-panel-content]')).toBeVisible();
 
   // Nome obbligatorio, catena e descrizione si modificano dal pannello senza toccare la scena ne lo stato di salvataggio.
   const nameField = panel.getByLabel('Nome', { exact: true });
@@ -248,7 +259,7 @@ test('ciclo degli stati dal pannello della via: completa, riapri, monta, nuova r
   await expect(page.locator('[data-revision-status]')).toHaveText('Completata');
   expect((await sceneState(page)).readOnly).toBe(true);
   await expect(page.locator('[data-readonly-note]')).toContainText('Riapri');
-  await expect(page.getByRole('button', { name: 'Salva', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Salva struttura via' })).toBeHidden();
   await screenshot(page, '07-editor-completata');
 
   // Riapri: torna in corso e modificabile; poi si completa di nuovo.
@@ -278,13 +289,17 @@ test('ciclo degli stati dal pannello della via: completa, riapri, monta, nuova r
   await expect(page.locator('[data-save-state]')).toHaveText('Sola lettura');
   await expect(page.getByRole('heading', { name: 'Catalogo prese' })).toHaveCount(0);
   await expect(page.locator('.hold-card')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Salva', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Salva struttura via' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Completa la via' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Riapri' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Genera immagine' })).toBeEnabled();
 
-  // Nuova revisione: copia della montata, modificabile; poi completata e montata al posto della prima.
-  await panel.locator('[data-create-revision]').click();
+  // Nuova revisione dalla scheda della via: copia della montata, aperta subito nell'editor; poi completata e montata al posto della prima.
+  await page.getByRole('button', { name: 'Torna alla zona' }).click();
+  const routeCard = page.locator(`[data-route-list] [data-route-id="${route.id}"]`);
+  await expect(routeCard.locator('[data-list-revisions]')).toBeDisabled();
+  await expect(routeCard.locator('[data-new-revision]')).toBeEnabled();
+  await routeCard.getByRole('button', { name: `Nuova revisione della via ${route.name}` }).click();
   await expect(page.locator('[data-catalog-feedback]')).toHaveText('Revisione 2 creata dalla revisione montata.', { timeout: 60_000 });
   await waitEditorReady(page);
   expect(page.url()).toContain(`#/vie/${route.id}/revisioni/2`);
@@ -297,28 +312,28 @@ test('ciclo degli stati dal pannello della via: completa, riapri, monta, nuova r
   await waitEditorReady(page);
   await panel.locator('[data-mount]').click();
   const confirm = page.getByRole('dialog');
-  await expect(confirm).toContainText('La revisione 1 ora montata diventera smontata');
+  await expect(confirm).toContainText('La revisione 1 ora montata diventera storica');
   await confirm.getByRole('button', { name: 'Monta' }).click();
   await expect(page.locator('[data-catalog-feedback]')).toHaveText('Revisione 2 montata.', { timeout: 60_000 });
   const mounted = await fetchRouteApi(page.request, route.id);
   expect(mounted.revisions.map((revision) => [revision.number, revision.status, revision.supersededBy]))
     .toEqual([[1, 'Smontata', 2], [2, 'Montata', null]]);
 
-  // Revisioni precedenti dalla scheda della via: solo anteprime, ingrandibili, senza accesso all'editor.
+  // Lista revisioni dalla scheda della via: solo le precedenti, come anteprime; "Dettagli" ne mostra l'immagine.
   await page.getByRole('button', { name: 'Torna alla zona' }).click();
-  const routeCard = page.locator(`[data-route-list] [data-route-id="${route.id}"]`);
-  await routeCard.locator('[data-show-revisions]').click();
+  await expect(routeCard.locator('[data-new-revision]')).toBeEnabled();
+  await routeCard.locator('[data-list-revisions]').click();
   const previews = page.locator('[data-revision-previews]');
   await expect(previews).toBeVisible();
   await expect(previews.locator('[data-revision-preview]')).toHaveCount(1);
   const first = previews.locator('[data-revision-preview="1"]');
   await expect(first).toContainText('Revisione 1');
-  await expect(first).toContainText('Smontata');
+  await expect(first).toContainText('Storica');
   await expectImageLoaded(page, '[data-revision-preview="1"] img');
   await expect(previews.locator('a')).toHaveCount(0);
   await screenshot(page, '08-revisioni-precedenti');
   const normalWidth = (await previews.boundingBox())!.width;
-  await first.locator('[data-preview-revision="1"]').click();
+  await first.getByRole('button', { name: 'Dettagli della revisione 1' }).click();
   await expect(previews).toHaveAttribute('data-expanded-revision', '1');
   await expect(previews.locator('.revision-preview-large img')).toBeVisible();
   expect((await previews.boundingBox())!.width).toBeGreaterThan(normalWidth);
@@ -345,7 +360,7 @@ test('ciclo degli stati dal pannello della via: completa, riapri, monta, nuova r
   expect(detail.revisions.map((revision) => [revision.number, revision.status, revision.supersededBy]))
     .toEqual([[1, 'Smontata', 2], [2, 'Smontata', null]]);
   await page.goto(`/#/zone/${zone.id}`);
-  await expect(page.locator(`[data-route-history] [data-route-id="${route.id}"]`)).toContainText('Smontata');
+  await expect(page.locator(`[data-route-history] [data-route-id="${route.id}"]`)).toContainText('Storica');
   await expect(page.locator(`[data-route-list] [data-route-id="${route.id}"]`)).toHaveCount(0);
   await screenshot(page, '09-zona-storico');
 });

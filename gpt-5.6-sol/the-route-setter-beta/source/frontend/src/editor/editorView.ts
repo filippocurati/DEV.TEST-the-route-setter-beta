@@ -78,7 +78,8 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   const completeButton = requiredElement<HTMLButtonElement>(root, '[data-complete]');
   const reopenButton = requiredElement<HTMLButtonElement>(root, '[data-reopen]');
   const revisionsButton = requiredElement<HTMLButtonElement>(root, '[data-route-revisions]');
-  const panelToggle = requiredElement<HTMLButtonElement>(root, '[data-route-panel-toggle]');
+  const panelCollapse = requiredElement<HTMLButtonElement>(root, '[data-route-panel-collapse]');
+  const panelContent = requiredElement<HTMLElement>(root, '[data-route-panel-content]');
   const workspaceBody = requiredElement<HTMLElement>(root, '[data-workspace-body]');
   const routePanel = requiredElement<HTMLElement>(root, '[data-route-panel]');
   const routeForm = requiredElement<HTMLFormElement>(root, '[data-route-form]');
@@ -139,8 +140,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   // Senza dati della via (caricamento fallito) si torna all'elenco delle zone.
   exitButton.addEventListener('click', () => context.navigate(route ? { view: 'zone', zoneId: route.zoneId } : { view: 'zones' }));
   revisionsButton.addEventListener('click', () => void toggleComparison());
-  panelToggle.addEventListener('click', () => setRoutePanelOpen(routePanel.hidden));
-  requiredElement<HTMLButtonElement>(root, '[data-close-route-panel]').addEventListener('click', () => setRoutePanelOpen(false));
+  panelCollapse.addEventListener('click', () => setRoutePanelExpanded(panelContent.hidden));
   routeForm.addEventListener('submit', (event) => {
     event.preventDefault();
     void runExclusive(saveRouteData);
@@ -195,11 +195,17 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     ghostButton.disabled = !ready || busy;
   }
 
-  /** Mostra o nasconde il pannello laterale con i dati della via (visibile all'apertura). */
-  function setRoutePanelOpen(open: boolean): void {
-    routePanel.hidden = !open;
-    workspaceBody.dataset.panelState = open ? 'open' : 'closed';
-    panelToggle.setAttribute('aria-pressed', String(open));
+  /**
+   * Espande o comprime il pannello laterale dei dati della via: non si chiude mai,
+   * compresso resta una barra stretta da cui riespanderlo. Espanso all'apertura dell'editor.
+   */
+  function setRoutePanelExpanded(expanded: boolean): void {
+    panelContent.hidden = !expanded;
+    routePanel.dataset.state = expanded ? 'expanded' : 'collapsed';
+    workspaceBody.dataset.panelState = expanded ? 'open' : 'collapsed';
+    panelCollapse.setAttribute('aria-expanded', String(expanded));
+    panelCollapse.setAttribute('aria-label', expanded ? 'Comprimi i dati della via' : 'Espandi i dati della via');
+    panelCollapse.textContent = expanded ? '›' : '‹';
   }
 
   /** Indica se il modulo dei dati contiene valori diversi da quelli salvati. */
@@ -504,14 +510,14 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     if (!disposed) showNotice('error', title, actionMessage(error, fallback), [], 'route-action-error');
   }
 
-  /** Monta la revisione completata dopo conferma; la precedente montata diventa smontata. */
+  /** Monta la revisione completata dopo conferma; la precedente montata diventa storica. */
   async function mount(summary: RevisionSummary): Promise<void> {
     if (!route) return;
     const mounted = route.revisions.find((candidate) => candidate.status === 'Montata');
     const confirmed = await confirmDialog({
       title: `Montare la revisione ${summary.number}?`,
       message: mounted
-        ? `La revisione ${mounted.number} ora montata diventera smontata. La revisione montata non sara piu modificabile: per cambiarla si crea una nuova revisione.`
+        ? `La revisione ${mounted.number} ora montata diventera storica: restera solo visualizzabile. La revisione montata non sara piu modificabile: per cambiarla si crea una nuova revisione.`
         : 'La revisione montata non sara piu modificabile: per cambiarla si crea una nuova revisione.',
       confirmLabel: 'Monta',
     });
@@ -684,11 +690,11 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     catalogTitle.textContent = 'Prese della via';
     count.textContent = String(current.holds.length);
     const explanation = current.status === 'Montata'
-      ? 'Revisione montata: per modificarla crea una nuova revisione dal pannello «Dati via».'
+      ? 'Revisione montata: per modificarla crea una nuova revisione dal pannello della via o dalla scheda della via.'
       : current.status === 'Completata'
         ? 'Revisione completata: per modificarla usa «Riapri».'
         : current.status === 'Smontata'
-          ? 'Revisione smontata: resta consultabile come storico.'
+          ? 'Revisione storica: resta solo visualizzabile.'
           : 'Le prese della via non sono modificabili in questa sessione.';
     list.replaceChildren(
       el('p', { className: 'catalog-empty', text: explanation, dataset: { readonlyNote: '' } }),
@@ -1081,11 +1087,9 @@ const EDITOR_MARKUP = `
       </div>
       <nav class="topbar-actions" aria-label="Comandi tracciatura">
         <button type="button" class="secondary" data-exit>Torna alla zona</button>
-        <button type="button" class="secondary toggle" data-route-panel-toggle aria-pressed="true" aria-controls="route-panel">Dati via</button>
         <button type="button" class="secondary toggle" data-route-revisions aria-pressed="false" disabled>Revisioni</button>
-        <button type="button" data-save disabled>Salva</button>
+        <button type="button" data-save disabled>Salva struttura via</button>
         <button type="button" class="secondary toggle" data-ghost-toggle aria-pressed="false" disabled>Mostra altre vie</button>
-        <button type="button" class="secondary" data-complete disabled>Completa la via</button>
         <button type="button" class="secondary" data-reopen hidden disabled>Riapri</button>
         <button type="button" data-generate-image disabled>Genera immagine</button>
       </nav>
@@ -1119,14 +1123,15 @@ const EDITOR_MARKUP = `
           <p class="legend-skipped" data-legend-skipped hidden></p>
         </section>
       </section>
-      <aside class="route-panel" id="route-panel" data-route-panel aria-labelledby="route-panel-title">
+      <aside class="route-panel" id="route-panel" data-route-panel data-state="expanded" aria-labelledby="route-panel-title">
         <header class="route-panel-heading">
-          <div>
+          <div class="route-panel-titles">
             <p class="eyebrow">Anagrafica</p>
             <h2 id="route-panel-title">Dati della via</h2>
           </div>
-          <button type="button" class="icon-button" data-close-route-panel aria-label="Nascondi i dati della via">×</button>
+          <button type="button" class="icon-button" data-route-panel-collapse aria-expanded="true" aria-controls="route-panel-content" aria-label="Comprimi i dati della via">›</button>
         </header>
+        <div class="route-panel-content" id="route-panel-content" data-route-panel-content>
         <form class="app-form route-data-form" data-route-form novalidate>
           <label>Nome <input type="text" name="name" maxlength="80" required autocomplete="off"></label>
           <label>Numero catena <input type="text" name="chainNumber" maxlength="${MAX_CHAIN_NUMBER_LENGTH}" autocomplete="off"></label>
@@ -1137,9 +1142,11 @@ const EDITOR_MARKUP = `
         <section class="route-panel-section" aria-labelledby="route-panel-state-title">
           <h3 id="route-panel-state-title">Stato</h3>
           <p class="route-panel-status" data-route-panel-status></p>
+          <button type="button" class="route-panel-complete" data-complete disabled>Completa la via</button>
           <div class="route-panel-actions" data-route-actions></div>
           <p class="card-meta" data-route-actions-note hidden></p>
         </section>
+        </div>
       </aside>
     </div>
   </main>

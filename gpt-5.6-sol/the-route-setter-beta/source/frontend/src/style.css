@@ -29,9 +29,19 @@ h3 { font-size: 1.05rem; }
 .scene-status[data-state='error']::before { background: #e66c5c; }
 .workspace-body { position: relative; display: grid; grid-template-columns: 19rem minmax(0, 1fr); min-height: 0; }
 .workspace-body[data-panel-state='open'] { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
+.workspace-body[data-panel-state='collapsed'] { grid-template-columns: 19rem minmax(0, 1fr) 3rem; }
 /* Pannello laterale dei dati della via, visibile all'apertura dell'editor e nascondibile. */
 .route-panel { z-index: 1; display: grid; align-content: start; gap: 1rem; min-height: 0; padding: 1rem; overflow-y: auto; border-left: 1px solid rgb(231 239 227 / 12%); background: #101713; }
-.route-panel[hidden] { display: none; }
+.route-panel-content { display: grid; align-content: start; gap: 1rem; }
+.route-panel-content[hidden] { display: none; }
+/* Compresso il pannello resta una barra stretta con il titolo in verticale e il comando per espanderlo. */
+.route-panel[data-state='collapsed'] { padding: .75rem .4rem; overflow: hidden; }
+.route-panel[data-state='collapsed'] .route-panel-heading { flex-direction: column-reverse; align-items: center; justify-content: flex-end; gap: .9rem; }
+.route-panel[data-state='collapsed'] .route-panel-titles { writing-mode: vertical-rl; transform: rotate(180deg); }
+.route-panel[data-state='collapsed'] .route-panel-titles .eyebrow { display: none; }
+.route-panel[data-state='collapsed'] .route-panel-heading h2 { font-size: 1rem; white-space: nowrap; }
+.route-panel-complete { justify-self: start; margin-bottom: .6rem; }
+.route-panel-complete[hidden] { display: none; }
 .route-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .route-panel-heading h2 { margin: 0; font-family: Georgia, serif; font-size: 1.25rem; }
 .route-panel-heading .icon-button { width: 1.9rem; height: 1.9rem; font-size: 1.1rem; }
@@ -189,6 +199,8 @@ h3 { font-size: 1.05rem; }
 .card-create-icon { display: grid; width: 2.6rem; height: 2.6rem; place-items: center; border: 1px solid #e6a25c; border-radius: 50%; color: #e6a25c; font-size: 1.6rem; }
 .route-card { grid-template-rows: 1fr auto; }
 .card-actions:empty { display: none; }
+.route-card .card-actions { display: grid; grid-template-columns: 1fr 1fr; }
+.route-card .card-actions button { min-width: 0; padding-inline: .4rem; font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Modale delle anteprime delle revisioni precedenti: solo immagini, ingrandibili. */
 .app-dialog.revision-previews-dialog { width: min(52rem, calc(100% - 2rem)); }
 .app-dialog.revision-previews-dialog.expanded { width: calc(100% - 2rem); height: calc(100% - 2rem); }
@@ -198,6 +210,7 @@ h3 { font-size: 1.05rem; }
 .revision-preview { display: grid; gap: .45rem; margin: 0; }
 .revision-preview figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
 .revision-preview figcaption .card-title { font-size: .95rem; }
+.revision-preview figcaption [data-revision-details] { margin-left: auto; }
 .app-dialog button.revision-preview-open { display: block; width: 100%; min-height: 0; padding: 0; overflow: hidden; border: 1px solid #35423c; border-radius: .45rem; background: #111714; cursor: zoom-in; }
 .app-dialog button.revision-preview-open:hover, .app-dialog button.revision-preview-open:focus-visible { border-color: #e6a25c; outline: none; }
 .app-dialog button.revision-preview-open:disabled { cursor: default; }
@@ -234,8 +247,9 @@ h3 { font-size: 1.05rem; }
   .topbar-actions { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
   .topbar-actions button { flex-shrink: 0; }
   .route-context { font-size: .68rem; }
-  .workspace-body[data-panel-state='open'] { grid-template-columns: 8.75rem minmax(0, 1fr); }
-  .route-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: min(20rem, 85%); box-shadow: -1rem 0 2rem rgb(0 0 0 / 45%); }
+  .workspace-body[data-panel-state='open'], .workspace-body[data-panel-state='collapsed'] { grid-template-columns: 8.75rem minmax(0, 1fr) 3rem; }
+  /* Su schermi stretti il pannello espanso si sovrappone alla scena; compresso resta nella sua colonna. */
+  .route-panel[data-state='expanded'] { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: min(20rem, 85%); box-shadow: -1rem 0 2rem rgb(0 0 0 / 45%); }
   .scene-status { grid-column: 2; grid-row: 1; max-width: 9rem; text-align: right; }
   .workspace-body { grid-template-columns: 8.75rem minmax(0, 1fr); }
   .catalog { padding: .65rem; }

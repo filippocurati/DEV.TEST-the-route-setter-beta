@@ -236,3 +236,19 @@ Esiti eseguiti dall'agente il 2026-12-22 sulla workstation di sviluppo (Chromium
 | E2E `anagrafica.spec.ts` e `route-editor.spec.ts` (porte alternative) | `12/12` superati |
 | E2E completi (porte alternative) | `73` test: `59` superati, `14` falliti; gli stessi 14 test preesistenti (catalog, compatibility, errors, selection-input, snap, startup) dovuti agli asset locali, nessuna regressione |
 | Backend | Nessuna modifica; test non rieseguiti |
+
+### Revisione Del 2026-12-22: Nuova Revisione E Lista Revisioni Dalla Scheda, Pannello Comprimibile
+
+Richiesta dell'utente nello stesso perimetro di `DEC-033`; requisiti `REQ-VIE-007` e `REQ-VIE-008` aggiornati, nessun nuovo ID. Scelte dell'utente: la revisione precedente diventa `Storica` al montaggio della nuova (regole del backend invariate, cambia solo l'etichetta di `Smontata`); `Nuova revisione` solo da una via montata senza revisioni aperte; `Lista revisioni` sostituisce `Mostra revisioni` e mostra solo le revisioni precedenti.
+
+- frontend: sulla scheda della via `Nuova revisione` (`cardNewRevisionRule`, crea la revisione e apre l'editor) e `Lista revisioni` con `Dettagli` nel modale; stato `Smontata` mostrato come `Storica`; nell'editor rimossi `Dati via` e la crocetta, pannello della via comprimibile ed espandibile ma sempre presente, `Completa la via` spostato nel pannello, `Salva` rinominato `Salva struttura via`;
+- test: Vitest `tests/app/statusRules.test.ts` (`cardNewRevisionRule`, etichetta `Storica`); E2E `anagrafica.spec.ts` (pannello comprimibile, nuova revisione e lista revisioni dalla scheda) e `route-editor.spec.ts` adeguati.
+
+Esiti eseguiti dall'agente il 2026-12-22 sulla workstation di sviluppo (Chromium Playwright headless, asset locali):
+
+| Verifica | Esito |
+|---|---|
+| Vitest | `739` test: `692` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
+| `npm run build`, `test:docs`, `test:traceability` | Superati |
+| E2E completi (porte alternative) | `73` test: `59` superati, `14` falliti; gli stessi 14 test preesistenti (catalog, compatibility, errors, selection-input, snap, startup) dovuti agli asset locali, nessuna regressione; `anagrafica.spec.ts` e `route-editor.spec.ts` `12/12` |
+| Backend | Nessuna modifica; test non rieseguiti |

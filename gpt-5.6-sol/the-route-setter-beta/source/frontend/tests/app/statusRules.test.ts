@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RevisionStatus, RevisionSummary } from '../../src/api/routeApi';
 import {
+  cardNewRevisionRule,
   chainLabel,
   editorRevisionOf,
   isEditableStatus,
@@ -26,7 +27,7 @@ function route(...statuses: RevisionStatus[]) {
 
 describe('etichette e stati', () => {
   it('mostra gli stati in italiano', () => {
-    expect(STATUS_LABELS).toEqual({ InCorso: 'In corso', Completata: 'Completata', Montata: 'Montata', Smontata: 'Smontata' });
+    expect(STATUS_LABELS).toEqual({ InCorso: 'In corso', Completata: 'Completata', Montata: 'Montata', Smontata: 'Storica' });
   });
 
   it('solo In corso e modificabile', () => {
@@ -115,6 +116,14 @@ describe('schede delle vie', () => {
   it('aprono nell\'editor la revisione aperta, altrimenti quella corrente', () => {
     expect(editorRevisionOf({ openRevision: { number: 3 }, currentRevision: 2 })).toBe(3);
     expect(editorRevisionOf({ openRevision: null, currentRevision: 2 })).toBe(2);
+  });
+
+  it('ammettono "Nuova revisione" solo per una via montata senza revisioni aperte', () => {
+    expect(cardNewRevisionRule({ status: 'Montata', openRevision: null })).toEqual({ allowed: true, reason: null });
+    expect(cardNewRevisionRule({ status: 'Montata', openRevision: { number: 3 } }).reason).toMatch(/revisione 3 e gia aperta/);
+    expect(cardNewRevisionRule({ status: 'InCorso', openRevision: null }).reason).toMatch(/solo da una via montata/);
+    expect(cardNewRevisionRule({ status: 'Completata', openRevision: null }).allowed).toBe(false);
+    expect(cardNewRevisionRule({ status: 'Smontata', openRevision: null }).reason).toMatch(/storico/);
   });
 
   it('mostrano il numero della catena solo se indicato', () => {
