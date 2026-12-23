@@ -32,7 +32,8 @@ import type { GhostConflict } from '../routes/routeTypes';
 import { createWallScene, type WallSceneController } from '../scene/wallScene';
 import {
   buildRevisionComparison,
-  toRevisionOverlays,
+  missingHoldIds,
+  toRevisionOverlay,
   type RevisionComparisonEntry,
 } from './revisionComparison';
 import type { RevisionOverlaySkippedHold } from '../routes/routeTypes';
@@ -122,6 +123,11 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   let sceneFailed = false;
   /** Confronto con le altre revisioni attivo: la scena e solo da guardare. */
   let comparing = false;
+  /** Revisioni caricate per il confronto, dalla piu recente; se ne mostra una alla volta. */
+  let comparisonEntries: RevisionComparisonEntry[] = [];
+  /** Revisione mostrata nel confronto e contatore che rende obsolete le scelte precedenti. */
+  let comparedRevision: number | null = null;
+  let comparisonRequest = 0;
   /** Uscita gia decisa (via o revisione eliminata): nessuna conferma per modifiche ormai inutili. */
   let leaveWithoutPrompt = false;
   const cleanups: Array<() => void> = [];
@@ -624,19 +630,20 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     revisionsButton.setAttribute('aria-pressed', 'true');
     legend.hidden = false;
     legend.dataset.state = 'loading';
+    requiredElement<HTMLElement>(legend, '[data-legend-picker]').replaceChildren();
     requiredElement<HTMLElement>(legend, '[data-legend-items]').replaceChildren(el('li', { text: 'Caricamento revisioni...' }));
     requiredElement<HTMLElement>(legend, '[data-legend-skipped]').hidden = true;
     refreshControls();
     try {
       const revisions = await Promise.all(others.map((candidate) => fetchRevision(currentRoute.id, candidate.number)));
       if (disposed || !comparing) return;
-      const entries = buildRevisionComparison(
+      comparisonEntries = buildRevisionComparison(
         revisions.map((loaded) => ({ number: loaded.number, status: loaded.status, holds: loaded.holds })),
         activeScene.exportState().holds,
       );
-      const skipped = await activeScene.setRevisionComparison(toRevisionOverlays(entries), manifest);
-      if (disposed || !comparing) return;
-      renderLegend(entries, skipped);
+      renderLegendPicker();
+      // Si parte dalla revisione piu recente fra le altre; le altre si scelgono dalla legenda.
+      await showComparedRevision(comparisonEntries[0].revision);
     } catch (error) {
       if (disposed || !comparing) return;
       stopComparison();
@@ -644,9 +651,30 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     }
   }
 
+  /**
+   * Mostra in parete una sola revisione: le sue prese in posizione diversa con il suo colore, le prese
+   * della via invariate in grigio e quelle che la revisione non ha (assenti o spostate) rosse a strisce.
+   */
+  async function showComparedRevision(revision: number): Promise<void> {
+    const entry = comparisonEntries.find((candidate) => candidate.revision === revision);
+    if (!scene || !comparing || !entry) return;
+    const request = ++comparisonRequest;
+    comparedRevision = revision;
+    legend.dataset.state = 'loading';
+    legend.dataset.comparedRevision = String(revision);
+    updateLegendPicker();
+    const skipped = await scene.setRevisionComparison([toRevisionOverlay(entry)], manifest, missingHoldIds(entry));
+    if (disposed || !comparing || request !== comparisonRequest) return;
+    renderLegend(entry, skipped);
+  }
+
   /** Chiude il confronto: rimuove le prese delle revisioni e ripristina aspetto e modificabilita della via. */
   function stopComparison(): void {
     comparing = false;
+    comparisonRequest += 1;
+    comparisonEntries = [];
+    comparedRevision = null;
+    delete legend.dataset.comparedRevision;
     scene?.clearRevisionComparison();
     scene?.setReadOnly(!editable);
     delete workspace.dataset.comparing;
@@ -655,33 +683,71 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     refreshControls();
   }
 
-  /** Legenda del confronto: la via in lavorazione in grigio e ogni revisione con il suo colore. */
-  function renderLegend(entries: readonly RevisionComparisonEntry[], skipped: readonly RevisionOverlaySkippedHold[]): void {
+  /** Pulsanti della legenda per scegliere la revisione da confrontare, ciascuno con il colore della revisione. */
+  function renderLegendPicker(): void {
+    const picker = requiredElement<HTMLElement>(legend, '[data-legend-picker]');
+    picker.replaceChildren(...comparisonEntries.map((entry) => {
+      const swatch = el('span', { className: 'legend-swatch', attrs: { 'aria-hidden': 'true' } });
+      swatch.style.backgroundColor = entry.cssColor;
+      const choose = el('button', {
+        className: 'legend-revision',
+        attrs: { type: 'button', 'aria-pressed': 'false' },
+        dataset: { legendRevision: String(entry.revision), legendColor: entry.cssColor },
+      }, [swatch, el('span', { text: `Revisione ${entry.revision} · ${STATUS_LABELS[entry.status]}` })]);
+      choose.addEventListener('click', () => {
+        if (comparedRevision !== entry.revision) void showComparedRevision(entry.revision);
+      });
+      return choose;
+    }));
+    updateLegendPicker();
+  }
+
+  /** Evidenzia nella legenda la revisione mostrata in parete. */
+  function updateLegendPicker(): void {
+    legend.querySelectorAll<HTMLButtonElement>('[data-legend-revision]').forEach((choose) => {
+      choose.setAttribute('aria-pressed', String(choose.dataset.legendRevision === String(comparedRevision)));
+    });
+  }
+
+  /**
+   * Legenda della revisione mostrata: prese della via invariate in grigio, prese della revisione in posizione
+   * diversa con il suo colore, prese della via non presenti nella revisione in rosso a strisce.
+   */
+  function renderLegend(entry: RevisionComparisonEntry, skipped: readonly RevisionOverlaySkippedHold[]): void {
     legend.dataset.state = 'ready';
-    const items: HTMLElement[] = [
+    const swatch = el('span', { className: 'legend-swatch', attrs: { 'aria-hidden': 'true' } });
+    swatch.style.backgroundColor = entry.cssColor;
+    const changed = entry.changedHolds.length;
+    const missing = entry.missingHolds.length;
+    const unchanged = Math.max(0, (scene?.exportState().holds.length ?? 0) - missing);
+    requiredElement<HTMLElement>(legend, '[data-legend-items]').replaceChildren(
       el('li', { dataset: { legendCurrent: '' } }, [
         el('span', { className: 'legend-swatch legend-swatch-muted', attrs: { 'aria-hidden': 'true' } }),
         el('span', { className: 'legend-label', text: `Revisione ${target.revision} (in lavorazione)` }),
-        el('span', { className: 'legend-meta', text: 'prese in grigio' }),
+        el('span', { className: 'legend-meta', text: `${plural(unchanged, 'presa', 'prese')} nella stessa posizione, in grigio` }),
       ]),
-      ...entries.map((entry) => {
-        const swatch = el('span', { className: 'legend-swatch', attrs: { 'aria-hidden': 'true' } });
-        swatch.style.backgroundColor = entry.cssColor;
-        const changed = entry.changedHolds.length;
-        return el('li', { dataset: { legendRevision: String(entry.revision), legendColor: entry.cssColor } }, [
-          swatch,
-          el('span', { className: 'legend-label', text: `Revisione ${entry.revision} · ${STATUS_LABELS[entry.status]}` }),
-          el('span', {
-            className: 'legend-meta',
-            text: changed === 0 ? 'nessuna presa in posizione diversa' : `${plural(changed, 'presa', 'prese')} in posizione diversa`,
-          }),
-        ]);
-      }),
-    ];
-    requiredElement<HTMLElement>(legend, '[data-legend-items]').replaceChildren(...items);
+      el('li', { dataset: { legendSelected: String(entry.revision), legendColor: entry.cssColor } }, [
+        swatch,
+        el('span', { className: 'legend-label', text: `Revisione ${entry.revision} · ${STATUS_LABELS[entry.status]}` }),
+        el('span', {
+          className: 'legend-meta',
+          text: changed === 0 ? 'nessuna presa in posizione diversa' : `${plural(changed, 'presa', 'prese')} in posizione diversa`,
+        }),
+      ]),
+      el('li', { dataset: { legendMissing: String(missing) } }, [
+        el('span', { className: 'legend-swatch legend-swatch-missing', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { className: 'legend-label', text: `Non presenti nella revisione ${entry.revision}` }),
+        el('span', {
+          className: 'legend-meta',
+          text: missing === 0
+            ? 'nessuna presa: rosso a strisce'
+            : `${plural(missing, 'presa', 'prese')} della revisione ${target.revision} ${missing === 1 ? 'assente o spostata' : 'assenti o spostate'}: rosso a strisce`,
+        }),
+      ]),
+    );
     const skippedBox = requiredElement<HTMLElement>(legend, '[data-legend-skipped]');
     skippedBox.hidden = skipped.length === 0;
-    skippedBox.textContent = skipped.length === 0 ? '' : `Prese non mostrate: ${skipped.map((hold) => `${hold.holdId} (revisione ${hold.revision})`).join(', ')}.`;
+    skippedBox.textContent = skipped.length === 0 ? '' : `Prese non mostrate: ${skipped.map((hold) => hold.holdId).join(', ')}.`;
   }
 
   /** Mostra le prese della via in sola lettura al posto del catalogo. */
@@ -1118,7 +1184,8 @@ const EDITOR_MARKUP = `
         </section>
         <section class="revision-legend" data-revision-legend aria-live="polite" aria-labelledby="revision-legend-title" hidden>
           <h2 id="revision-legend-title">Confronto revisioni</h2>
-          <p class="legend-hint">Sono mostrate solo le prese in posizione diversa dalla revisione in lavorazione.</p>
+          <p class="legend-hint">Una revisione alla volta: scegli quale confrontare con quella in lavorazione.</p>
+          <div class="legend-picker" role="group" aria-label="Revisione da confrontare" data-legend-picker></div>
           <ul data-legend-items></ul>
           <p class="legend-skipped" data-legend-skipped hidden></p>
         </section>

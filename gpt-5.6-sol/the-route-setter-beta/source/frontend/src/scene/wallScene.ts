@@ -182,6 +182,8 @@ export interface WallSceneDebug {
   readonly revisionOverlayHolds: readonly { readonly revision: number; readonly holdId: string; readonly color: string }[];
   /** Prese della via attenuate in grigio dal confronto fra revisioni. */
   readonly mutedHoldIds: readonly string[];
+  /** Prese della via assenti o spostate nella revisione a confronto, mostrate rosse a strisce. */
+  readonly missingHoldIds: readonly string[];
   /** Camera usata dall'ultima miniatura della via generata. */
   readonly lastRoutePreviewCamera: { readonly position: readonly number[]; readonly target: readonly number[] } | null;
 }
@@ -299,9 +301,15 @@ export interface WallSceneController {
   onGhostConflictsChange(listener: (conflicts: readonly GhostConflict[]) => void): () => void;
   /**
    * Mostra le prese di altre revisioni della via, ciascuna revisione con il suo colore, e attenua in grigio
-   * le prese della via. Solo grafica: niente fisica, picking, export ne miniatura. Restituisce le prese non caricabili.
+   * le prese della via; quelle indicate in `missingHoldIds` (assenti o spostate nella revisione a confronto)
+   * diventano rosse a strisce. Durante il confronto le ombre delle altre vie non sono colorate di rosso.
+   * Solo grafica: niente fisica, picking, export ne miniatura. Restituisce le prese non caricabili.
    */
-  setRevisionComparison(revisions: readonly RevisionOverlay[], manifest: readonly HoldManifest[]): Promise<readonly RevisionOverlaySkippedHold[]>;
+  setRevisionComparison(
+    revisions: readonly RevisionOverlay[],
+    manifest: readonly HoldManifest[],
+    missingHoldIds?: readonly string[],
+  ): Promise<readonly RevisionOverlaySkippedHold[]>;
   /** Rimuove le prese delle revisioni a confronto e ripristina l'aspetto delle prese della via. */
   clearRevisionComparison(): void;
 }
@@ -335,18 +343,26 @@ interface HoldSceneInstance {
 
 /**
  * Evidenziazioni indipendenti di una presa della via: selezione e compenetrazione con un'ombra;
- * `muted` (confronto fra revisioni) la rende grigia come un'ombra e prevale sulle altre.
+ * `muted` (confronto fra revisioni) la rende grigia come un'ombra e `missing` (presa assente o spostata
+ * nella revisione a confronto) rossa a strisce: entrambe prevalgono sulle altre.
  */
 interface HoldAppearance {
   readonly selected: boolean;
   readonly conflict: boolean;
   readonly muted: boolean;
+  readonly missing: boolean;
 }
 
 /** Aspetto originale del modello: nessun materiale derivato. */
-const ORIGINAL_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false, muted: false });
-/** Aspetto delle prese della via durante il confronto fra revisioni. */
-const MUTED_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false, muted: true });
+const ORIGINAL_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false, muted: false, missing: false });
+/** Aspetto delle prese della via invariate durante il confronto fra revisioni. */
+const MUTED_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false, muted: true, missing: false });
+/** Aspetto delle prese della via che nella revisione a confronto mancano o sono in un'altra posizione. */
+const MISSING_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false, muted: false, missing: true });
+/** Rosso e chiaro delle strisce diagonali (in pixel di schermo) delle prese non presenti nella revisione. */
+const MISSING_HOLD_COLOR = 0xe11d1d;
+const MISSING_STRIPE_COLOR = 0xfff1ec;
+const MISSING_STRIPE_PERIOD_PX = 10;
 /** Tinta e opacita delle prese della via attenuate: le stesse delle ombre delle altre vie. */
 const MUTED_HOLD_COLOR = 0x9aa0a6;
 const MUTED_HOLD_OPACITY = 0.35;
@@ -558,6 +574,7 @@ export async function createWallScene(
   let revisionMaterials: MeshStandardMaterial[] = [];
   let comparisonActive = false;
   let comparisonGeneration = 0;
+  let missingHoldIds = new Set<string>();
   releases.push(() => {
     comparisonGeneration += 1;
     releaseRevisionOverlays();
@@ -739,6 +756,7 @@ export async function createWallScene(
         color: `#${overlay.color.toString(16).padStart(6, '0')}`,
       })),
       mutedHoldIds: [...holdInstances.values()].filter((instance) => instance.appearance.muted).map((instance) => instance.id),
+      missingHoldIds: [...holdInstances.values()].filter((instance) => instance.appearance.missing).map((instance) => instance.id),
       lastRoutePreviewCamera,
       dragPreview: dragSession ? {
         kind: dragSession.kind,
@@ -1076,11 +1094,16 @@ export async function createWallScene(
       setHoldAppearance(instance, ORIGINAL_APPEARANCE);
       return;
     }
-    // Nel confronto fra revisioni le prese della via sono solo un riferimento grigio.
-    setHoldAppearance(instance, comparisonActive ? MUTED_APPEARANCE : {
+    // Nel confronto fra revisioni le prese della via sono un riferimento grigio, rosse se la revisione non le ha.
+    if (comparisonActive) {
+      setHoldAppearance(instance, missingHoldIds.has(instance.id) ? MISSING_APPEARANCE : MUTED_APPEARANCE);
+      return;
+    }
+    setHoldAppearance(instance, {
       selected: instance.id === selectedHoldId,
       conflict: ghostGroup.visible && conflictingHoldIds.has(instance.id),
       muted: false,
+      missing: false,
     });
   }
 
@@ -1873,11 +1896,7 @@ export async function createWallScene(
       const isConflicting = conflicting.has(ghost.key);
       if (ghost.conflicting === isConflicting) continue;
       ghost.conflicting = isConflicting;
-      const material = isConflicting ? ghostConflictMaterial : ghostMaterial;
-      ghost.meshes.forEach((mesh) => {
-        mesh.material = material;
-        mesh.renderOrder = isConflicting ? GHOST_CONFLICT_RENDER_ORDER : 0;
-      });
+      applyGhostMaterial(ghost);
     }
     conflictingHoldIds = new Set(next.map((conflict) => conflict.holdId));
     refreshAllHoldAppearances();
@@ -1885,6 +1904,18 @@ export async function createWallScene(
     currentGhostConflicts = Object.freeze(next);
     updateDebugState();
     for (const listener of [...ghostConflictListeners]) notifySafely(listener, currentGhostConflicts);
+  }
+
+  /**
+   * Materiale dell'ombra: rosso se compenetra la via, salvo durante il confronto fra revisioni,
+   * dove il rosso indica soltanto le prese non presenti nella revisione a confronto.
+   */
+  function applyGhostMaterial(ghost: GhostSceneInstance): void {
+    const red = ghost.conflicting && !comparisonActive;
+    ghost.meshes.forEach((mesh) => {
+      mesh.material = red ? ghostConflictMaterial : ghostMaterial;
+      mesh.renderOrder = red ? GHOST_CONFLICT_RENDER_ORDER : 0;
+    });
   }
 
   /** Crea l'ombra grafica e il relativo hull esterno al mondo, con materiale neutro condiviso. */
@@ -2467,7 +2498,7 @@ export async function createWallScene(
       listener(currentGhostConflicts);
       return () => ghostConflictListeners.delete(listener);
     },
-    setRevisionComparison: async (revisions, manifest) => {
+    setRevisionComparison: async (revisions, manifest, missing = []) => {
       if (disposed || failed) throw new Error('La scena non e disponibile.');
       const generation = ++comparisonGeneration;
       const definitions = new Map(manifest.map((definition) => [definition.id, definition]));
@@ -2523,6 +2554,8 @@ export async function createWallScene(
       revisionMaterials = [...materials.values()];
       next.forEach((overlay) => revisionGroup.add(overlay.object));
       comparisonActive = true;
+      missingHoldIds = new Set(missing);
+      ghosts.forEach(applyGhostMaterial);
       refreshAllHoldAppearances();
       updateDebugState();
       render();
@@ -2532,6 +2565,8 @@ export async function createWallScene(
       comparisonGeneration += 1;
       releaseRevisionOverlays();
       comparisonActive = false;
+      missingHoldIds = new Set();
+      ghosts.forEach(applyGhostMaterial);
       refreshAllHoldAppearances();
       updateDebugState();
       render();
@@ -2639,6 +2674,25 @@ function createRevisionMaterial(color: number): MeshStandardMaterial {
   material.emissiveIntensity = 0.25;
   material.name = 'RevisionComparisonMaterial';
   return material;
+}
+
+/**
+ * Trama delle prese non presenti nella revisione a confronto: strisce diagonali in coordinate di schermo,
+ * leggibili da qualunque punto di vista e senza dipendere dalle UV del modello. Se il materiale non ha il
+ * punto d'innesto atteso resta il rosso pieno, che la legenda descrive comunque.
+ */
+function addMissingStripes(material: Material): void {
+  // Il punto d'innesto e dopo la conversione di spazio colore: le componenti restano in sRGB.
+  const stripe = [16, 8, 0].map((shift) => (((MISSING_STRIPE_COLOR >> shift) & 0xff) / 255).toFixed(4)).join(', ');
+  material.onBeforeCompile = (shader) => {
+    const anchor = '#include <dithering_fragment>';
+    if (!shader.fragmentShader.includes(anchor)) return;
+    shader.fragmentShader = shader.fragmentShader.replace(anchor, `${anchor}
+      if (mod(gl_FragCoord.x + gl_FragCoord.y, ${MISSING_STRIPE_PERIOD_PX.toFixed(1)}) < ${(MISSING_STRIPE_PERIOD_PX / 2.5).toFixed(1)}) {
+        gl_FragColor.rgb = vec3(${stripe});
+      }`);
+  };
+  material.customProgramCacheKey = () => 'missing-hold-stripes';
 }
 
 /** Chiave stabile di un'ombra: una presa compare al massimo una volta per via. */
@@ -2837,8 +2891,10 @@ function captureMaterials(root: Group): ReadonlyMap<Mesh, Material | Material[]>
  */
 function setHoldAppearance(instance: HoldSceneInstance, appearance: HoldAppearance): void {
   const current = instance.appearance;
-  if (current.selected === appearance.selected && current.conflict === appearance.conflict && current.muted === appearance.muted) return;
-  instance.appearance = appearance.selected || appearance.conflict || appearance.muted ? appearance : ORIGINAL_APPEARANCE;
+  if (current.selected === appearance.selected && current.conflict === appearance.conflict
+    && current.muted === appearance.muted && current.missing === appearance.missing) return;
+  instance.appearance = appearance.selected || appearance.conflict || appearance.muted || appearance.missing
+    ? appearance : ORIGINAL_APPEARANCE;
   for (const [mesh, original] of instance.originalMaterials) {
     const previous = instance.highlightedMaterials.get(mesh);
     (Array.isArray(previous) ? previous : previous ? [previous] : []).forEach((material) => material.dispose());
@@ -2865,6 +2921,16 @@ function decorateHoldMaterial(material: Material, appearance: HoldAppearance): M
   const clone = material.clone();
   const color = 'color' in clone && clone.color instanceof Color ? clone.color : null;
   const emissive = 'emissive' in clone && clone.emissive instanceof Color ? clone.emissive : null;
+  if (appearance.missing) {
+    // Rosso pieno senza texture, attraversato da strisce diagonali chiare: la presa non e nella revisione.
+    if ('map' in clone) (clone as { map: unknown }).map = null;
+    color?.setHex(MISSING_HOLD_COLOR);
+    emissive?.setHex(MISSING_HOLD_COLOR);
+    if (emissive && 'emissiveIntensity' in clone) clone.emissiveIntensity = 0.35;
+    addMissingStripes(clone);
+    clone.needsUpdate = true;
+    return clone;
+  }
   if (appearance.muted) {
     // Grigio piatto semitrasparente come le ombre: niente texture, colori o bagliori del modello.
     clone.transparent = true;

@@ -252,3 +252,20 @@ Esiti eseguiti dall'agente il 2026-12-22 sulla workstation di sviluppo (Chromium
 | `npm run build`, `test:docs`, `test:traceability` | Superati |
 | E2E completi (porte alternative) | `73` test: `59` superati, `14` falliti; gli stessi 14 test preesistenti (catalog, compatibility, errors, selection-input, snap, startup) dovuti agli asset locali, nessuna regressione; `anagrafica.spec.ts` e `route-editor.spec.ts` `12/12` |
 | Backend | Nessuna modifica; test non rieseguiti |
+
+### Revisione Del 2026-12-23: Dettaglio Intero E Confronto Di Una Revisione Alla Volta
+
+Richiesta dell'utente nello stesso perimetro di `DEC-033`; requisiti `REQ-VIE-007` e `REQ-VIE-008` aggiornati, nessun nuovo ID.
+
+- frontend: nel dettaglio della `Lista revisioni` l'anteprima si adatta al riquadro ed e mostrata intera (prima il CSS ne tagliava la parte bassa); `Revisioni` confronta una revisione alla volta, scelta dalla legenda, con le prese della via assenti o spostate nella revisione in rosso a strisce e la relativa voce di legenda;
+- scena: aspetto `missing` (rosso con strisce diagonali innestate nello shader), `missingHoldIds` nello stato di debug, ombre delle altre vie non rosse durante il confronto;
+- test: Vitest `tests/editor/revisionComparison.test.ts` e `tests/scene/routeScene.test.ts` ampliati; E2E `route-editor.spec.ts` (confronto a revisione singola) e `anagrafica.spec.ts` (dettaglio intero).
+
+Esiti eseguiti dall'agente il 2026-12-23 sulla workstation di sviluppo (Chromium Playwright headless, asset locali):
+
+| Verifica | Esito |
+|---|---|
+| Vitest | `741` test: `694` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
+| `npm run build`, `test:docs`, `test:traceability` | Superati |
+| E2E `anagrafica.spec.ts` e `route-editor.spec.ts` (porte alternative) | `12/12` superati; trama a strisce verificata a vista su uno screenshot ravvicinato |
+| Backend | Nessuna modifica; test non rieseguiti |

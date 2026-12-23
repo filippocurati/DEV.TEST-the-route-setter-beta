@@ -4,9 +4,11 @@ import {
   changedHolds,
   cssColor,
   REVISION_COLORS,
+  missingHoldIds,
+  missingHolds,
   revisionColor,
   samePose,
-  toRevisionOverlays,
+  toRevisionOverlay,
 } from '../../src/editor/revisionComparison';
 import type { HoldPlacement } from '../../src/routes/routeTypes';
 
@@ -42,28 +44,39 @@ describe('prese cambiate fra revisioni', () => {
     expect(changedHolds(current, current)).toEqual([]);
   });
 
+  it('indica le prese della via in lavorazione assenti o spostate nella revisione', () => {
+    const current = [hold('Hold1', 0), hold('Hold2', 1), hold('Hold5', 4)];
+    const revision = [hold('Hold1', 0), hold('Hold2', 1.5), hold('Hold3', 2)];
+    expect(missingHolds(current, revision).map((placement) => placement.holdId)).toEqual(['Hold2', 'Hold5']);
+    expect(missingHolds(current, current)).toEqual([]);
+  });
+
   it('costruisce la legenda dalla revisione piu recente con colori diversi', () => {
     const current = [hold('Hold1', 0)];
     const entries = buildRevisionComparison([
       { number: 1, status: 'Smontata', holds: [hold('Hold1', 0)] },
       { number: 2, status: 'Montata', holds: [hold('Hold1', 0.5), hold('Hold4', 3)] },
     ], current);
-    expect(entries.map((entry) => [entry.revision, entry.status, entry.cssColor, entry.changedHolds.length, entry.totalHolds])).toEqual([
-      [2, 'Montata', '#3b82f6', 2, 2],
-      [1, 'Smontata', '#22c55e', 0, 1],
+    expect(entries.map((entry) => [
+      entry.revision, entry.status, entry.cssColor, entry.changedHolds.length, entry.missingHolds.length, entry.totalHolds,
+    ])).toEqual([
+      [2, 'Montata', '#3b82f6', 2, 1, 2],
+      [1, 'Smontata', '#22c55e', 0, 0, 1],
     ]);
-    expect(toRevisionOverlays(entries)).toEqual([
-      { revision: 2, color: 0x3b82f6, holds: entries[0].changedHolds },
-      { revision: 1, color: 0x22c55e, holds: [] },
-    ]);
+    // Si confronta una revisione alla volta: le sue prese diverse e le prese della via che non ha.
+    expect(toRevisionOverlay(entries[0])).toEqual({ revision: 2, color: 0x3b82f6, holds: entries[0].changedHolds });
+    expect(missingHoldIds(entries[0])).toEqual(['Hold1']);
+    expect(toRevisionOverlay(entries[1])).toEqual({ revision: 1, color: 0x22c55e, holds: [] });
+    expect(missingHoldIds(entries[1])).toEqual([]);
   });
 
   it('assegna colori distinti e ciclici oltre la tavolozza', () => {
     expect(new Set(REVISION_COLORS).size).toBe(REVISION_COLORS.length);
     expect(revisionColor(REVISION_COLORS.length)).toBe(REVISION_COLORS[0]);
     expect(cssColor(0x00aa05)).toBe('#00aa05');
-    // Nessun colore coincide con il grigio delle prese attenuate o il rosso delle compenetrazioni.
+    // Nessun colore coincide con il grigio delle prese attenuate o con i rossi delle prese non presenti e delle compenetrazioni.
     expect(REVISION_COLORS).not.toContain(0x9aa0a6);
+    expect(REVISION_COLORS).not.toContain(0xe11d1d);
     expect(REVISION_COLORS).not.toContain(0xff2a1a);
   });
 });

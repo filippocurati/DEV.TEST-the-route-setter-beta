@@ -764,6 +764,41 @@ describe('confronto fra revisioni', () => {
     expect(lookOf(scene, 'Hold1').original).toBe(true);
   });
 
+  it('mostra rosse a strisce le prese della via non presenti nella revisione e non colora di rosso le ombre', async () => {
+    const { controller, renderer } = await wallScene();
+    await controller.restoreState({ camera: null, holds: [attachedAt('Hold1', 0, 0), attachedAt('Hold2', 1, 1)] }, HOLDS);
+    await controller.setGhostRoutes([ghostRoute('r2', [attachedAt('Hold9', 0.05, 0)])], HOLDS);
+    const scene = sceneOf(renderer);
+    const ghost = ghostMesh(scene, 'r2/Hold9');
+    const ghostRed = ghost.material;
+    expect(ghost.renderOrder).toBeGreaterThan(0);
+
+    await controller.setRevisionComparison([{ revision: 1, color: 0x3b82f6, holds: [attachedAt('Hold3', 2, 2)] }], HOLDS, ['Hold2']);
+    expect(debug().missingHoldIds).toEqual(['Hold2']);
+    expect(debug().mutedHoldIds).toEqual(['Hold1']);
+    const missing = holdMesh(scene, 'Hold2').material as MeshStandardMaterial;
+    expect(missing.color.getHex()).toBe(0xe11d1d);
+    expect(missing.map).toBeNull();
+    // Trama a strisce diagonali innestata nello shader, con una chiave di programma dedicata.
+    expect(missing.customProgramCacheKey()).toBe('missing-hold-stripes');
+    const shader = { fragmentShader: 'void main() {\n#include <dithering_fragment>\n}' } as Parameters<MeshStandardMaterial['onBeforeCompile']>[0];
+    missing.onBeforeCompile(shader, undefined as never);
+    expect(shader.fragmentShader).toContain('mod(gl_FragCoord.x + gl_FragCoord.y');
+    // Il rosso e riservato alle prese non presenti: l'ombra in conflitto torna grigia durante il confronto.
+    expect(ghost.material).not.toBe(ghostRed);
+    expect(ghost.renderOrder).toBe(0);
+
+    // Un'altra revisione sostituisce le prese mancanti; la chiusura ripristina ombra rossa e aspetto originale.
+    await controller.setRevisionComparison([{ revision: 2, color: 0x22c55e, holds: [] }], HOLDS, ['Hold1']);
+    expect(debug().missingHoldIds).toEqual(['Hold1']);
+    expect(debug().mutedHoldIds).toEqual(['Hold2']);
+    controller.clearRevisionComparison();
+    expect(debug().missingHoldIds).toEqual([]);
+    expect(lookOf(scene, 'Hold2').original).toBe(true);
+    expect(ghost.material).toBe(ghostRed);
+    expect(ghost.renderOrder).toBeGreaterThan(0);
+  });
+
   it('scarta un caricamento superato dalla chiusura del confronto e rilascia le copie alla chiusura della scena', async () => {
     const { controller } = await wallScene();
     await controller.restoreState({ camera: null, holds: [attachedAt('Hold1', 0, 0)] }, HOLDS);

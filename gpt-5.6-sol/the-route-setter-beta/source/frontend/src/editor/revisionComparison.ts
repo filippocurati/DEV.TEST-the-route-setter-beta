@@ -3,7 +3,8 @@ import type { HoldPlacement, RevisionOverlay } from '../routes/routeTypes';
 
 /**
  * Colori delle revisioni a confronto, assegnati dalla revisione piu recente alla piu vecchia.
- * Esclusi il grigio delle prese attenuate, il rosso delle compenetrazioni e l'arancio della selezione.
+ * Esclusi il grigio delle prese attenuate, il rosso (prese non presenti nella revisione a confronto e
+ * compenetrazioni) e l'arancio della selezione.
  */
 export const REVISION_COLORS: readonly number[] = Object.freeze([
   0x3b82f6, // blu
@@ -28,7 +29,7 @@ export interface ComparedRevision {
   readonly holds: readonly HoldPlacement[];
 }
 
-/** Voce della legenda del confronto: revisione, colore e prese in posizione diversa. */
+/** Voce della legenda del confronto: revisione, colore, prese in posizione diversa e prese della via non presenti. */
 export interface RevisionComparisonEntry {
   readonly revision: number;
   readonly status: RevisionStatus;
@@ -38,6 +39,8 @@ export interface RevisionComparisonEntry {
   readonly cssColor: string;
   /** Prese della revisione assenti dalla via in lavorazione o in posa diversa. */
   readonly changedHolds: readonly HoldPlacement[];
+  /** Prese della via in lavorazione assenti dalla revisione o in posa diversa: non piu presenti rispetto a essa. */
+  readonly missingHolds: readonly HoldPlacement[];
   /** Numero totale di prese della revisione. */
   readonly totalHolds: number;
 }
@@ -82,6 +85,14 @@ export function changedHolds(revisionHolds: readonly HoldPlacement[], currentHol
 }
 
 /**
+ * Prese della via in lavorazione che nella revisione mancano o stanno in un'altra posa: e il confronto
+ * visto dall'altro lato rispetto a `changedHolds`.
+ */
+export function missingHolds(currentHolds: readonly HoldPlacement[], revisionHolds: readonly HoldPlacement[]): HoldPlacement[] {
+  return changedHolds(currentHolds, revisionHolds);
+}
+
+/**
  * Costruisce la legenda del confronto: revisioni dalla piu recente, ciascuna con un colore diverso
  * e le sole prese in posizione diversa rispetto alla via in lavorazione.
  */
@@ -99,12 +110,18 @@ export function buildRevisionComparison(
         color,
         cssColor: cssColor(color),
         changedHolds: changedHolds(revision.holds, currentHolds),
+        missingHolds: missingHolds(currentHolds, revision.holds),
         totalHolds: revision.holds.length,
       };
     });
 }
 
-/** Prese da mostrare in scena per ogni revisione della legenda. */
-export function toRevisionOverlays(entries: readonly RevisionComparisonEntry[]): RevisionOverlay[] {
-  return entries.map((entry) => ({ revision: entry.revision, color: entry.color, holds: entry.changedHolds }));
+/** Prese da mostrare in scena per la revisione scelta: si confronta una revisione alla volta. */
+export function toRevisionOverlay(entry: RevisionComparisonEntry): RevisionOverlay {
+  return { revision: entry.revision, color: entry.color, holds: entry.changedHolds };
+}
+
+/** Identificativi delle prese della via da mostrare come non piu presenti nella revisione scelta. */
+export function missingHoldIds(entry: RevisionComparisonEntry): string[] {
+  return entry.missingHolds.map((hold) => hold.holdId);
 }

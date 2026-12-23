@@ -64,6 +64,14 @@ h3 { font-size: 1.05rem; }
 .revision-legend li { display: grid; grid-template-columns: auto 1fr; gap: 0 .5rem; align-items: center; }
 .legend-swatch { grid-row: span 2; width: .9rem; height: .9rem; border: 1px solid rgb(255 255 255 / 35%); border-radius: .2rem; }
 .legend-swatch-muted { background: #9aa0a6; opacity: .6; }
+/* Stessa trama delle prese non presenti nella revisione a confronto: rosso con strisce diagonali chiare. */
+.legend-swatch-missing { background: repeating-linear-gradient(135deg, #e11d1d 0 3px, #fff1ec 3px 5px); }
+.legend-picker { display: flex; flex-wrap: wrap; gap: .35rem; margin: .45rem 0 .2rem; }
+.legend-picker:empty { display: none; }
+.revision-legend button.legend-revision { display: inline-flex; align-items: center; gap: .4rem; min-height: 1.9rem; padding: .25rem .55rem; border: 1px solid #56645c; border-radius: .35rem; color: #dce5dd; background: #1b2420; font-size: .75rem; font-weight: 600; cursor: pointer; }
+.revision-legend button.legend-revision .legend-swatch { grid-row: auto; }
+.revision-legend button.legend-revision[aria-pressed='true'] { border-color: #eef1e9; color: #fff; background: #2d3a33; box-shadow: inset 0 0 0 1px #eef1e9; }
+.revision-legend button.legend-revision:focus-visible { outline: 2px solid #e6a25c; outline-offset: 1px; }
 .legend-label { font-weight: 700; }
 .legend-meta, .legend-hint, .legend-skipped { margin: 0; color: #b7c2ba; font-size: .72rem; }
 .legend-skipped { margin-top: .45rem; color: #ffd79a; }
@@ -216,7 +224,9 @@ h3 { font-size: 1.05rem; }
 .app-dialog button.revision-preview-open:disabled { cursor: default; }
 .revision-preview-large-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .revision-preview-large { min-height: 0; overflow: hidden; border: 1px solid #35423c; border-radius: .45rem; background: #111714; }
-.revision-preview-large .card-media { width: 100%; height: 100%; aspect-ratio: auto; }
+/* Il dettaglio mostra l'anteprima intera: l'immagine si adatta al riquadro senza uscirne. */
+.revision-preview-large .card-media { position: relative; width: 100%; height: 100%; aspect-ratio: auto; }
+.revision-preview-large .card-media img { position: absolute; inset: 0; }
 
 /* Dialoghi e moduli. */
 .app-dialog { width: min(34rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); padding: 1.2rem 1.3rem; overflow-y: auto; border: 1px solid #56645c; border-radius: .65rem; color: #eef1e9; background: #101713; box-shadow: 0 2rem 8rem rgb(0 0 0 / 65%); }

@@ -336,6 +336,12 @@ test('ciclo degli stati dal pannello della via: completa, riapri, monta, nuova r
   await first.getByRole('button', { name: 'Dettagli della revisione 1' }).click();
   await expect(previews).toHaveAttribute('data-expanded-revision', '1');
   await expect(previews.locator('.revision-preview-large img')).toBeVisible();
+  // L'anteprima ingrandita resta intera: l'immagine sta tutta nel riquadro, senza parti tagliate.
+  const frame = (await previews.locator('.revision-preview-large').boundingBox())!;
+  const large = (await previews.locator('.revision-preview-large img').boundingBox())!;
+  expect(large.y + large.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
+  expect(large.x + large.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
+  expect(await previews.locator('.revision-preview-large img').evaluate((image) => getComputedStyle(image).objectFit)).toBe('contain');
   expect((await previews.boundingBox())!.width).toBeGreaterThan(normalWidth);
   await screenshot(page, '08-revisione-ingrandita');
   await previews.getByRole('button', { name: 'Torna alle revisioni' }).click();

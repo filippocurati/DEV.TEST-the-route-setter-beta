@@ -314,7 +314,7 @@ test('uscire e rientrare nell\'editor rilascia e ricrea scena, listener e catalo
   expect((await revisionHoldsApi(page.request, route.id, 1)).map((hold) => hold.holdId)).toEqual(['Hold1']);
 });
 
-test('Revisioni: confronto a due stati con le prese in posizione diversa, un colore per revisione e legenda', async ({ page }) => {
+test('Revisioni: confronto a due stati con una revisione alla volta, prese non presenti rosse a strisce e legenda', async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const zone = await createZoneApi(page.request, uniqueName('Zona Confronto'));
@@ -345,26 +345,48 @@ test('Revisioni: confronto a due stati con le prese in posizione diversa, un col
   expect(before.readOnly).toBe(false);
   expect(before.revisionComparisonActive).toBe(false);
 
-  // Attivo: prese della via grigie, solo le prese in posizione diversa, un colore per revisione.
+  // Attivo sulla revisione piu recente: prese della via grigie, solo le prese della revisione 2 in posizione diversa.
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   await expect(legend).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  await expect(legend).toHaveAttribute('data-compared-revision', '2');
   const comparing = await sceneState(page);
   expect(comparing.revisionComparisonActive).toBe(true);
   expect(comparing.mutedHoldIds).toEqual(['Hold1', 'Hold2']);
-  expect(comparing.revisionOverlayHolds).toEqual([
-    { revision: 2, holdId: 'Hold3', color: '#3b82f6' },
-    { revision: 1, holdId: 'Hold2', color: '#22c55e' },
-  ]);
+  expect(comparing.missingHoldIds).toEqual([]);
+  expect(comparing.revisionOverlayHolds).toEqual([{ revision: 2, holdId: 'Hold3', color: '#3b82f6' }]);
   expect([...comparing.holdInstanceIds].sort()).toEqual(['Hold1', 'Hold2']);
+  const pick2 = legend.locator('[data-legend-revision="2"]');
+  const pick1 = legend.locator('[data-legend-revision="1"]');
+  await expect(pick2).toContainText('Revisione 2 · Montata');
+  await expect(pick2).toHaveAttribute('aria-pressed', 'true');
+  await expect(pick2).toHaveAttribute('data-legend-color', '#3b82f6');
+  await expect(pick1).toContainText('Revisione 1 · Storica');
+  await expect(pick1).toHaveAttribute('aria-pressed', 'false');
+  await expect(pick1).toHaveAttribute('data-legend-color', '#22c55e');
   await expect(legend.locator('[data-legend-current]')).toContainText('Revisione 3 (in lavorazione)');
-  await expect(legend.locator('[data-legend-revision="2"]')).toContainText('Revisione 2 · Montata');
-  await expect(legend.locator('[data-legend-revision="2"]')).toContainText('1 presa in posizione diversa');
-  await expect(legend.locator('[data-legend-revision="2"]')).toHaveAttribute('data-legend-color', '#3b82f6');
-  await expect(legend.locator('[data-legend-revision="1"]')).toContainText('Revisione 1 · Storica');
-  await expect(legend.locator('[data-legend-revision="1"]')).toHaveAttribute('data-legend-color', '#22c55e');
-  expect(await legend.locator('[data-legend-revision="1"] .legend-swatch').evaluate((element) => getComputedStyle(element).backgroundColor))
+  await expect(legend.locator('[data-legend-current]')).toContainText('2 prese nella stessa posizione');
+  await expect(legend.locator('[data-legend-selected="2"]')).toContainText('1 presa in posizione diversa');
+  await expect(legend.locator('[data-legend-missing]')).toContainText('Non presenti nella revisione 2');
+  await expect(legend.locator('[data-legend-missing]')).toHaveAttribute('data-legend-missing', '0');
+
+  // Una revisione alla volta: la revisione 1 sostituisce la 2; Hold2, spostata rispetto alla 1, e rossa a strisce.
+  await pick1.click();
+  await expect(legend).toHaveAttribute('data-compared-revision', '1');
+  await expect(legend).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  await expect(pick1).toHaveAttribute('aria-pressed', 'true');
+  await expect(pick2).toHaveAttribute('aria-pressed', 'false');
+  const first = await sceneState(page);
+  expect(first.revisionOverlayHolds).toEqual([{ revision: 1, holdId: 'Hold2', color: '#22c55e' }]);
+  expect(first.mutedHoldIds).toEqual(['Hold1']);
+  expect(first.missingHoldIds).toEqual(['Hold2']);
+  await expect(legend.locator('[data-legend-selected="1"]')).toContainText('Revisione 1 · Storica');
+  await expect(legend.locator('[data-legend-current]')).toContainText('1 presa nella stessa posizione');
+  await expect(legend.locator('[data-legend-missing]')).toContainText('1 presa della revisione 3 assente o spostata: rosso a strisce');
+  expect(await legend.locator('[data-legend-selected="1"] .legend-swatch').evaluate((element) => getComputedStyle(element).backgroundColor))
     .toBe('rgb(34, 197, 94)');
+  expect(await legend.locator('[data-legend-missing] .legend-swatch').evaluate((element) => getComputedStyle(element).backgroundImage))
+    .toContain('repeating-linear-gradient');
   // Solo visualizzazione: niente salvataggio, completamento ne aggiunte dal catalogo.
   expect(comparing.readOnly).toBe(true);
   await expect(page.getByRole('button', { name: 'Salva struttura via' })).toBeDisabled();
@@ -381,6 +403,7 @@ test('Revisioni: confronto a due stati con le prese in posizione diversa, un col
   expect(after.revisionComparisonActive).toBe(false);
   expect(after.revisionOverlayHolds).toEqual([]);
   expect(after.mutedHoldIds).toEqual([]);
+  expect(after.missingHoldIds).toEqual([]);
   expect(after.readOnly).toBe(false);
   expect(after.changeCount).toBe(before.changeCount);
   await expect(page.getByRole('button', { name: 'Salva struttura via' })).toBeEnabled();
