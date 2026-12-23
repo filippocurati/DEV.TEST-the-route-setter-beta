@@ -240,11 +240,13 @@ def _sample_good(vertices: np.ndarray, faces: np.ndarray, spacing: float,
 
 def glossy_fill(vertices: np.ndarray, faces: np.ndarray, scanned_points: np.ndarray, params: GlossyFillParams,
                 voxel_mm: float, base_xy: np.ndarray | None = None,
-                contour: list[np.ndarray] | None = None) -> GlossyFillResult | None:
+                contour: list[np.ndarray] | None = None,
+                footprint_exclude=None) -> GlossyFillResult | None:
     """Calcola la zona lucida e la sua superficie tesa.
 
     ``vertices``/``faces``: mesh scansionata sopra il taglio; ``scanned_points``: tutti i punti campionati della
     superficie; ``base_xy``: punti della base (impronta a Z = 0). Questi due servono per l'impronta in pianta.
+    ``footprint_exclude`` (gomma): funzione dei centri delle celle che dice quali escono dall'impronta.
     Restituisce ``None`` se non ci sono triangoli buoni."""
     good, edge_limit = good_triangles(vertices, faces)
     if not good.any() or len(scanned_points) == 0:
@@ -278,9 +280,13 @@ def glossy_fill(vertices: np.ndarray, faces: np.ndarray, scanned_points: np.ndar
         ok = (base_ij[:, 0] >= 0) & (base_ij[:, 0] < shape[0]) & (base_ij[:, 1] >= 0) & (base_ij[:, 1] < shape[1])
         any_data[base_ij[ok, 0], base_ij[ok, 1]] = True
     footprint = ndimage.binary_fill_holes(ndimage.binary_closing(any_data, structure=_disk(radius)))
-    if contour:
+    if contour or footprint_exclude is not None:
         gx, gy = np.meshgrid(lo[0] + (np.arange(shape[0]) + 0.5) * cell, lo[1] + (np.arange(shape[1]) + 0.5) * cell, indexing="ij")
-        footprint &= meshutil.points_in_polygons(gx, gy, contour)
+        if contour:
+            footprint &= meshutil.points_in_polygons(gx, gy, contour)
+        if footprint_exclude is not None:
+            # La chiusura morfologica non deve riportare nell'impronta le parti tolte dalla gomma.
+            footprint &= ~footprint_exclude(gx, gy)
     # Copertura normalizzata sull'impronta: la finestra a cavallo del bordo della presa non conta le celle esterne.
     weight = ndimage.uniform_filter(footprint.astype(np.float64), size=window, mode="constant")
     covered = ndimage.uniform_filter((occupied & footprint).astype(np.float64), size=window, mode="constant")

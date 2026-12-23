@@ -26,7 +26,7 @@ public sealed class ZonesDocument
     /// <summary>Etichetta per triangolo: 0 = grip, 1 = lucido.</summary>
     public int[] Labels { get; set; } = [];
 
-    /// <summary>Origine: <c>proposta</c> (proposta automatica salvata senza ritocchi) o <c>manuale</c>.</summary>
+    /// <summary>Origine: <c>proposta</c> (proposta automatica salvata senza ritocchi), <c>manuale</c> o <c>foto</c> (riporti di zona dalla foto).</summary>
     public string Source { get; set; } = HoldZones.Sources.Manual;
 
     /// <summary>Revisione: cambia a ogni salvataggio con etichette diverse; rende obsoleta l'anteprima.</summary>
@@ -101,6 +101,9 @@ public static class HoldZones
 
         /// <summary>Zone corrette o disegnate dall'utente.</summary>
         public const string Manual = "manuale";
+
+        /// <summary>Zone scritte dai riporti di zona dalla foto (zone di partenza più i riporti, vedi <see cref="Photos.PhotoTransfers"/>).</summary>
+        public const string Photo = "foto";
     }
 
     private static readonly ConcurrentDictionary<string, (long Length, DateTime WriteTime, string Hash)> FingerprintCache = new(StringComparer.OrdinalIgnoreCase);
@@ -197,7 +200,7 @@ public static class HoldZones
             ReconFingerprint = current,
             TriangleCount = mesh.TriangleCount,
             Labels = values,
-            Source = source == Sources.Proposal ? Sources.Proposal : Sources.Manual,
+            Source = source is Sources.Proposal or Sources.Photo ? source : Sources.Manual,
             Revision = Revision(current, values, glossySmoothingIterations, strength),
             GlossyFraction = Math.Round(ZoneMeshTools.AreaFractions(mesh.Positions, mesh.Triangles, values)[1], 4),
             GlossySmoothingIterations = glossySmoothingIterations,

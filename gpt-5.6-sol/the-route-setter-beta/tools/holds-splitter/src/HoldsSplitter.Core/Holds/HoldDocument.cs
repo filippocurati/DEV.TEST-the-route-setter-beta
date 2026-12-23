@@ -119,6 +119,70 @@ public sealed class GlossyFillSettings
 }
 
 /// <summary>
+/// Forma dalla foto (riporto di tipo "forma"): parte della presa dichiarata faccia piana o superficie liscia curva
+/// tracciando un contorno su una foto allineata; applicata dalla ricostruzione (<c>photoShapes</c> di
+/// <c>params.json</c>, <c>worker/holds_worker/photoshape.py</c>).
+/// </summary>
+public sealed class PhotoShapeSetting
+{
+    /// <summary>Faccia piana.</summary>
+    public const string ShapeFlat = "piana";
+
+    /// <summary>Superficie liscia curva (tesa o bombata).</summary>
+    public const string ShapeCurved = "curva";
+
+    /// <summary>Forme valide.</summary>
+    public static readonly IReadOnlyList<string> Shapes = [ShapeFlat, ShapeCurved];
+
+    /// <summary>Margine predefinito dallo spigolo della faccia, mm.</summary>
+    public const double DefaultEdgeMarginMm = 1.0;
+
+    /// <summary>Margine massimo, mm.</summary>
+    public const double MaxEdgeMarginMm = 10.0;
+
+    /// <summary>Identificativo del riporto (<c>r&lt;n&gt;</c>, condiviso con i riporti di zona e colore della presa).</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Foto su cui è stato tracciato il contorno.</summary>
+    public string PhotoId { get; set; } = string.Empty;
+
+    /// <summary>Contorno: poligono in pixel della foto a piena risoluzione.</summary>
+    public List<double[]> ContourPx { get; set; } = [];
+
+    /// <summary><c>piana</c> o <c>curva</c>.</summary>
+    public string Shape { get; set; } = ShapeFlat;
+
+    /// <summary>Margine dallo spigolo della faccia (la regione è erosa di tanto), mm.</summary>
+    public double EdgeMarginMm { get; set; } = DefaultEdgeMarginMm;
+
+    /// <summary>Camera della foto al momento del riporto (copia: la forma non cambia se la foto viene riallineata).</summary>
+    public Photos.PhotoCamera Camera { get; set; } = new();
+
+    /// <summary>Data e ora di creazione (UTC).</summary>
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Copia indipendente.</summary>
+    public PhotoShapeSetting Clone() => new()
+    {
+        Id = Id,
+        PhotoId = PhotoId,
+        ContourPx = ContourPx.Select(point => (double[])point.Clone()).ToList(),
+        Shape = Shape,
+        EdgeMarginMm = EdgeMarginMm,
+        Camera = Camera.Clone(),
+        CreatedAt = CreatedAt,
+    };
+
+    /// <summary>Vero se la forma produce la stessa ricostruzione (contorno, tipo, margine, camera).</summary>
+    public bool SameAs(PhotoShapeSetting other) =>
+        Id == other.Id && Shape == other.Shape && EdgeMarginMm == other.EdgeMarginMm && Camera.SameAs(other.Camera) &&
+        ContourPx.Count == other.ContourPx.Count && ContourPx.Zip(other.ContourPx).All(pair => pair.First.SequenceEqual(pair.Second));
+
+    /// <summary>Nome italiano della forma.</summary>
+    public static string DescribeShape(string shape) => shape == ShapeCurved ? "superficie liscia curva" : "faccia piana";
+}
+
+/// <summary>
 /// Parametri di ricostruzione di una presa (§6.8).
 /// </summary>
 public sealed class ReconstructionSettings
@@ -157,6 +221,27 @@ public sealed class ReconstructionSettings
     /// </summary>
     public bool? GlossyFillEnabled { get; set; }
 
+    /// <summary>
+    /// Forme dalla foto, nell'ordine (una forma successiva prevale dove si sovrappone); <c>null</c> o vuoto = nessuna.
+    /// Applicate dopo il passo della zona lucida: dove si sovrappongono prevale la forma voluta dall'utente.
+    /// </summary>
+    public List<PhotoShapeSetting>? PhotoShapes { get; set; }
+
+    /// <summary>
+    /// Gomma: tratti (id <c>g&lt;n&gt;</c>, mm nel riferimento della presa) dentro i quali i dati della scansione vengono tolti
+    /// prima della ricostruzione, restringendo anche l'impronta della base sul perimetro; <c>null</c> o vuoto = nessuno.
+    /// È una messa a punto: vale con "Rigenera la presa".
+    /// </summary>
+    public List<BrushStroke>? EraserStrokes { get; set; }
+
+    /// <summary>Tratti della gomma (elenco vuoto se non indicati).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<BrushStroke> EraserStrokesOrEmpty => EraserStrokes ?? [];
+
+    /// <summary>Forme dalla foto (elenco vuoto se non indicate).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<PhotoShapeSetting> PhotoShapesOrEmpty => PhotoShapes ?? [];
+
     /// <summary>Parametri della zona lucida, predefiniti se non indicati.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public GlossyFillSettings GlossyFillOrDefault => GlossyFill ?? new GlossyFillSettings();
@@ -191,7 +276,19 @@ public sealed class ReconstructionSettings
         }).ToList(),
         GlossyFill = GlossyFill?.Clone(),
         GlossyFillEnabled = GlossyFillEnabled,
+        PhotoShapes = PhotoShapes is { Count: > 0 } ? PhotoShapes.Select(shape => shape.Clone()).ToList() : null,
+        EraserStrokes = EraserStrokes is { Count: > 0 } ? EraserStrokes.Select(stroke => stroke.Clone()).ToList() : null,
     };
+
+    /// <summary>Vero se i tratti della gomma coincidono (stesso ordine, stessi id, raggi e punti).</summary>
+    public bool SameEraserStrokes(ReconstructionSettings other) =>
+        EraserStrokesOrEmpty.Count == other.EraserStrokesOrEmpty.Count &&
+        EraserStrokesOrEmpty.Zip(other.EraserStrokesOrEmpty).All(pair => pair.First.SameAs(pair.Second));
+
+    /// <summary>Vero se le forme dalla foto coincidono (stesso ordine, stessi contorni, tipi, margini e camere).</summary>
+    public bool SamePhotoShapes(ReconstructionSettings other) =>
+        PhotoShapesOrEmpty.Count == other.PhotoShapesOrEmpty.Count &&
+        PhotoShapesOrEmpty.Zip(other.PhotoShapesOrEmpty).All(pair => pair.First.SameAs(pair.Second));
 
     /// <summary>
     /// Vero se i parametri coincidono con quelli indicati (stesse correzioni, nello stesso ordine, stessa scelta per la
@@ -205,7 +302,7 @@ public sealed class ReconstructionSettings
         Corrections.Zip(other.Corrections).All(pair =>
             pair.First.Mode == pair.Second.Mode && pair.First.RadiusMm == pair.Second.RadiusMm &&
             pair.First.Center.SequenceEqual(pair.Second.Center)) &&
-        SameGlossyFill(GlossyFillOrDefault, other.GlossyFillOrDefault);
+        SameGlossyFill(GlossyFillOrDefault, other.GlossyFillOrDefault) && SamePhotoShapes(other) && SameEraserStrokes(other);
 
     private static bool SameGlossyFill(GlossyFillSettings a, GlossyFillSettings b) =>
         a.Mode == b.Mode && a.Islands == b.Islands && a.CoverageThreshold == b.CoverageThreshold && a.CoverageWindowMm == b.CoverageWindowMm && a.Surface == b.Surface;
@@ -287,7 +384,69 @@ public sealed class ReconstructionSettings
             }
         }
 
+        if (!SamePhotoShapes(run))
+        {
+            result.Add(DescribePhotoShapeChanges(run.PhotoShapesOrEmpty, PhotoShapesOrEmpty));
+        }
+
+        if (!SameEraserStrokes(run))
+        {
+            result.Add(DescribeEraserChanges(run.EraserStrokesOrEmpty, EraserStrokesOrEmpty));
+        }
+
         return result;
+    }
+
+    private static string DescribeEraserChanges(IReadOnlyList<BrushStroke> before, IReadOnlyList<BrushStroke> after)
+    {
+        var added = after.Where(stroke => before.All(other => other.Id != stroke.Id)).Select(stroke => stroke.Id).ToList();
+        var removed = before.Where(stroke => after.All(other => other.Id != stroke.Id)).Select(stroke => stroke.Id).ToList();
+        var parts = new List<string>();
+        if (added.Count > 0)
+        {
+            parts.Add((added.Count == 1 ? "aggiunto " : "aggiunti ") + string.Join(", ", added));
+        }
+
+        if (removed.Count > 0)
+        {
+            parts.Add((removed.Count == 1 ? "tolto " : "tolti ") + string.Join(", ", removed));
+        }
+
+        if (parts.Count == 0)
+        {
+            parts.Add("tratti cambiati");
+        }
+
+        return $"gomma: {before.Count} → {after.Count} tratti ({string.Join("; ", parts)})";
+    }
+
+    private static string DescribePhotoShapeChanges(IReadOnlyList<PhotoShapeSetting> before, IReadOnlyList<PhotoShapeSetting> after)
+    {
+        var added = after.Where(shape => before.All(other => other.Id != shape.Id)).Select(shape => $"{shape.Id} {PhotoShapeSetting.DescribeShape(shape.Shape)}").ToList();
+        var removed = before.Where(shape => after.All(other => other.Id != shape.Id)).Select(shape => shape.Id).ToList();
+        var changed = after.Where(shape => before.Any(other => other.Id == shape.Id && !other.SameAs(shape))).Select(shape => shape.Id).ToList();
+        var parts = new List<string>();
+        if (added.Count > 0)
+        {
+            parts.Add("aggiunte " + string.Join(", ", added));
+        }
+
+        if (removed.Count > 0)
+        {
+            parts.Add("tolte " + string.Join(", ", removed));
+        }
+
+        if (changed.Count > 0)
+        {
+            parts.Add("cambiate " + string.Join(", ", changed));
+        }
+
+        if (parts.Count == 0)
+        {
+            parts.Add("ordine cambiato");
+        }
+
+        return $"forme dalla foto: {before.Count} → {after.Count} ({string.Join("; ", parts)})";
     }
 }
 
@@ -388,6 +547,21 @@ public sealed class HoldDocument
 
     /// <summary>Parametri di ricostruzione.</summary>
     public ReconstructionSettings Reconstruction { get; set; } = new();
+
+    /// <summary>Numero del prossimo tratto della gomma (<c>g&lt;n&gt;</c>): gli id non si riusano, nemmeno dopo "Annulla le modifiche".</summary>
+    public int EraserNextNumber { get; set; } = 1;
+
+    /// <summary>
+    /// Levigatura della presa, che si applica subito (senza ricostruzione) ad anteprima ed export; <c>null</c> = nessuna.
+    /// </summary>
+    public HoldShapeSmoothing? ShapeSmoothing { get; set; }
+
+    /// <summary>
+    /// Quota sotto la quale (compresa) i vertici di <c>recon.ply</c> sono base o gonna e restano fermi nella levigatura:
+    /// l'altezza del taglio dell'ultima ricostruzione (quella attuale se non registrata).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double SmoothingFixedBelowZMm => ReconstructedWith?.CutHeightMm ?? Reconstruction.CutHeightMm;
 
     /// <summary>Esito dell'ultima ricostruzione, se eseguita.</summary>
     public ReconstructionRun? LastReconstruction { get; set; }

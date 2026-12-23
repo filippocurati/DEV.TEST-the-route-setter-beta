@@ -3,6 +3,8 @@
 pymeshlab==2025.7.post1
 numpy==2.4.6
 scipy==1.17.1
+# Foto e riporti dalla foto (allineamento, proiezione, colore): OpenCV senza interfaccia grafica.
+opencv-python-headless==5.1.0.95
 pytest==9.2.0
 # Dipendenze transitive, fissate per riproducibilità.
 msvc-runtime==14.44.35112

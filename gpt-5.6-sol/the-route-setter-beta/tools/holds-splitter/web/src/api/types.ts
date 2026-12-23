@@ -246,6 +246,134 @@ export interface ReconstructionSettings {
   glossyFill?: GlossyFillSettings | null;
   /** Solo nei parametri dell'ultima ricostruzione: vero se il passo era acceso. */
   glossyFillEnabled?: boolean | null;
+  /** Forme dalla foto (messe a punto, applicate da "Rigenera la presa"); assente se non ce ne sono. */
+  photoShapes?: PhotoShapeSetting[] | null;
+  /** Tratti della gomma (messe a punto, applicati da "Rigenera la presa"); assente se non ce ne sono. */
+  eraserStrokes?: BrushStroke[] | null;
+}
+
+/** Tratto di pennello (gomma: id <code>g&lt;n&gt;</code>; area della levigatura: id <code>m&lt;n&gt;</code> e tipo). Mm nel riferimento della presa. */
+export interface BrushStroke {
+  id: string;
+  kind?: 'leviga' | 'proteggi' | null;
+  radiusMm: number;
+  points: number[][];
+}
+
+/** Tratto nuovo (l'id lo assegna il server; i punti vengono compattati). */
+export interface BrushStrokeInput {
+  kind?: 'leviga' | 'proteggi';
+  radiusMm: number;
+  points: number[][];
+}
+
+/** Modifica di un elenco di tratti: prima <code>clear</code>, poi <code>remove</code>, poi <code>add</code>. */
+export interface BrushStrokesPatch {
+  clear?: boolean;
+  remove?: string[];
+  add?: BrushStrokeInput[];
+}
+
+/** Esito della gomma nell'ultima ricostruzione (blocco eraser di metrics.json). */
+export interface EraserMetrics {
+  enabled: boolean;
+  applied?: boolean | null;
+  removedPoints?: number | null;
+  removedAreaMm2?: number | null;
+  removedAreaRatio?: number | null;
+  removedVolumeMm3?: number | null;
+  footprintBeforeMm2?: number | null;
+  footprintAfterMm2?: number | null;
+  detachedPieces?: number | null;
+  erasedSurfaceAreaRatio?: number | null;
+  reconstructedAreaRatioOutsideIntended?: number | null;
+  warnings: string[];
+  [key: string]: unknown;
+}
+
+/** Levigatura della presa nel riepilogo (assente se mai impostata). */
+export interface ShapeSmoothingSummary {
+  level: number;
+  scaleMm: number;
+  edgeSensitivity: number;
+  strokes: number;
+  /** Chiave della forma levigata (vuota se spenta): entra nella chiave dell'anteprima. */
+  key: string;
+}
+
+/** Quando vale una levigatura. */
+export type SmoothingApplies = 'subito' | 'rigenera';
+
+/** Misure della levigatura della presa (forma regolare, non necessariamente vera). */
+export interface HoldSmoothingMetricsInfo {
+  level: number;
+  scaleMm: number;
+  edgeSensitivity: number;
+  edgeAngleDeg: number;
+  vertices: number;
+  freeVertices: number;
+  edgeVertices: number;
+  baseVertices: number;
+  maskedVertices: number;
+  rmsDisplacementMm: number;
+  rmsDisplacementFreeMm: number;
+  maxDisplacementMm: number;
+  volumeBeforeMm3: number;
+  volumeFilteredMm3: number;
+  volumeAfterMm3: number;
+  volumeChangePercent: number;
+  solverIterations: number;
+  notice: string;
+}
+
+/** Quadro unico delle levigature (<code>GET/PATCH …/smoothing</code>). */
+export interface SmoothingOverview {
+  reconFingerprint?: string | null;
+  /** Ordine di applicazione: lisciaQui, ricostruzione (nel worker), presa, zonaLucida (sulla mesh salvata). */
+  order: string[];
+  reconstruction: { iterations: number; appliedIterations?: number | null; maxIterations: number; applies: SmoothingApplies; pending: boolean };
+  localSmooth: {
+    corrections: LocalCorrection[];
+    applied: LocalCorrection[];
+    minRadiusMm: number;
+    maxRadiusMm: number;
+    maxCorrections: number;
+    fillCorrections: number;
+    applies: SmoothingApplies;
+    pending: boolean;
+  };
+  hold: {
+    level: number;
+    scaleMm: number;
+    edgeSensitivity: number;
+    edgeAngleDeg: number;
+    strokes: BrushStroke[];
+    key: string;
+    fixedBelowZMm: number;
+    metrics?: HoldSmoothingMetricsInfo | null;
+    applies: SmoothingApplies;
+    notice: string;
+  };
+  glossy: { available: boolean; reason?: string | null; iterations: number; strength: 'normale' | 'forte'; maxIterations: number; applies: SmoothingApplies };
+}
+
+/** Modifica del quadro delle levigature: campi assenti = invariati. */
+export interface SmoothingPatch {
+  reconstruction?: { iterations?: number };
+  /** Elenco completo delle "liscia qui" (le "riempi qui" restano). */
+  localSmooth?: { center: number[]; radiusMm: number }[];
+  hold?: { level?: number; edgeSensitivity?: number; strokes?: BrushStrokesPatch };
+  glossy?: { iterations?: number; strength?: 'normale' | 'forte' };
+}
+
+/** Mesh esatta di recon.ply (<code>GET …/recon-mesh</code>): float32 mm e uint32 little-endian in base64. */
+export interface ReconMeshResponse {
+  reconFingerprint: string;
+  vertexCount: number;
+  triangleCount: number;
+  positionsF32: string;
+  trianglesU32: string;
+  fixedBelowZMm: number;
 }
 
 /** Esito del passo della zona lucida nell'ultima ricostruzione (blocco glossyFill di metrics.json). */
@@ -303,6 +431,16 @@ export interface HoldSummary {
   exportable: boolean;
   /** Zone grip e lucido salvate (assenti se la presa non ha zone). */
   zones?: ZoneSummary | null;
+  /** Esito delle forme dalla foto nell'ultima ricostruzione (blocco photoShapes di metrics.json), se c'erano. */
+  photoShapes?: PhotoShapesMetrics | null;
+  /** Conteggi dei riporti dalla foto (assente se la presa non ne ha). */
+  photoTransfers?: PhotoTransferSummary | null;
+  /** Levigatura della presa (si applica subito); assente se mai impostata. */
+  shapeSmoothing?: ShapeSmoothingSummary | null;
+  /** Tratti della gomma nei parametri attuali. */
+  eraserStrokes?: number;
+  /** Esito della gomma nell'ultima ricostruzione, se aveva tratti. */
+  eraser?: EraserMetrics | null;
 }
 
 /** Stato delle zone: nessuna, valide, non più valide (presa ricostruita dopo il salvataggio). */
@@ -398,6 +536,10 @@ export interface HoldPatch {
   glossyFill?: Partial<GlossyFillSettings>;
   /** Torna ai parametri dell'ultima ricostruzione ("Annulla le modifiche"). */
   revertToLastReconstruction?: boolean;
+  /** Elenco completo delle forme dalla foto da tenere, nell'ordine (id esistenti; tolte = eliminate). */
+  photoShapes?: { id: string; shape?: PhotoShapeKind; edgeMarginMm?: number }[];
+  /** Tratti della gomma (messa a punto: vale con "Rigenera la presa"). */
+  eraser?: BrushStrokesPatch;
 }
 
 export interface ExportEntry {
@@ -418,4 +560,280 @@ export interface ExportJobResult {
   exported: ExportEntry[];
   skipped: string[];
   message: string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Foto del pannello e riporti dalla foto (vedi README, "Foto e riporti dalla foto").
+// Pixel della foto: piena risoluzione dopo l'orientamento EXIF, centro del pixel in alto a sinistra = (0, 0).
+// ---------------------------------------------------------------------------------------------------------------
+
+export type PhotoStatus = 'nonAllineata' | 'allineata' | 'fallita';
+export type PhotoMethod = 'auto' | 'manuale';
+
+/** Camera pinhole con distorsione radiale: c = R·P + t (P nel pannello, mm); u = fx·x'·d + cx, v = fy·y'·d + cy. */
+export interface PhotoCamera {
+  model: 'pinhole-radiale';
+  width: number;
+  height: number;
+  fx: number;
+  fy: number;
+  cx: number;
+  cy: number;
+  k1: number;
+  k2: number;
+  /** Righe di R (pannello → camera). */
+  rotation: number[][];
+  /** t, mm. */
+  translation: number[];
+  /** Centro della fotocamera nel pannello, mm. */
+  centerMm: number[];
+}
+
+export interface PhotoAlignmentQuality {
+  reprojectionErrorPx: number;
+  reprojectionErrorP90Px: number;
+  /** Errore mediano sul pannello (punti di prova, o di adattamento se measuredOnFitPoints). */
+  errorMm: number;
+  errorP90Mm: number;
+  correspondences: number;
+  testPoints: number;
+  measuredOnFitPoints: boolean;
+  mmPerPx: number;
+  viewTiltDeg: number;
+  intrinsics: string;
+  via: string;
+}
+
+export interface PhotoManualPoint {
+  photoPx: number[];
+  panelMm: number[];
+}
+
+export interface PhotoInfo {
+  id: string;
+  originalName: string;
+  width: number;
+  height: number;
+  previewWidth: number;
+  previewHeight: number;
+  sizeBytes: number;
+  status: PhotoStatus;
+  method?: PhotoMethod | null;
+  message?: string | null;
+  /** Solo se allineata (per l'analisi attuale). */
+  camera?: PhotoCamera | null;
+  quality?: PhotoAlignmentQuality | null;
+  manualPoints: PhotoManualPoint[];
+  focalPx?: number | null;
+  focalSource?: string | null;
+  exif?: Record<string, unknown> | null;
+  addedAt: string;
+  alignedAt?: string | null;
+}
+
+export interface PhotosResponse {
+  photos: PhotoInfo[];
+  analysisAvailable: boolean;
+  minManualPoints: number;
+  recommendedManualPoints: number;
+}
+
+export interface PhotoUploadResponse {
+  added: PhotoInfo[];
+  errors: { name: string; error: string }[];
+}
+
+/** result del lavoro photoAlignment. */
+export interface PhotoAlignJobResult {
+  photos: { id: string; status: PhotoStatus; method: PhotoMethod; message?: string | null; quality?: PhotoAlignmentQuality | null }[];
+  seconds: number;
+}
+
+export interface HoldPhotoInfo {
+  photoId: string;
+  originalName: string;
+  /** [x0, y0, x1, y1] in pixel della foto, con margine del 10%, tagliato alla foto. */
+  holdRectPx: number[];
+  insideImageFraction: number;
+  inFront: boolean;
+  visible: boolean;
+  viewCos: number;
+  mmPerPx: number;
+  distanceMm: number;
+  alignmentErrorMm?: number | null;
+}
+
+export interface HoldPhotosResponse {
+  holdId: number;
+  photos: HoldPhotoInfo[];
+}
+
+/** Dati per proiettare i vertici di view.glb sulla foto (formula esatta nel README). */
+export interface HoldPhotoProjection {
+  photoId: string;
+  width: number;
+  height: number;
+  camera: PhotoCamera;
+  /** (ox, oy) = originPanelMm della presa. */
+  originMm: number[];
+  /** s0..s5 della superficie del pannello. */
+  surface: number[];
+  /** 3×4 lineare, punto della presa in mm → pixel omogeneo. */
+  projectionLocalMm: number[][];
+  /** 3×4 lineare, vertice di view.glb in metri → pixel omogeneo. */
+  projectionViewGlb: number[][];
+  approximationMaxErrorPx: number;
+  holdRectPx: number[];
+  insideImageFraction: number;
+  inFront: boolean;
+  viewCos: number;
+  mmPerPx: number;
+  distanceMm: number;
+}
+
+export type PhotoTransferKind = 'zona' | 'colore' | 'forma';
+export type PhotoColorScope = 'selezione' | 'zonaGrip' | 'zonaLucida';
+export type PhotoShapeKind = 'piana' | 'curva';
+
+export interface PhotoShapeSetting {
+  id: string;
+  photoId: string;
+  contourPx: number[][];
+  shape: PhotoShapeKind;
+  edgeMarginMm: number;
+  camera: PhotoCamera;
+  createdAt: string;
+}
+
+export interface SampledColor {
+  srgb: number[];
+  pixels: number;
+  usedPixels: number;
+  iqrSrgb: number[];
+  wellLitOnly: boolean;
+}
+
+export interface TransferApplication {
+  reconFingerprint: string;
+  /** Indici dei triangoli di recon.ply / view.glb scelti. */
+  triangles: number[];
+  triangleCount: number;
+  areaMm2: number;
+  insideContour: number;
+  hiddenTriangles: number;
+  grazingTriangles: number;
+  warnings: string[];
+  appliedAt: string;
+}
+
+export interface PhotoShapeMetrics {
+  id: string;
+  shape: PhotoShapeKind;
+  applied: boolean;
+  message?: string | null;
+  warnings: string[];
+  areaMm2?: number | null;
+  fitRmsMm?: number | null;
+  goodDataFraction?: number | null;
+  /** Altre metriche del worker (tiltDeg, normal, meshDeviationMm, …). */
+  [key: string]: unknown;
+}
+
+export interface PhotoShapesMetrics {
+  enabled: boolean;
+  applied?: boolean | null;
+  shapes: PhotoShapeMetrics[];
+  shapedVertexRatio?: number | null;
+  shapedSurfaceAreaRatio?: number | null;
+  reconstructedAreaRatioOutsideIntended?: number | null;
+}
+
+export interface PhotoTransferSummary {
+  zones: number;
+  colors: number;
+  shapes: number;
+  toReapply: string[];
+  staleColors: string[];
+}
+
+export type PhotoTransferState = 'applicato' | 'daRiapplicare' | 'applicata' | 'nonApplicata' | 'daRigenerare';
+
+export interface PhotoTransferItem {
+  id: string;
+  kind: PhotoTransferKind;
+  photoId: string;
+  contourPx: number[][];
+  camera: PhotoCamera;
+  createdAt: string;
+  state: PhotoTransferState;
+  zone?: 'grip' | 'lucido' | null;
+  scope?: PhotoColorScope | null;
+  colorSrgb?: number[] | null;
+  colorSource?: 'foto' | 'utente' | null;
+  sampled?: SampledColor | null;
+  minCos?: number | null;
+  shape?: PhotoShapeKind | null;
+  edgeMarginMm?: number | null;
+  result?: TransferApplication | null;
+  metrics?: PhotoShapeMetrics | null;
+}
+
+export interface PhotoTransferList {
+  holdId: number;
+  reconFingerprint?: string | null;
+  glossyEnabled: boolean;
+  items: PhotoTransferItem[];
+  toReapply: string[];
+  staleColors: string[];
+  shapesPending: boolean;
+}
+
+export interface NewPhotoTransfer {
+  photoId: string;
+  kind: PhotoTransferKind;
+  contourPx: number[][];
+  zone?: 'grip' | 'lucido';
+  scope?: PhotoColorScope;
+  /** Colore indicato dall'utente (sRGB 0–255); assente = campionato dalla foto. */
+  colorSrgb?: number[];
+  shape?: PhotoShapeKind;
+  edgeMarginMm?: number;
+  minCos?: number;
+}
+
+export interface PhotoTransferAddedResponse {
+  item: PhotoTransferItem;
+  zonesUpdated: boolean;
+  list: PhotoTransferList;
+}
+
+export interface PhotoTransferDeletedResponse {
+  zonesUpdated: boolean;
+  list: PhotoTransferList;
+}
+
+export interface PhotoTransferReapplyResponse {
+  result: { applied: string[]; failed: string[]; zonesUpdated: boolean; camerasUpdated: string[]; warnings: string[] };
+  list: PhotoTransferList;
+}
+
+export interface AppearanceMaterial {
+  /** 0 grip, 1 lucido, ≥ 2 colore dalla foto su una selezione. */
+  id: number;
+  name: string;
+  baseColorLinear: number[];
+  baseColorSrgb: number[];
+  roughness: number;
+}
+
+export interface HoldAppearance {
+  reconFingerprint: string;
+  triangleCount: number;
+  zonesUsed: boolean;
+  materials: AppearanceMaterial[];
+  /** Id del materiale per triangolo (stesso ordine di view.glb); null = un solo materiale. */
+  triangleMaterial?: number[] | null;
+  appearanceKey: string;
+  staleColorTransfers: string[];
+  ignoredColorTransfers: string[];
 }

@@ -3,6 +3,7 @@ using HoldsSplitter.Core;
 using HoldsSplitter.Core.Glb;
 using HoldsSplitter.Core.Holds;
 using HoldsSplitter.Core.Panel;
+using HoldsSplitter.Core.Photos;
 using HoldsSplitter.Core.Reconstruction;
 using HoldsSplitter.Core.Regions;
 using HoldsSplitter.Core.Sessions;
@@ -35,6 +36,21 @@ public static class Program
           holds-splitter export <cartella> --target <cartella> [--include-review]
           holds-splitter synthetic <file.glb> [--noisy-band]   (modello sintetico di prova, §10.1; --noisy-band
                                  aggiunge il lingotto con la fascia lucida rumorosa)
+          holds-splitter photos <cartella>                  (foto del pannello della sessione e stato dell'allineamento)
+          holds-splitter photos-add <cartella> <foto.jpg> [<foto.jpg> ...]
+          holds-splitter photos-align <cartella> [--only <p1,p2,...>] [--realign]
+                                 (allineamento automatico: senza --only le foto non allineate, con --realign tutte)
+          holds-splitter photos-manual <cartella> --photo <id> --points <punti.json>
+                                 (allineamento manuale: punti.json è un elenco di coppie
+                                 {"photoPx": [u, v], "panelMm": [x, y]}, almeno 4, consigliate 6)
+          holds-splitter smoothing <cartella> --hold <id> [--level <0-100>] [--edge-sensitivity <0-100>] [--save]
+                                 [--output <file.ply>]
+                                 (levigatura della presa: misure sulla ricostruzione attuale; con --save salva livello e
+                                 sensibilità in hold.json, che valgono subito per anteprima ed export; --output scrive la
+                                 forma finale levigata in un PLY, mm)
+          holds-splitter eraser <cartella> --hold <id> [--add <tratti.json>] [--remove <g1,g2,...>] [--clear]
+                                 (gomma: tratti.json è un elenco [{"radiusMm": r, "points": [[x,y,z], ...]}, ...] in mm nel
+                                 riferimento della presa; i tratti valgono con la prossima ricostruzione della presa)
 
         <cartella> è la cartella della sessione. Senza --session, analyze crea la sessione in
         <radice delle sessioni>/<aaaaMMgg-HHmmss>-<nome>. Con --session usa (o crea) la cartella indicata.
@@ -79,6 +95,12 @@ public static class Program
                 "reconstruct" => await ReconstructAsync(line, options, cancellation.Token).ConfigureAwait(false),
                 "export" => Export(line, cancellation.Token),
                 "synthetic" => Synthetic(line),
+                "photos" => Photos(line),
+                "photos-add" => await PhotosAddAsync(line, options, cancellation.Token).ConfigureAwait(false),
+                "photos-align" => await PhotosAlignAsync(line, options, cancellation.Token).ConfigureAwait(false),
+                "photos-manual" => await PhotosManualAsync(line, options, cancellation.Token).ConfigureAwait(false),
+                "smoothing" => Smoothing(line),
+                "eraser" => Eraser(line),
                 _ => throw new ArgumentException($"Comando sconosciuto: '{line.Command}'. Usa --help."),
             };
         }
@@ -92,7 +114,7 @@ public static class Program
             Console.Error.WriteLine("Comando annullato.");
             return 1;
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or GlbFormatException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or GlbFormatException or UnauthorizedAccessException or PhotoWorkerException or KeyNotFoundException)
         {
             Console.Error.WriteLine($"Errore: {exception.Message}");
             return 1;
@@ -403,6 +425,224 @@ public static class Program
             : "Pannello 600 × 300 mm; prese attese: 5 regioni (la coppia a contatto risulta fusa). Per l'analisi usa --cell 1.2.");
         progress.Done("synthetic");
         return 0;
+    }
+
+    private static int Smoothing(CommandLine line)
+    {
+        var directory = SinglePositional(line, "<cartella della sessione>");
+        var holdId = line.Integer("--hold") ?? throw new ArgumentException("Opzione obbligatoria mancante: --hold.");
+        var level = line.Integer("--level");
+        var sensitivity = line.Integer("--edge-sensitivity");
+        var save = line.Flag("--save");
+        var output = line.Text("--output");
+        line.RejectUnknown();
+        var progress = new ConsoleProgress();
+        var session = OpenSession(directory, progress);
+        var holdDirectory = HoldCatalog.HoldDirectory(session.Directory, holdId);
+        var hold = Core.JsonFiles.Read<HoldDocument>(Path.Combine(holdDirectory, HoldDocument.FileNames.Hold));
+        var current = hold.ShapeSmoothing ?? new HoldShapeSmoothing();
+        var chosenLevel = level ?? current.Level;
+        var chosenSensitivity = sensitivity ?? current.EdgeSensitivity;
+        if (save)
+        {
+            Core.Smoothing.SmoothingPanel.Apply(holdDirectory, new Core.Smoothing.SmoothingPatch
+            {
+                Hold = new Core.Smoothing.HoldSmoothingPatch { Level = chosenLevel, EdgeSensitivity = chosenSensitivity },
+            }, session.Document.User.HasGlossyHolds);
+            session.InvalidateAfter(Stages.Reconstruction);
+            hold = Core.JsonFiles.Read<HoldDocument>(Path.Combine(holdDirectory, HoldDocument.FileNames.Hold));
+        }
+
+        var recon = Path.Combine(holdDirectory, HoldDocument.FileNames.Recon);
+        if (!File.Exists(recon))
+        {
+            throw new InvalidOperationException($"La presa {holdId} non è ricostruita.");
+        }
+
+        var mesh = Core.Ply.PlyReader.Read(recon);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var context = Core.Smoothing.HoldSmoothing.Prepare(mesh.Positions, mesh.Triangles, hold.SmoothingFixedBelowZMm);
+        var prepared = watch.Elapsed.TotalMilliseconds;
+        var result = Core.Smoothing.HoldSmoothing.Apply(context, new Core.Smoothing.HoldSmoothingOptions(chosenLevel, chosenSensitivity, (hold.ShapeSmoothing ?? current).Strokes));
+        var applied = watch.Elapsed.TotalMilliseconds - prepared;
+        var m = result.Metrics;
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"Presa {holdId}: livello {m.Level} (scala {m.ScaleMm:0.0} mm), sensibilità spigoli {m.EdgeSensitivity} (≈{m.EdgeAngleDeg:0}°){(save ? ", salvata" : ", non salvata")}"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  vertici {m.Vertices}: liberi {m.FreeVertices}, spigoli {m.EdgeVertices}, base e gonna {m.BaseVertices}, area {m.MaskedVertices}"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  spostamento rms {m.RmsDisplacementMm:0.000} mm (liberi {m.RmsDisplacementFreeMm:0.000}), massimo {m.MaxDisplacementMm:0.000} mm"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  volume {m.VolumeBeforeMm3:0} → {m.VolumeFilteredMm3:0} (filtro) → {m.VolumeAfterMm3:0} mm³ ({m.VolumeChangePercent:+0.000;-0.000;0}%)"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  tempi: preparazione {prepared:0} ms, levigatura {applied:0} ms ({m.SolverIterations} iterazioni)"));
+        Console.WriteLine($"  {m.Notice}");
+        if (output is not null)
+        {
+            var smoothed = result.Positions is null ? mesh : new Core.Ply.PlyMesh { Positions = result.Positions, Colors = mesh.Colors, ExtraByteProperties = mesh.ExtraByteProperties, Triangles = mesh.Triangles };
+            Core.Ply.PlyWriter.Write(output, smoothed, "Holds Splitter: presa levigata, mm nel riferimento della presa");
+            Console.WriteLine($"  scritto {Path.GetFullPath(output)}");
+        }
+
+        progress.Done("smoothing");
+        return 0;
+    }
+
+    private static int Eraser(CommandLine line)
+    {
+        var directory = SinglePositional(line, "<cartella della sessione>");
+        var holdId = line.Integer("--hold") ?? throw new ArgumentException("Opzione obbligatoria mancante: --hold.");
+        var add = line.Text("--add");
+        var remove = line.Text("--remove");
+        var clear = line.Flag("--clear");
+        line.RejectUnknown();
+        var progress = new ConsoleProgress();
+        var session = OpenSession(directory, progress);
+        var holdDirectory = HoldCatalog.HoldDirectory(session.Directory, holdId);
+        var patch = new BrushStrokesPatch
+        {
+            Clear = clear ? true : null,
+            Remove = remove?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
+            Add = add is null ? null : Core.JsonFiles.Read<List<BrushStrokeInput?>>(add),
+        };
+        if (patch.Clear is not null || patch.Remove is not null || patch.Add is not null)
+        {
+            HoldCatalog.ApplyPatch(holdDirectory, new HoldPatch { Eraser = patch }, session.Document.User.HasGlossyHolds);
+        }
+
+        var hold = Core.JsonFiles.Read<HoldDocument>(Path.Combine(holdDirectory, HoldDocument.FileNames.Hold));
+        Console.WriteLine($"Presa {holdId}: {hold.Reconstruction.EraserStrokesOrEmpty.Count} tratti della gomma");
+        foreach (var stroke in hold.Reconstruction.EraserStrokesOrEmpty)
+        {
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {stroke.Id}: raggio {stroke.RadiusMm:0.00} mm, {stroke.Points.Count} punti"));
+        }
+
+        foreach (var change in hold.Reconstruction.DifferencesFrom(hold.ReconstructedWith, session.Document.User.HasGlossyHolds))
+        {
+            Console.WriteLine($"  da applicare con la ricostruzione: {change}");
+        }
+
+        progress.Done("eraser");
+        return 0;
+    }
+
+    private static int Photos(CommandLine line)
+    {
+        var directory = SinglePositional(line, "<cartella della sessione>");
+        line.RejectUnknown();
+        var progress = new ConsoleProgress();
+        var session = OpenSession(directory, progress);
+        PrintPhotos(session.Directory);
+        progress.Done("photos");
+        return 0;
+    }
+
+    private static void PrintPhotos(string sessionDirectory)
+    {
+        var document = PhotoStore.Read(sessionDirectory);
+        Console.WriteLine($"Foto: {document.Photos.Count} (cartella {PhotoStore.PhotosDirectory(sessionDirectory)})");
+        foreach (var view in PhotoStore.Describe(sessionDirectory, document))
+        {
+            var entry = view.Entry;
+            var quality = view.Aligned && entry.Quality is { } q
+                ? string.Create(CultureInfo.InvariantCulture,
+                    $", errore {q.ErrorMm:0.00} mm ({q.ReprojectionErrorPx:0.0} px), {q.Correspondences} corrispondenze, vista inclinata di {q.ViewTiltDeg:0}°")
+                : string.Empty;
+            Console.WriteLine($"  {entry.Id,-4} {entry.OriginalName} {entry.Width}×{entry.Height}: {view.Status}{(entry.Method is null ? string.Empty : $" ({entry.Method})")}{quality}");
+            if (!string.IsNullOrWhiteSpace(view.Message))
+            {
+                Console.WriteLine($"         {view.Message}");
+            }
+        }
+    }
+
+    private static async Task<int> PhotosAddAsync(CommandLine line, HoldsSplitterOptions options, CancellationToken cancellationToken)
+    {
+        if (line.Positional.Count < 2)
+        {
+            throw new ArgumentException("Il comando 'photos-add' richiede la cartella della sessione e almeno una foto.");
+        }
+
+        line.RejectUnknown();
+        var progress = new ConsoleProgress();
+        var session = OpenSession(line.Positional[0], progress);
+        var worker = new PythonPhotoWorker(ToolPaths.Resolve(options));
+        var failures = 0;
+        foreach (var file in line.Positional.Skip(1))
+        {
+            try
+            {
+                await using var stream = File.OpenRead(file);
+                var entry = await PhotoStore.AddAsync(session.Directory, stream, Path.GetFileName(file), worker, cancellationToken).ConfigureAwait(false);
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"  {entry.Id}: {entry.OriginalName} {entry.Width}×{entry.Height}, focale {(entry.FocalPx is { } f ? $"{f:0} px ({entry.FocalSource})" : "non indicata dall'EXIF")}"));
+            }
+            catch (Exception exception) when (exception is ArgumentException or PhotoWorkerException or IOException)
+            {
+                failures++;
+                Console.WriteLine($"  {file}: non aggiunta ({exception.Message})");
+            }
+        }
+
+        progress.Done("photos-add");
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static async Task<int> PhotosAlignAsync(CommandLine line, HoldsSplitterOptions options, CancellationToken cancellationToken)
+    {
+        var directory = SinglePositional(line, "<cartella della sessione>");
+        var only = line.Text("--only");
+        var realign = line.Flag("--realign");
+        line.RejectUnknown();
+        var progress = new ConsoleProgress();
+        var session = OpenSession(directory, progress);
+        var document = PhotoStore.Read(session.Directory);
+        var panel = PhotoStore.PanelFingerprint(session.Directory);
+        var targets = only is not null
+            ? only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(id => PhotoStore.Find(document, id)?.Id ?? throw new ArgumentException($"Foto inesistente: {id}."))
+                .ToList()
+            : document.Photos.Where(entry => realign || !PhotoStore.Describe(entry, panel).Aligned).Select(entry => entry.Id).ToList();
+        if (targets.Count == 0)
+        {
+            Console.WriteLine("Nessuna foto da allineare.");
+            return 0;
+        }
+
+        progress.Info($"Allineamento di {targets.Count} foto: {string.Join(", ", targets)}");
+        var result = await PhotoStore.AlignAsync(session.Directory, targets, null, null, new PythonPhotoWorker(ToolPaths.Resolve(options)), progress, cancellationToken).ConfigureAwait(false);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Allineamento in {result.Seconds:0.0} s"));
+        PrintPhotos(session.Directory);
+        progress.Done("photos-align");
+        return result.Photos.All(photo => photo.Status == PhotoStatuses.Aligned) ? 0 : 1;
+    }
+
+    private static async Task<int> PhotosManualAsync(CommandLine line, HoldsSplitterOptions options, CancellationToken cancellationToken)
+    {
+        var directory = SinglePositional(line, "<cartella della sessione>");
+        var photoId = line.RequiredText("--photo");
+        var pointsPath = line.RequiredText("--points");
+        line.RejectUnknown();
+        var progress = new ConsoleProgress();
+        var session = OpenSession(directory, progress);
+        var document = PhotoStore.Read(session.Directory);
+        var entry = PhotoStore.Find(document, photoId) ?? throw new ArgumentException($"Foto inesistente: {photoId}.");
+        var text = File.ReadAllText(pointsPath);
+        var points = text.TrimStart().StartsWith('{')
+            ? System.Text.Json.JsonSerializer.Deserialize<ManualPointsFile>(text, JsonFiles.Options)?.Points
+            : System.Text.Json.JsonSerializer.Deserialize<List<PhotoManualPoint>>(text, JsonFiles.Options);
+        var validated = PhotoStore.ValidateManualPoints(session.Directory, entry, points);
+        progress.Info($"Allineamento manuale della foto {entry.Id} con {validated.Count} punti");
+        var result = await PhotoStore.AlignAsync(session.Directory, [], entry.Id, validated, new PythonPhotoWorker(ToolPaths.Resolve(options)), progress, cancellationToken).ConfigureAwait(false);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Allineamento in {result.Seconds:0.0} s"));
+        PrintPhotos(session.Directory);
+        progress.Done("photos-manual");
+        return result.Photos.All(photo => photo.Status == PhotoStatuses.Aligned) ? 0 : 1;
+    }
+
+    private sealed class ManualPointsFile
+    {
+        public List<PhotoManualPoint>? Points { get; set; }
     }
 
     private static Session OpenSession(string directory, ConsoleProgress progress)

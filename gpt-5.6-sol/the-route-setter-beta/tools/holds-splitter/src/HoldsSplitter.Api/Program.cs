@@ -18,6 +18,9 @@ builder.Services.AddSingleton<JobManager>();
 
 // Ricostruzione con il worker Python (§6.8); i test dell'API lo sostituiscono con un finto.
 builder.Services.AddSingleton<IReconstructionWorker>(services => new PythonWorkerLauncher(services.GetRequiredService<ToolPaths>()));
+
+// Foto del pannello e riporti dalla foto (worker Python con OpenCV); i test dell'API lo sostituiscono con un finto.
+builder.Services.AddSingleton<HoldsSplitter.Core.Photos.IPhotoWorker>(services => new HoldsSplitter.Core.Photos.PythonPhotoWorker(services.GetRequiredService<ToolPaths>()));
 builder.Services.AddSingleton<SessionService>();
 builder.Services.Configure<JsonOptions>(options =>
 {
@@ -87,6 +90,8 @@ AnalysisEndpoints.Map(app);
 JobEndpoints.Map(app);
 HoldEndpoints.Map(app);
 ZoneEndpoints.Map(app);
+PhotoEndpoints.Map(app);
+SmoothingEndpoints.Map(app);
 
 // Percorsi /api sconosciuti: 404 in JSON, non la pagina dell'interfaccia.
 app.Map("/api/{**rest}", () => Results.Json(new ApiError("Risorsa non trovata."), statusCode: StatusCodes.Status404NotFound));

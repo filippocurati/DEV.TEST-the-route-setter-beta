@@ -122,6 +122,59 @@ public sealed class HoldSummary
 
     /// <summary>Zone grip e lucido salvate (§6.9), se ci sono; presenti anche con le prese lucide disattivate.</summary>
     public ZoneSummary? Zones { get; init; }
+
+    /// <summary>Esito delle forme dalla foto nell'ultima ricostruzione, se ce n'erano.</summary>
+    public PhotoShapesMetrics? PhotoShapes { get; init; }
+
+    /// <summary>Riporti dalla foto della presa, se ce ne sono.</summary>
+    public PhotoTransferSummary? PhotoTransfers { get; init; }
+
+    /// <summary>Levigatura della presa (si applica subito), se impostata; <c>null</c> se mai usata.</summary>
+    public ShapeSmoothingSummary? ShapeSmoothing { get; init; }
+
+    /// <summary>Tratti della gomma nei parametri attuali (0 se nessuno).</summary>
+    public int EraserStrokes { get; init; }
+
+    /// <summary>Esito della gomma nell'ultima ricostruzione, se aveva tratti.</summary>
+    public EraserMetrics? Eraser { get; init; }
+}
+
+/// <summary>Levigatura della presa nell'elenco.</summary>
+public sealed class ShapeSmoothingSummary
+{
+    /// <summary>Livello 0–100 (0 = spenta).</summary>
+    public int Level { get; init; }
+
+    /// <summary>Scala dei difetti tolti, mm.</summary>
+    public double ScaleMm { get; init; }
+
+    /// <summary>Sensibilità degli spigoli 0–100.</summary>
+    public int EdgeSensitivity { get; init; }
+
+    /// <summary>Tratti dell'area (leviga e proteggi).</summary>
+    public int Strokes { get; init; }
+
+    /// <summary>Chiave della forma levigata (vuota se spenta): cambia l'indirizzo della miniatura.</summary>
+    public string Key { get; init; } = string.Empty;
+}
+
+/// <summary>Riporti dalla foto di una presa nell'elenco.</summary>
+public sealed class PhotoTransferSummary
+{
+    /// <summary>Riporti di zona.</summary>
+    public int Zones { get; init; }
+
+    /// <summary>Riporti di colore.</summary>
+    public int Colors { get; init; }
+
+    /// <summary>Forme (nei parametri di ricostruzione attuali).</summary>
+    public int Shapes { get; init; }
+
+    /// <summary>Riporti di zona o colore calcolati per una ricostruzione precedente: serve "riapplica i riporti dalla foto".</summary>
+    public IReadOnlyList<string> ToReapply { get; init; } = [];
+
+    /// <summary>Riporti di colore su una selezione da riapplicare: escludono la presa dall'export finché non sono riapplicati.</summary>
+    public IReadOnlyList<string> StaleColors { get; init; } = [];
 }
 
 /// <summary>
@@ -187,9 +240,35 @@ public sealed class HoldPatch
     public GlossyFillPatch? GlossyFill { get; set; }
 
     /// <summary>
+    /// Forme dalla foto: elenco completo delle forme da tenere, nell'ordine voluto (le forme non elencate sono tolte).
+    /// Ogni voce indica una forma esistente per <c>id</c> e può cambiarne <c>shape</c> ed <c>edgeMarginMm</c>; le
+    /// forme nuove si aggiungono con i riporti dalla foto (servono foto e contorno).
+    /// </summary>
+    public List<PhotoShapePatch>? PhotoShapes { get; set; }
+
+    /// <summary>
     /// Vero per tornare ai parametri dell'ultima ricostruzione ("Annulla le modifiche"): applicato prima degli altri campi.
     /// </summary>
     public bool? RevertToLastReconstruction { get; set; }
+
+    /// <summary>
+    /// Gomma: <c>{ clear?, remove?: [id], add?: [{ radiusMm, points: [[x,y,z], …] }] }</c>, applicati in quest'ordine;
+    /// i tratti nuovi ricevono id <c>g&lt;n&gt;</c> mai riusati e vengono compattati. Vale con "Rigenera la presa".
+    /// </summary>
+    public BrushStrokesPatch? Eraser { get; set; }
+}
+
+/// <summary>Ritocco di una forma dalla foto esistente: campi nulli = invariati.</summary>
+public sealed class PhotoShapePatch
+{
+    /// <summary>Identificativo della forma (<c>r&lt;n&gt;</c>).</summary>
+    public string? Id { get; set; }
+
+    /// <summary><c>piana</c> o <c>curva</c>.</summary>
+    public string? Shape { get; set; }
+
+    /// <summary>Margine dallo spigolo, mm (0–10).</summary>
+    public double? EdgeMarginMm { get; set; }
 }
 
 /// <summary>Ritocco della zona lucida come superficie tesa: campi nulli = invariati.</summary>
@@ -307,8 +386,13 @@ public static class HoldCatalog
         var zones = hasRecon || File.Exists(Path.Combine(directory, HoldZones.FileName)) ? HoldZones.Read(directory) : null;
         var zonesUsed = glossyEnabled && zones?.State == ZonesState.Valid;
         var zonesBlockExport = glossyEnabled && zones?.State == ZonesState.Stale;
-        var appearanceKey = zonesUsed ? $"zone:{zones!.Document!.Revision}" : string.Empty;
+        var appearanceKey = hasRecon ? Photos.PhotoTransfers.AppearanceKey(directory, glossyEnabled) : string.Empty;
+        var transfers = File.Exists(Path.Combine(directory, Photos.PhotoTransfers.FileName)) ? Photos.PhotoTransfers.Read(directory) : null;
+        var reconFingerprint = transfers is { Transfers.Count: > 0 } ? HoldZones.ReconFingerprint(directory) : null;
+        var staleColors = hasRecon && transfers is not null ? Photos.PhotoTransfers.StaleSelectionColors(directory) : [];
+        var shapeCount = hold.Reconstruction.PhotoShapesOrEmpty.Count;
         var pendingList = hold.LastReconstruction is null ? new List<string>() : hold.Reconstruction.DifferencesFrom(hold.ReconstructedWith, glossyEnabled);
+        var smoothing = hold.ShapeSmoothing;
         return new HoldSummary
         {
             Id = region.Id,
@@ -344,7 +428,30 @@ public static class HoldCatalog
             HasPreview = hold.HasCurrentPreview(directory, appearanceKey),
             Version = hold.LastReconstruction is { } run ? run.FinishedAt.UtcTicks.ToString(CultureInfo.InvariantCulture) : "0",
             LastReconstruction = hold.LastReconstruction,
-            Exportable = upToDate && hasRecon && hold.Status == HoldStatus.Valid && !zonesBlockExport,
+            Exportable = upToDate && hasRecon && hold.Status == HoldStatus.Valid && !zonesBlockExport && staleColors.Count == 0,
+            PhotoShapes = metrics?.PhotoShapes is { Enabled: true } shapeMetrics ? shapeMetrics : null,
+            PhotoTransfers = transfers is { Transfers.Count: > 0 } || shapeCount > 0
+                ? new PhotoTransferSummary
+                {
+                    Zones = transfers?.Transfers.Count(item => item.Kind == Photos.TransferKinds.Zone) ?? 0,
+                    Colors = transfers?.Transfers.Count(item => item.Kind == Photos.TransferKinds.Color) ?? 0,
+                    Shapes = shapeCount,
+                    ToReapply = transfers?.Transfers.Where(item => Photos.PhotoTransfers.NeedsReapply(item, reconFingerprint)).Select(item => item.Id).ToList() ?? [],
+                    StaleColors = staleColors,
+                }
+                : null,
+            ShapeSmoothing = smoothing is null
+                ? null
+                : new ShapeSmoothingSummary
+                {
+                    Level = smoothing.Level,
+                    ScaleMm = Smoothing.HoldSmoothing.ScaleMm(smoothing.Level),
+                    EdgeSensitivity = smoothing.EdgeSensitivity,
+                    Strokes = smoothing.Strokes.Count,
+                    Key = smoothing.Key(hold.SmoothingFixedBelowZMm),
+                },
+            EraserStrokes = hold.Reconstruction.EraserStrokesOrEmpty.Count,
+            Eraser = metrics?.Eraser is { Enabled: true } eraserMetrics ? eraserMetrics : null,
             Zones = zones is { Document: { } document }
                 ? new ZoneSummary
                 {
@@ -425,6 +532,19 @@ public static class HoldCatalog
         if (patch.GlossyFill is { } glossyPatch)
         {
             settings.GlossyFill = ValidateGlossyFill(settings.GlossyFillOrDefault.Clone(), glossyPatch);
+        }
+
+        if (patch.PhotoShapes is { } shapePatches)
+        {
+            settings.PhotoShapes = ValidatePhotoShapes(settings.PhotoShapesOrEmpty, shapePatches);
+        }
+
+        if (patch.Eraser is { } eraserPatch)
+        {
+            var next = hold.EraserNextNumber;
+            var strokes = BrushStrokes.ApplyPatch(settings.EraserStrokesOrEmpty, eraserPatch, BrushStrokes.EraserLimits, "g", false, ref next, "Gomma");
+            settings.EraserStrokes = strokes.Count > 0 ? strokes : null;
+            hold.EraserNextNumber = next;
         }
 
         if (patch.Status is { } status)
@@ -524,6 +644,53 @@ public static class HoldCatalog
         }
 
         return current;
+    }
+
+    /// <summary>
+    /// Controlla e applica il ritocco delle forme dalla foto: ogni voce deve indicare una forma esistente, senza
+    /// doppioni; restituisce il nuovo elenco (<c>null</c> se vuoto).
+    /// </summary>
+    public static List<PhotoShapeSetting>? ValidatePhotoShapes(IReadOnlyList<PhotoShapeSetting> current, IReadOnlyList<PhotoShapePatch?> patches)
+    {
+        var result = new List<PhotoShapeSetting>();
+        foreach (var patch in patches)
+        {
+            var existing = patch?.Id is { } id ? current.FirstOrDefault(shape => string.Equals(shape.Id, id, StringComparison.OrdinalIgnoreCase)) : null;
+            if (existing is null)
+            {
+                throw new ArgumentException($"Forma dalla foto inesistente: '{patch?.Id}'. Le forme nuove si aggiungono con i riporti dalla foto.");
+            }
+
+            if (result.Any(shape => shape.Id == existing.Id))
+            {
+                throw new ArgumentException($"Forma dalla foto ripetuta: {existing.Id}.");
+            }
+
+            var shape = existing.Clone();
+            if (patch!.Shape is { } kind)
+            {
+                if (!PhotoShapeSetting.Shapes.Contains(kind))
+                {
+                    throw new ArgumentException("Forma non valida: 'piana' (faccia piana) o 'curva' (superficie liscia curva).");
+                }
+
+                shape.Shape = kind;
+            }
+
+            if (patch.EdgeMarginMm is { } margin)
+            {
+                if (!double.IsFinite(margin) || margin < 0 || margin > PhotoShapeSetting.MaxEdgeMarginMm)
+                {
+                    throw new ArgumentException(string.Format(ItalianNumbers.Format, "Il margine dallo spigolo deve essere tra 0 e {0:0} mm.", PhotoShapeSetting.MaxEdgeMarginMm));
+                }
+
+                shape.EdgeMarginMm = Math.Round(margin, 2);
+            }
+
+            result.Add(shape);
+        }
+
+        return result.Count > 0 ? result : null;
     }
 
     /// <summary>Controlla e normalizza le correzioni locali (centro arrotondato al centesimo di mm).</summary>
@@ -648,7 +815,7 @@ public static class HoldCatalog
         }
 
         hold.PreviewOfReconstruction = hold.LastReconstruction.FinishedAt;
-        var key = HoldZones.AppearanceKey(holdDirectory, glossyEnabled);
+        var key = Photos.PhotoTransfers.AppearanceKey(holdDirectory, glossyEnabled);
         hold.PreviewZonesKey = key.Length > 0 ? key : null;
         JsonFiles.WriteAtomic(path, hold);
         return check;

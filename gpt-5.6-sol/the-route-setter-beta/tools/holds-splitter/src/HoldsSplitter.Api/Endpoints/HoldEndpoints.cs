@@ -274,7 +274,7 @@ public static class HoldEndpoints
         var hold = ReadHold(session, hid);
         var directory = HoldCatalog.HoldDirectory(session.Directory, hid);
         var path = Path.Combine(directory, HoldDocument.FileNames.Preview);
-        if (!File.Exists(path) || !hold.HasCurrentPreview(directory, HoldZones.AppearanceKey(directory, session.Document.User.HasGlossyHolds)))
+        if (!File.Exists(path) || !hold.HasCurrentPreview(directory, HoldsSplitter.Core.Photos.PhotoTransfers.AppearanceKey(directory, session.Document.User.HasGlossyHolds)))
         {
             throw new ApiException(StatusCodes.Status404NotFound, "Anteprima non disponibile per la ricostruzione attuale.");
         }

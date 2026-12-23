@@ -1,5 +1,6 @@
 // Smoke end-to-end del kit: genera parete e prese, avvia lo stack, simula l'utente, scrive il report.
 // Uso:  node scenario.mjs            (porte 5190/5090, TRS_API_DIR obbligatoria)
+//       TRS_DRY=1 node scenario.mjs   -> genera solo parete e prese e stampa la geometria.
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,17 +14,25 @@ const root = dirname(fileURLToPath(import.meta.url));
 const shotsDir = join(root, 'screenshots');
 rmSync(shotsDir, { recursive: true, force: true });
 
-// 1. Parete: pannello verticale 3x3 m + pannello strapiombante 20 gradi + volume piramidale.
+// 1. Parete alta 15 m: in basso pannello verticale 3x3 m + pannello strapiombante 20 gradi + volume piramidale;
+//    sopra, fino a 15 m, la colonna V resta verticale e la colonna S prosegue strapiombante a 10 gradi.
+const WALL_TOP = 15;
+const S_LOW_TOP = 3 * Math.cos((20 * Math.PI) / 180); // quota raggiunta dal pannello S/0
 const wall = writeWall(root, {
   name: 'wall-0-smoke',
   columns: [
-    { id: 'V', width: 3, bands: [{ height: 3, tilt: 0 }] },
-    { id: 'S', width: 3, bands: [{ height: 3, tilt: 20 }] },
+    { id: 'V', width: 3, bands: [{ height: 3, tilt: 0 }, { height: WALL_TOP - 3, tilt: 0 }] },
+    { id: 'S', width: 3, bands: [{ height: 3, tilt: 20 }, { height: (WALL_TOP - S_LOW_TOP) / Math.cos((10 * Math.PI) / 180), tilt: 10 }] },
   ],
   volumes: [{ id: 'PIR', type: 'pyramid', on: 'V/0', u: 0.5, v: 0.6, size: [1.0, 1.0, 0.4] }],
 });
 // 2. Prese: 5 tipi diversi, seed fisso.
 const holds = generateHolds(root, { seed: 42, types: ['jug', 'crimp', 'sloper', 'foot', 'pinch'] });
+if (process.env.TRS_DRY) { // solo parete e prese: stampa la geometria ed esce senza avviare lo stack
+  console.log('bounds', wall.bounds, 'warnings', wall.warnings);
+  for (const face of wall.faces) console.log(face.id.padEnd(14), face.kind.padEnd(12), 'tilt', String(face.tiltDeg).padStart(7), 'area', face.area.toFixed(2));
+  process.exit(0);
+}
 const report = createReport({ root, scenario: 'smoke', wall, holds });
 
 await withStack({ root, frontendPort: Number(process.env.TRS_FRONTEND_PORT ?? 5190), backendPort: Number(process.env.TRS_BACKEND_PORT ?? 5090) }, async (stack) => {

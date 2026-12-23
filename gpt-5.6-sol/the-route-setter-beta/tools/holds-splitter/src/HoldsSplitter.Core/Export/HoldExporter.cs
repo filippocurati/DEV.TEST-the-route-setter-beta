@@ -57,6 +57,12 @@ public sealed class ExportEntry
     /// <summary>Intensità della levigatura applicata (<c>normale</c> o <c>forte</c>); nulla senza levigatura.</summary>
     public string? GlossySmoothingStrength { get; set; }
 
+    /// <summary>Livello della levigatura della presa applicata (0 = nessuna).</summary>
+    public int HoldSmoothingLevel { get; set; }
+
+    /// <summary>Scala della levigatura della presa, mm (0 = nessuna).</summary>
+    public double HoldSmoothingScaleMm { get; set; }
+
     /// <summary>Avvisi della verifica finale.</summary>
     public List<string> Warnings { get; set; } = [];
 }
@@ -125,6 +131,10 @@ public static partial class HoldExporter
     public const string StaleZonesReason =
         "zone grip e lucido non più valide (la presa è stata ricostruita dopo il salvataggio): rifalle o rimuovile, poi esporta di nuovo";
 
+    /// <summary>Motivo di esclusione di una presa con riporti di colore dalla foto da riapplicare.</summary>
+    public const string StalePhotoColorsReason =
+        "riporti di colore dalla foto calcolati su una ricostruzione precedente: usa \"riapplica i riporti dalla foto\" o rimuovili, poi esporta di nuovo";
+
     /// <summary>
     /// Esporta le prese valide della sessione (e quelle da rivedere se <paramref name="includeToReview"/>) in <paramref name="targetDirectory"/>.
     /// Con <paramref name="useZones"/> (prese lucide attive nella sessione) le prese con zone valide sono scritte con due
@@ -181,6 +191,12 @@ public static partial class HoldExporter
                 continue;
             }
 
+            if (Photos.PhotoTransfers.StaleSelectionColors(directory) is { Count: > 0 } staleColors)
+            {
+                skipped.Add($"{region.Id}: {StalePhotoColorsReason} ({string.Join(", ", staleColors)})");
+                continue;
+            }
+
             candidates.Add((region.Id, hold, directory));
         }
 
@@ -199,16 +215,20 @@ public static partial class HoldExporter
             // Zone: solo con le prese lucide attive e zone valide per questa ricostruzione (le non valide sono escluse sopra).
             var zones = useZones ? HoldZones.Read(directory) : null;
             var labels = zones?.State == ZonesState.Valid ? zones.Document!.Labels : null;
-            var materials = HoldZones.Materials(mesh, labels, meanColor);
-            var zonesKey = labels is not null ? $"zone:{zones!.Document!.Revision}" : string.Empty;
 
-            // Levigatura della zona lucida (solo con le zone in uso): mesh derivata da recon.ply, che resta com'è. Le
-            // verifiche sotto si applicano alla mesh levigata.
-            var finalMesh = labels is not null ? HoldZones.FinalMesh(mesh, zones!.Document!) : mesh;
+            // Riporti di colore dalla foto: colore delle zone ed eventuali materiali in più per le selezioni.
+            var appearance = Photos.PhotoTransfers.Appearance(directory, mesh, labels, meanColor, HoldZones.ReconFingerprint(directory));
+            var materials = appearance.Materials;
+            var zonesKey = Photos.PhotoTransfers.AppearanceKey(directory, useZones);
+
+            // Levigatura della presa (se accesa), poi della zona lucida (solo con le zone in uso): mesh derivata da
+            // recon.ply, che resta com'è. Le verifiche sotto si applicano alla mesh levigata.
+            var holdSmoothed = Smoothing.SmoothingPanel.ApplyHoldSmoothing(mesh, hold);
+            var finalMesh = labels is not null ? HoldZones.FinalMesh(holdSmoothed, zones!.Document!) : holdSmoothed;
 
             // Scrittura in sessione, verifica, poi copia in una cartella nuova della destinazione.
             var staging = Path.Combine(directory, "export.glb");
-            var primitives = WriteGlb(staging, finalMesh, materials, labels, hold.Name);
+            var primitives = WriteGlb(staging, finalMesh, materials, appearance.TriangleMaterial ?? labels, hold.Name);
             var (errors, warnings, size, triangles) = Verify(staging, maxTriangles);
             if (errors.Count > 0)
             {
@@ -254,6 +274,8 @@ public static partial class HoldExporter
                 Finish = labels is not null ? Finishes.Zones : Finishes.Single,
                 GlossySmoothingIterations = labels is not null ? zones!.Document!.GlossySmoothingIterations : 0,
                 GlossySmoothingStrength = labels is not null && zones!.Document!.GlossySmoothingIterations > 0 ? zones.Document.GlossySmoothingStrength : null,
+                HoldSmoothingLevel = hold.ShapeSmoothing is { Active: true } shape ? shape.Level : 0,
+                HoldSmoothingScaleMm = hold.ShapeSmoothing is { Active: true } shapeScale ? Smoothing.HoldSmoothing.ScaleMm(shapeScale.Level) : 0,
                 Materials = materials.Zip(primitives).Select(pair => new ExportMaterialEntry
                 {
                     Name = pair.First.Name,
@@ -386,6 +408,18 @@ public static partial class HoldExporter
             {
                 flagAttributes.Add((attribute, flags.Select(flag => flag != 0 ? 1f : 0f).ToArray()));
             }
+        }
+
+        // _ERASED: vertice che richiude una parte tolta con la gomma; solo se c'erano tratti della gomma.
+        if (mesh.ExtraByteProperties.TryGetValue("erased", out var erased) && erased.Length == count)
+        {
+            flagAttributes.Add(("_ERASED", erased.Select(flag => flag != 0 ? 1f : 0f).ToArray()));
+        }
+
+        // _SHAPED: indice (da 1) della forma dalla foto che ha generato il vertice, 0 altrove; solo se c'erano forme.
+        if (mesh.ExtraByteProperties.TryGetValue("shaped", out var shaped) && shaped.Length == count)
+        {
+            flagAttributes.Add(("_SHAPED", shaped.Select(value => (float)value).ToArray()));
         }
 
         var temporary = $"{path}.{Guid.NewGuid():N}.tmp";

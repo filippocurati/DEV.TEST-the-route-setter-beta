@@ -16,10 +16,11 @@ const norm = (a) => mul(a, 1 / Math.hypot(...a));
  * @param {number} [o.lean=0.18]     di quanto lo spigolo interno avanza verso l'esterno in `height` (strapiombo leggero)
  * @param {number} [o.roofRise=5]    gradi di cui il tetto sale verso l'esterno (tetto a 90-roofRise gradi di strapiombo)
  * @param {number} [o.lipHeight=0.7] altezza del labbro verticale
+ * @param {number} [o.wallTop=15]   quota della sommita: sopra il labbro una parete verticale arriva fin qui
  * @param {boolean} [o.volumes=true]
  */
 export function diedroTettoSpec(o = {}) {
-  const { leftAngle = 55, rightAngle = 45, leftWidth = 2.4, rightWidth = 1.9, height = 2.5, lean = 0.18, roofRise = 5, lipHeight = 0.7, volumes = true } = o;
+  const { leftAngle = 55, rightAngle = 45, leftWidth = 2.4, rightWidth = 1.9, height = 2.5, lean = 0.18, roofRise = 5, lipHeight = 0.7, wallTop = 15, volumes = true } = o;
   const C0 = [0, 0, 0];
   const A0 = mul([-Math.sin(rad(leftAngle)), 0, Math.cos(rad(leftAngle))], leftWidth);   // estremo esterno faccia sinistra
   const B0 = mul([Math.sin(rad(rightAngle)), 0, Math.cos(rad(rightAngle))], rightWidth); // estremo esterno faccia destra
@@ -36,6 +37,8 @@ export function diedroTettoSpec(o = {}) {
   const A1 = top(A0);
   const B1 = top(B0);
   const up = [0, lipHeight, 0];
+  const L1 = add(A1, up);
+  const R1 = add(B1, up);
   const spec = {
     name: 'wall-3-diedro-tetto',
     maxEdge: 1,
@@ -43,7 +46,9 @@ export function diedroTettoSpec(o = {}) {
       { id: 'SX', vertices: [A0, C0, C1, A1], color: '#8d99a6' },                 // faccia sinistra del diedro
       { id: 'DX', vertices: [C0, B0, B1, C1], color: '#a3927c' },                 // faccia destra del diedro
       { id: 'TETTO', vertices: [C1, B1, A1], color: '#7f9c8a' },                  // tetto triangolare (normale verso il basso)
-      { id: 'LABBRO', vertices: [A1, B1, add(B1, up), add(A1, up)], color: '#9a86a8' }, // fascia verticale finale
+      { id: 'LABBRO', vertices: [A1, B1, R1, L1], color: '#9a86a8' },             // fascia verticale sopra il tetto
+      // parete verticale sopra il labbro, nello stesso piano, fino a wallTop (sommita orizzontale)
+      { id: 'SOMMITA', vertices: [L1, R1, [R1[0], wallTop, R1[2]], [L1[0], wallTop, L1[2]]], color: '#a8a386' },
     ],
     volumes: volumes ? [
       // piramide accanto allo spigolo interno, sulla faccia sinistra (bordo a ~13 cm dallo spigolo)

@@ -115,7 +115,11 @@ public static class ZoneEndpoints
             triangleCount = mesh.TriangleCount;
             var metrics = JsonFiles.ReadIfExists<ReconstructionMetrics>(Path.Combine(directory, HoldDocument.FileNames.Metrics));
             var labels = glossy && status.State == ZonesState.Valid ? status.Document!.Labels : null;
-            materials = HoldZones.Materials(mesh, labels, HoldZones.MeanColorLinear(metrics, hold))
+
+            // Materiali come nell'export, con il colore delle zone dai riporti di colore dalla foto (ambito zona); i colori
+            // dalla foto su una selezione sono nell'aspetto finale (GET .../appearance).
+            materials = Core.Photos.PhotoTransfers.Appearance(directory, mesh, labels, HoldZones.MeanColorLinear(metrics, hold), status.ReconFingerprint)
+                .Materials.Where(material => material.Zone is 0 or 1)
                 .Select(material => new ZoneMaterialDto(
                     material.Zone, material.Name,
                     [Math.Round(material.BaseColorLinear.X, 5), Math.Round(material.BaseColorLinear.Y, 5), Math.Round(material.BaseColorLinear.Z, 5)],

@@ -19,6 +19,7 @@
     <!-- Finto worker di ricostruzione condiviso con i test del nucleo: niente Python nei test dell'API. -->
     <Compile Include="..\HoldsSplitter.Core.Tests\FakeWorker.cs" Link="Shared\FakeWorker.cs" />
     <Compile Include="..\HoldsSplitter.Core.Tests\PrismBuilder.cs" Link="Shared\PrismBuilder.cs" />
+    <Compile Include="..\HoldsSplitter.Core.Tests\FakePhotoWorker.cs" Link="Shared\FakePhotoWorker.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

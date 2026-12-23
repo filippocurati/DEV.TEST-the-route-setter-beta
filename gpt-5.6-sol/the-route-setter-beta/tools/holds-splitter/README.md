@@ -12,7 +12,9 @@ src/HoldsSplitter.Core/        libreria del nucleo (nessuna dipendenza da ASP.NE
   Panel/ Raster/ Imaging/      stima del pannello, raster e superficie, PNG
   Regions/                     regioni, modifiche (unisci, dividi, elimina, aggiungi, annulla), contorni
   Holds/                       estrazione delle prese (raw.ply), elenco e ritocchi (HoldCatalog),
-                               riferimento del visualizzatore (HoldViewFrame)
+                               riferimento del visualizzatore (HoldViewFrame), tratti di pennello (BrushStrokes:
+                               gomma e area della levigatura), impostazioni della levigatura della presa
+  Smoothing/                   levigatura della presa (HoldSmoothing) e quadro unico delle levigature (SmoothingPanel)
   Reconstruction/              lanciatore del worker Python e stato automatico
   Zones/                       zone grip e lucido: proposta (Lab, 2-medie), adiacenza e voto di maggioranza,
                                zones.json con l'impronta di recon.ply, materiali dell'export
@@ -27,13 +29,15 @@ src/HoldsSplitter.Api/         ASP.NET Core, 127.0.0.1:5090; serve anche web/dis
 tests/HoldsSplitter.Core.Tests/
 tests/HoldsSplitter.Api.Tests/
 tests/default.runsettings      esclude il test di collegamento; tests/link.runsettings lo esegue
+tests/shared/                  dati condivisi C# ↔ TypeScript (parità della levigatura della presa)
 worker/holds_worker/           pacchetto Python della ricostruzione (§6.8)
 worker/tests/                  test pytest del worker
 worker/requirements.txt        versioni Python fissate
 web/                           interfaccia: Vite, TypeScript, three.js, vitest; porta 5174
   src/screens/                 Sessioni, Nuova sessione, Identificazione, Prese, Esporta
   src/holds/                   riferimento del visualizzatore e clic, logica della revisione, visualizzatore three.js,
-                               anteprime, logica pura delle zone (zones.ts)
+                               anteprime, logica pura delle zone (zones.ts), levigatura della presa (holdSmoothing.ts,
+                               uguale al bit al C#) e tratti della gomma e dell'area (strokes.ts)
   src/identify/                conversioni schermo ↔ raster ↔ pannello, sovrapposizione, vista dall'alto, richieste
   src/api/ src/jobBar.ts       client dell'API, barra del lavoro in corso
 ```
@@ -56,6 +60,7 @@ dotnet restore
 # Python: ambiente virtuale locale, mai il Python di sistema
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r worker\requirements.txt
+# (su una .venv già installata, per le foto basta rieseguire la riga sopra: aggiunge opencv-python-headless)
 
 # Interfaccia
 cd web
@@ -119,11 +124,15 @@ Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta 
   - **Prese lucide e buchi senza dati**: con "Prese lucide" attivo, l'analisi e "Ricalcola" uniscono le regioni separate da un buco senza dati racchiuso quasi solo da regioni (tipico della fascia lucida di una presa, dove la fotogrammetria non ha dati). La regione unita è segnata **"unita, da verificare"** nell'elenco, nella selezione e negli avvisi: se in realtà sono due prese, dividila. Cambiare l'impostazione non ricalcola le regioni: un avviso invita a usare "Ricalcola". Correzioni del pannello: quattro angoli del rettangolo e misura di scala tra due punti; entrambe rieseguono l'analisi (con conferma, perché le modifiche manuali alle regioni vengono sostituite). Gli avvisi mostrano la scala usata e l'alternativa, i dati fuori dal rettangolo e il confronto con le prese attese. Le impostazioni della sessione (nome, prese lucide, prese attese, lato della scala) si modificano dal pannello laterale. "Conferma e dividi" avvia estrazione e ricostruzione delle regioni nuove o cambiate e apre la schermata Prese.
 - **Prese** (`#/sessione/<id>/prese`): griglia con miniatura (l'anteprima, oppure il colore), misure, stato e indicatori di qualità (superficie ricostruita, fuori dalla zona lucida se il passo "zona lucida come superficie tesa" l'ha resa tesa, zona lucida tesa, controlli non superati, celle senza dati, contatto con il bordo, bordi aperti, regione unita automaticamente da verificare, messe a punto da applicare, zone da rifare); filtro per stato. Un clic su una presa apre il dettaglio, ordinato come il lavoro:
   - **Barra della forma** (in alto, sempre visibile e fissa durante lo scorrimento): elenco delle **messe a punto da applicare** (ogni parametro della forma cambiato rispetto all'ultima ricostruzione, con il valore vecchio e nuovo, es. "altezza del taglio: 1,5 → 2,0 mm"), l'unico **"Rigenera la presa"** e **"Annulla le modifiche"** (torna ai parametri dell'ultima ricostruzione, senza ricostruire). Prima di rigenerare una presa con zone salvate viene chiesta conferma, spiegando che le zone non varranno più e che la presa resterà esclusa dall'export finché non le rifai. Durante la ricostruzione mostra l'avanzamento; alla fine l'esito ("Presa rigenerata: da rivedere") e cosa resta da rifare (zone, motivi di "da rivedere", proposta dalla zona riempita), e apre il pannello "Finitura".
-  - Visualizzatore 3D (trascina per ruotare, rotella per lo zoom; colori di scansione, colore finale, parti ricostruite, zone). In "Parti ricostruite" la zona lucida resa superficie tesa è verde acqua, il resto ricostruito come prima.
+  - Visualizzatore 3D (trascina per ruotare, rotella per lo zoom; colori di scansione, colore finale, parti ricostruite, zone). In "Parti ricostruite" la zona lucida resa superficie tesa è verde acqua, il resto ricostruito come prima. La levigatura della presa si vede in "Colore finale" (come nell'anteprima e nell'export).
+  - **Strumenti della presa**: sotto il visualizzatore, tre pulsanti con il riepilogo di quanto è impostato ("presa 75 (~18 mm)", "13 tratti", "3 riporti · da riapplicare"); sono attivi quando la presa è ricostruita e aggiornata. Ognuno apre una finestra quasi a schermo intero con il suo visualizzatore 3D (titolo, comandi, Esc per chiudere con conferma se ci sono modifiche non salvate). L'intestazione della finestra dice quante messe a punto aspettano «Rigenera la presa», che resta solo nella barra della forma del dettaglio; ogni comando porta l'etichetta "si applica subito" o "richiede «Rigenera la presa»".
+    - **Leviga…**: tutte le levigature in un posto (una sola lettura e un solo salvataggio, `GET`/`PATCH …/smoothing`). 1) *Levigatura della presa* (si applica subito ad anteprima ed export, la ricostruzione non cambia): manopola 0–100 (trascinamento, rotella, con Maiusc a passi fini, frecce, Pag↑/Pag↓, Home/Fine) con il valore e la scala in mm (25 ≈ 4 mm, 50 ≈ 8 mm, 75 ≈ 18 mm, 100 ≈ 40 mm); anteprima 3D immediata calcolata in un Web Worker (l'ultima richiesta vince); spostamento medio e massimo, variazione di volume, vertici fermi; avviso "forma regolare, non necessariamente vera"; spigoli protetti sempre attivi, mostrabili in magenta, con la sensibilità regolabile; area facoltativa dipinta "leviga solo qui" / "proteggi qui" con elenco dei tratti e annulla. Vista "Spostamento" per vedere dove e quanto si muove (colori a soglie 0,05 / 0,2 / 0,5 / 1,5 mm). 2) *Levigatura della ricostruzione* (passate di Taubin, era "Levigatura" del pannello Forma; richiede «Rigenera»). 3) *"Liscia qui"* (correzioni locali con un clic, era nel pannello Forma; richiede «Rigenera»). 4) *Levigatura della zona lucida* (era nel pannello Finitura; si applica subito; disattiva con il motivo se "Prese lucide" è spento o le zone non sono salvate/valide). Non cambia materiali, zone né colori.
+    - **Gomma…** (richiede «Rigenera la presa»): pennello sul modello 3D (sinistro dipinge, destro ruota); le parti spariscono subito dall'anteprima, la cancellazione vera avviene alla rigenerazione, che richiude la superficie (il risultato può differire un poco) e invalida le zone salvate. Raggio da 0,3 a 30 mm (cursore logaritmico, campo in mm, tasti `[` e `]`), sfera rossa del raggio vero, annulla l'ultimo tratto (Ctrl+Z), elenco dei tratti con stato (nuovo, in attesa di «Rigenera», applicato) e rimozione, vista "Parti ricostruite". I tratti salvati compaiono tra le messe a punto ("gomma: 12 → 13 tratti").
+    - **Riporta dalla foto…**: due schede. *Riporta sulla presa*: scelta della foto (le migliori prima), foto ritagliata sulla presa con zoom e spostamento, contorno a poligono (clic aggiunge, clic sul primo vertice o doppio clic chiude, trascina un vertice per spostarlo, clic su un lato chiuso inserisce, tasto destro toglie, Ctrl+Z annulla), cosa riportare (zona lucida/grip, colore con l'ambito, forma piana/curva con il margine), anteprima 3D di dove cade il contorno e del colore, avvisi (la faccia piana appiattisce anche i buchi; il colore porta esposizione e bilanciamento del bianco della foto). Elenco dei riporti con lo stato, "Mostra", "Elimina" e, dopo una rigenerazione, "Riapplica" (con aggiornamento delle camere e base delle zone): finché i colori di selezione sono da riapplicare la presa non si esporta, e la finestra lo dice. *Foto del pannello*: caricamento di più foto (anche trascinandole), elenco con stato, qualità ed errore, "Allinea" con avanzamento, "Riallinea tutte", eliminazione e **allineamento a mano**: coppie di punti cliccati sulla foto e sulla vista dall'alto del pannello (ortofoto dell'analisi), contatore (minimo 4, consigliate 6), selezione e rimozione di una coppia, Ctrl+Z, "Avvia l'allineamento". Senza foto la finestra si apre su questa scheda.
   - Quattro pannelli richiudibili (lo stato aperto/chiuso viene ricordato), ciascuno con una riga di aiuto e un'etichetta che dice quando vale la modifica:
     1. **Presa** ("nome e stato"): nome, stato (automatico, valida, da rivedere, scartata), indicatori, motivi di "da rivedere", note informative (es. la quota di zona lucida tesa), avviso della regione unita automaticamente, "Misure e metriche" (sotto-pannello).
-    2. **Forma (ricostruzione)** ("richiede Rigenera la presa"): altezza del taglio, levigatura, triangoli; "Zona lucida come superficie tesa": passo (predefinito della sessione, cioè acceso se "Prese lucide" è attivo, oppure sempre acceso o sempre spento per questa presa), isole di dati nella zona (tieni le isole coerenti, scarta tutte, tieni tutte), forma della zona ("piana o tesa", predefinita, per fasce piane o rigate; "curva o bombata" per zone tonde o a calotta), in "Avanzate" soglia (0,1–0,9) e finestra (3–15 mm) di copertura; correzioni locali "riempi qui" e "liscia qui" con il raggio, indicate con un clic sul modello. Ogni valore si salva subito ma cambia la forma solo con "Rigenera la presa".
-    3. **Finitura (zone grip e lucido)** ("si applica subito", solo con "Prese lucide" attivo): proposte, ritocco, levigatura della zona lucida, salvataggio (vedi sotto).
+    2. **Forma (ricostruzione)** ("richiede Rigenera la presa"): altezza del taglio, triangoli (la levigatura della ricostruzione è mostrata con il valore e si cambia in "Leviga…"); "Zona lucida come superficie tesa": passo (predefinito della sessione, cioè acceso se "Prese lucide" è attivo, oppure sempre acceso o sempre spento per questa presa), isole di dati nella zona (tieni le isole coerenti, scarta tutte, tieni tutte), forma della zona ("piana o tesa", predefinita, per fasce piane o rigate; "curva o bombata" per zone tonde o a calotta), in "Avanzate" soglia (0,1–0,9) e finestra (3–15 mm) di copertura; correzioni locali "riempi qui" con il raggio, indicate con un clic sul modello ("liscia qui" è in "Leviga…"; l'elenco le ricorda). Ogni valore si salva subito ma cambia la forma solo con "Rigenera la presa".
+    3. **Finitura (zone grip e lucido)** ("si applica subito", solo con "Prese lucide" attivo): proposte, ritocco, salvataggio (vedi sotto); la levigatura della zona lucida è mostrata con il valore e si cambia in "Leviga…".
     4. **Anteprima ed export** ("controllo finale"): anteprima com'è esportata, se la presa sarà esportata e perché no, "Rigenera l'anteprima".
   
   Aprendo una presa ricostruita senza anteprima, l'anteprima viene generata e inviata al server; "Genera anteprime mancanti" lo fa per tutte. "Torna all'identificazione" porta a correggere i contorni: alla nuova "conferma e dividi" si estraggono e ricostruiscono solo le regioni cambiate, mentre nome, stato e parametri delle altre restano.
@@ -134,11 +143,11 @@ Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta 
   - "Lucido dove manca la scansione": per le prese in cui la scansione manca proprio sulla parte lucida (la proposta dai colori lì non può funzionare). Assegna a lucido i triangoli con la maggioranza dei vertici ricostruiti (proprietà `reconstructed` di `recon.ply`, attributo `_RECONSTRUCTED` di `view.glb`, gli stessi della modalità "Parti ricostruite"), a grip gli altri; la base a Z = 0 resta grip. Poi toglie le isole con lo stesso voto di maggioranza della proposta (5 passate). È una modifica **non salvata** e annullabile, da rifinire con pennello e riempimento.
   - Strumenti: "Riempi" (clic: riempie l'area fino agli spigoli vivi oltre 25° o ai salti di colore oltre la tolleranza ΔE indicata), "Pennello" (tasto sinistro dipinge, destro ruota; raggio in mm), valore da assegnare lucido o grip; "Tutta grip", "Tutta lucida", "Inverti le zone", "Annulla" (anche Ctrl+Z) per le modifiche non salvate.
   - "Salva le zone" le scrive in `zones.json` e rigenera subito l'anteprima con le due finiture; "Scarta le modifiche" torna alle zone salvate; "Rimuovi le zone" torna alla finitura unica. Lasciando la presa con modifiche non salvate viene chiesta conferma.
-  - **Levigatura della zona lucida** (passate da 0 a 100, 0 = nessuna; intensità "normale" o "forte"): toglie la ruvidità della sola zona lucida **senza rifare la ricostruzione**, quindi le zone restano valide. Cambiando il valore il visualizzatore passa al "Colore finale" e mostra subito la forma levigata (anche la modalità "Zone" la mostra); "Colori di scansione" e "Parti ricostruite" mostrano sempre la forma di `recon.ply`. Il valore si salva con "Salva le zone" (insieme alle etichette; "Scarta le modifiche" torna al valore salvato) e da lì vale per l'anteprima, rigenerata subito, e per l'export, anche da riga di comando.
+  - **Levigatura della zona lucida** (passate da 0 a 100, 0 = nessuna; intensità "normale" o "forte"; si imposta in "Leviga…", sezione 4): toglie la ruvidità della sola zona lucida **senza rifare la ricostruzione**, quindi le zone restano valide. La finestra mostra subito la forma levigata; il valore si salva con "Salva" della finestra e da lì vale per l'anteprima, rigenerata subito, e per l'export, anche da riga di comando. Nel dettaglio "Colore finale" e "Zone" mostrano la forma levigata, "Colori di scansione" e "Parti ricostruite" sempre quella di `recon.ply`.
     - Si muovono solo i vertici interni alla zona lucida: i vertici del grip, quelli sul confine tra le zone e quelli della base restano fermi, quindi il grip resta identico al bit e la base su Z = 0; nessun vertice scende sotto Z = 0. Stessi triangoli nello stesso ordine.
     - "Normale" (filtro di Taubin, λ 0,5 e μ −0,53 per passata): toglie la ruvidità fine e conserva il volume, ma lascia quasi intatte le ondulazioni larghe (bozzi di qualche millimetro). "Forte" (solo il passo λ, laplaciano): appiattisce anche quelle e tende alla superficie più tesa tra i bordi fermi, ma arrotonda gli spigoli e sgonfia le parti bombate della zona lucida; va scelta guardando l'anteprima dal vivo. Per il lingotto con la fascia lucida a bozzi in genere serve "forte" con 20–60 passate.
     - La levigatura toglie la ruvidità ma **non ricrea facce piane né spigoli vivi**: per quelli serve una ricostruzione migliore o un ritocco esterno.
-    - Mentre il visualizzatore mostra la forma levigata le correzioni locali "riempi qui" e "liscia qui" non si indicano: scegliendole il visualizzatore torna ai colori di scansione, perché si riferiscono alla forma di `recon.ply`.
+    - Le correzioni locali "riempi qui" e "liscia qui" si indicano sulla forma di `recon.ply`: scegliendole il visualizzatore torna alla forma non levigata.
   - Il colore finale e l'anteprima mostrano grip e lucido come l'export. Se la presa viene ricostruita dopo il salvataggio, le zone non valgono più: il dettaglio lo segnala, la griglia mostra "Zone da rifare" e la presa è esclusa dall'export finché le zone non vengono rifatte o rimosse.
   - Con "Prese lucide" disattivo le funzioni delle zone spariscono, anteprime ed export tornano a una sola finitura; i file `zones.json` restano e tornano in uso riattivando l'impostazione (le anteprime delle prese con zone vanno rigenerate: lo fa "Genera anteprime mancanti" o l'export).
 - **Esporta** (`#/sessione/<id>/esporta`): cartella di destinazione (sfogliando le cartelle o incollando il percorso), riepilogo delle prese valide, generazione delle anteprime mancanti, avanzamento, esito con le cartelle `Hold<n>` create e l'avviso di riavviare il backend dell'applicazione principale.
@@ -165,7 +174,10 @@ Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta 
 | `GET /api/sessions/{id}/holds` | prese delle regioni attuali, con stato, metriche e indicatori; conteggi esportabili e da estrarre o ricostruire |
 | `GET /api/sessions/{id}/holds/{hid}` | dettaglio: riepilogo, mesh grezza, origine nel pannello, `metrics.json` |
 | `GET /api/sessions/{id}/holds/{hid}/model` | `view.glb`: mesh ricostruita con i colori di scansione, in metri nel riferimento della presa, con gli attributi per vertice `_RECONSTRUCTED` e (se presente) `_FILLED` |
-| `PATCH /api/sessions/{id}/holds/{hid}` | `name`, `status` (`valid`, `toReview`, `discarded`, `auto`), `cutHeightMm`, `smoothingIterations`, `targetTriangles`, `corrections`, `glossyFill` (`{ mode: auto\|on\|off, islands: coherent\|discard\|keep, surface: membrane\|biharmonic, coverageThreshold: 0,1–0,9, coverageWindowMm: 3–15 }`, anche parziale), `revertToLastReconstruction: true` (riporta i parametri della forma a quelli dell'ultima ricostruzione, prima delle altre chiavi); 422 se fuori dai limiti. Il riepilogo della presa (anche in `GET …/holds`) ha `pendingChangeList` (messe a punto da applicare, testo italiano), `pendingChanges`, `reconstructedWith`, `glossyFillActive` (valore che userebbe la prossima ricostruzione), `glossyFill` (metriche dell'ultima), `reconstructedAreaRatioForStatus`, `statusNotes`, `autoMerge` |
+| `PATCH /api/sessions/{id}/holds/{hid}` | `name`, `status` (`valid`, `toReview`, `discarded`, `auto`), `cutHeightMm`, `smoothingIterations`, `targetTriangles`, `corrections`, `glossyFill` (`{ mode: auto\|on\|off, islands: coherent\|discard\|keep, surface: membrane\|biharmonic, coverageThreshold: 0,1–0,9, coverageWindowMm: 3–15 }`, anche parziale), `revertToLastReconstruction: true` (riporta i parametri della forma a quelli dell'ultima ricostruzione, prima delle altre chiavi), `eraser` (gomma: `{ clear?, remove?: ["g1"], add?: [{ radiusMm, points: [[x,y,z],…] }] }`, in quest'ordine; messa a punto: vale con "Rigenera la presa"); 422 se fuori dai limiti. Il riepilogo della presa (anche in `GET …/holds`) ha `pendingChangeList` (messe a punto da applicare, testo italiano), `pendingChanges`, `reconstructedWith`, `glossyFillActive` (valore che userebbe la prossima ricostruzione), `glossyFill` (metriche dell'ultima), `reconstructedAreaRatioForStatus`, `statusNotes`, `autoMerge`, `shapeSmoothing` (`{ level, scaleMm, edgeSensitivity, strokes, key }`, assente se mai impostata), `eraserStrokes` (numero di tratti attuali), `eraser` (blocco `eraser` di `metrics.json` dell'ultima) |
+| `GET /api/sessions/{id}/holds/{hid}/smoothing?metrics=true\|false` | quadro unico delle levigature: `order` (`lisciaQui`, `ricostruzione`, `presa`, `zonaLucida`), `reconstruction` (Taubin 0–50, `applies: rigenera`, `pending`), `localSmooth` ("liscia qui", `rigenera`), `hold` (levigatura della presa: `level` 0–100, `scaleMm`, `edgeSensitivity` 0–100, `edgeAngleDeg`, tratti dell'area `m<n>`, `key`, `fixedBelowZMm`, `metrics` se accesa e `metrics` non è `false`, `applies: subito`, `notice`), `glossy` (zona lucida: `available`, `reason`, passate, intensità, `subito`) |
+| `PATCH /api/sessions/{id}/holds/{hid}/smoothing` | `{ reconstruction?: { iterations }, localSmooth?: [{ center, radiusMm }] (elenco completo delle "liscia qui"; le "riempi qui" restano), hold?: { level?, edgeSensitivity?, strokes?: { clear?, remove?, add?: [{ kind: leviga\|proteggi, radiusMm, points }] } }, glossy?: { iterations?, strength? } }` → quadro aggiornato; 400 corpo nullo, 422 valori non validi (nulla cambia), 409 lavoro in corso o zona lucida non disponibile. Se cambia la forma che si applica subito, l'export è da rifare |
+| `GET /api/sessions/{id}/holds/{hid}/recon-mesh` | mesh esatta di `recon.ply` per i calcoli nel browser: `{ reconFingerprint, vertexCount, triangleCount, positionsF32, trianglesU32, fixedBelowZMm }` (mm, float32 e uint32 little-endian in base64, stesso ordine di `view.glb`); 404 se non ricostruita |
 | `POST /api/sessions/{id}/holds/{hid}/rebuild` | ricostruisce una presa con i parametri salvati (202; 409 se la regione è cambiata o la presa è scartata) |
 | `GET`/`PUT /api/sessions/{id}/holds/{hid}/preview` | anteprima PNG 1280×720 con alfa e fondo trasparente (422 se non lo è) |
 | `GET /api/sessions/{id}/holds/{hid}/zones` | stato delle zone (`none`, `valid`, `stale`), `used`, impronta di `recon.ply` attuale, numero di triangoli, etichette (solo se valide), materiali che l'export scriverebbe ora, `glossySmoothingIterations` e `glossySmoothingStrength` salvate |
@@ -174,6 +186,18 @@ Poi aprire http://127.0.0.1:5090. Il server ascolta solo su 127.0.0.1 e accetta 
 | `POST /api/sessions/{id}/holds/{hid}/zones/propose` | proposta automatica, non salvata: `{ reconFingerprint, proposal }` con esito, messaggio, separazione, rapporto di valle, quote ed etichette (409 se le prese lucide non sono attive o la presa non è ricostruita) |
 | `POST /api/sessions/{id}/export` | `{ targetDirectory }` (percorso assoluto); esporta le prese valide (202); l'esito del lavoro elenca le cartelle create, con la finitura (`unica` o `zone`) e i materiali |
 | `GET /api/sessions/{id}/export` | `export.json` |
+| `GET /api/sessions/{id}/photos` | foto della sessione (stato `nonAllineata`, `allineata`, `fallita`; camera e qualità se allineata), `analysisAvailable`, punti manuali minimi (4) e consigliati (6) |
+| `POST /api/sessions/{id}/photos` | caricamento multipart di una o più foto JPEG o PNG (201 `{ added, errors }`; 422 se nessuna è valida; 409 con un lavoro in corso) |
+| `GET`/`DELETE /api/sessions/{id}/photos/{pid}` | una foto; eliminazione (file e voce di `photos.json`) |
+| `GET /api/sessions/{id}/photos/{pid}/image?size=preview\|full` | anteprima JPEG (lato lungo 1600) o originale a piena risoluzione (con `Range`) |
+| `POST /api/sessions/{id}/photos/align` | `{ photoIds?, realign? }`: allineamento automatico (lavoro `photoAlignment`, 202) |
+| `POST /api/sessions/{id}/photos/{pid}/align-manual` | `{ points: [{ photoPx: [u,v], panelMm: [x,y] }] }` (almeno 4): allineamento manuale con rifinitura (202) |
+| `GET /api/sessions/{id}/holds/{hid}/photos` | foto allineate che vedono la presa, le migliori prima, con il rettangolo della presa nella foto |
+| `GET /api/sessions/{id}/holds/{hid}/photos/{pid}/projection` | dati di proiezione della presa sulla foto (camera, origine, superficie del pannello, matrici 3×4) |
+| `GET`/`POST /api/sessions/{id}/holds/{hid}/photo-transfers` | riporti dalla foto della presa; aggiunta di un riporto `zona`, `colore` o `forma` |
+| `DELETE /api/sessions/{id}/holds/{hid}/photo-transfers/{rid}` | elimina un riporto |
+| `POST /api/sessions/{id}/holds/{hid}/photo-transfers/reapply` | `{ updateCameras?, zonesBase?: auto\|grip\|proposta }`: "riapplica i riporti dalla foto" sulla ricostruzione attuale |
+| `GET /api/sessions/{id}/holds/{hid}/appearance` | aspetto finale come nell'export: materiali e materiale per triangolo (con i colori dalla foto) |
 | `GET /api/jobs/current` | lavoro corrente o ultimo terminato (con `result` per estrazione, ricostruzione ed export) |
 | `POST /api/jobs/current/cancel` | chiede l'annullamento (409 se nessun lavoro è in corso) |
 
@@ -194,7 +218,18 @@ $cli = ".\src\HoldsSplitter.Cli\bin\Debug\net8.0\holds-splitter.exe"   # oppure:
 & $cli reconstruct <sessione> [--only <id,id,...>] [--parallel <n>] [--timeout-min <minuti>]
 & $cli export <sessione> --target <cartella holds> [--include-review]
 & $cli synthetic <file.glb> [--noisy-band]   # modello sintetico di prova (§10.1)
+& $cli photos <sessione>                                   # foto della sessione e stato dell'allineamento
+& $cli photos-add <sessione> <foto.jpg> [<foto2.jpg> ...]  # aggiunge foto (copia, anteprima, EXIF)
+& $cli photos-align <sessione> [--only p1,p2] [--realign]  # allineamento automatico
+& $cli photos-manual <sessione> --photo <id> --points <punti.json>   # allineamento manuale
+& $cli smoothing <sessione> --hold <id> [--level <0-100>] [--edge-sensitivity <0-100>] [--save] [--output <file.ply>]
+& $cli eraser <sessione> --hold <id> [--add <tratti.json>] [--remove g1,g2] [--clear]
 ```
+
+- `smoothing`: levigatura della presa. Calcola sulla ricostruzione attuale (con il livello e la sensibilità indicati o, se mancano, quelli salvati, e con i tratti dell'area salvati) e stampa misure e tempi (preparazione e levigatura); `--save` salva livello e sensibilità in `hold.json` (si applica subito ad anteprima ed export), `--output` scrive la mesh levigata in PLY.
+- `eraser`: tratti della gomma (messe a punto: valgono con `reconstruct --only <id>`). `tratti.json` è `[{ "radiusMm": 3, "points": [[x, y, z], …] }, …]` in mm nel riferimento della presa.
+
+- `photos-manual`: `punti.json` è un elenco `[{ "photoPx": [u, v], "panelMm": [x, y] }, …]` (oppure `{ "points": [...] }`), almeno 4 coppie, consigliate 6 ben distribuite. I riporti dalla foto sulle prese si fanno solo dall'API (interfaccia).
 
 - `synthetic --noisy-band` aggiunge al modello sintetico una sesta presa, il "lingotto con fascia lucida" (prisma 50 × 76 × 18 mm tra la forma a L e la coppia): giallo con una fascia centrale blu scuro con forte rumore di quota (±1,5 mm) e un buco senza dati sul ripiano, per provare "Lucido dove manca la scansione" e la levigatura della zona lucida. Senza l'opzione il modello è quello di sempre.
 
@@ -238,25 +273,67 @@ sessions/<aaaaMMgg-HHmmss>-<nome>/
     hold.json             stato, contorni, origine nel pannello, impostazioni (anche glossyFill:
                           mode, islands, surface, coverageThreshold, coverageWindowMm), ultima
                           ricostruzione (reconstructedWith, con glossyFillEnabled = valore effettivo
-                          del passo), statusReasons e statusNotes (note informative)
+                          del passo), statusReasons e statusNotes (note informative); gomma in
+                          reconstruction.eraserStrokes (tratti g<n>, solo se presenti) con il contatore
+                          eraserNextNumber; levigatura della presa in shapeSmoothing (level,
+                          edgeSensitivity, strokes m<n>, nextStrokeNumber, updatedAt; assente se mai usata)
     raw.ply               mesh estratta, mm, riferimento della presa
-    params.json           parametri passati al worker (glossyFill: oggetto se acceso, null se spento)
+    params.json           parametri passati al worker (glossyFill: oggetto se acceso, null se spento;
+                          eraserStrokes solo se ci sono tratti della gomma)
     recon.ply             mesh ricostruita (con proprietà per vertice "reconstructed" e, se il passo
-                          glossyFill era acceso, "filled"; i file senza "filled" restano leggibili)
-    metrics.json          metriche e verifiche del worker (blocco glossyFill)
+                          glossyFill era acceso, "filled"; con forme dalla foto "shaped" = numero
+                          1-based della forma, 0 altrove; con la gomma "erased" = richiude una parte
+                          tolta; i file senza queste proprietà restano leggibili)
+    metrics.json          metriche e verifiche del worker (blocchi glossyFill, photoShapes ed eraser)
     view.glb              modello del visualizzatore (rigenerato dalla ricostruzione, non versionato;
-                          attributi _RECONSTRUCTED e _FILLED)
+                          attributi _RECONSTRUCTED, _FILLED e, con forme dalla foto, _SHAPED; con la
+                          gomma _ERASED). Non contiene la levigatura della presa: il browser la
+                          calcola dalla mesh di recon-mesh (web/src/holds/holdSmoothing.ts)
     preview.png           anteprima della ricostruzione attuale, generata dal browser
     zones.json            zone grip e lucido: un'etichetta per triangolo di recon.ply (0 grip, 1 lucido),
                           impronta SHA-256 di recon.ply, origine (proposta o manuale), revisione,
                           levigatura della zona lucida (glossySmoothingIterations 0–100,
                           glossySmoothingStrength normale|forte); recon.ply non viene mai riscritto:
                           la forma levigata si ricalcola da recon.ply + zone + levigatura
+                          (origine "foto" se scritte dai riporti di zona)
+    photo-transfers.json  riporti di zona e colore dalla foto (contorno, camera, risultato legato
+                          all'impronta di recon.ply), zone di partenza, contatore degli id r<n>
+                          (condiviso con le forme, che stanno in hold.json: reconstruction.photoShapes)
+  photos/
+    photos.json           foto: id p<n>, file, dimensioni, EXIF, focale, stato, metodo, camera
+                          (intrinseci, distorsione, posa nel pannello), qualità, punti manuali,
+                          impronta di analysis/panel.json dell'allineamento
+    p<n>.jpg|.png         originale, copiato tale e quale; i pixel delle API sono quelli dopo l'orientamento EXIF
+    p<n>.preview.jpg      anteprima, lato lungo 1600 px
   export.json             registro degli export
   logs/pipeline.log
 ```
 
 Gli stadi sono `analysis`, `extraction`, `reconstruction`, `export`, con stato `notRun`, `running`, `completed`, `stale` (da rieseguire), `failed`, `interrupted`. Completare uno stadio segna "da rieseguire" quelli successivi già completati; uno stadio rimasto "in corso" (processo interrotto) è segnato "interrotto" alla riapertura. All'apertura la sessione avvisa se il file sorgente non esiste più o se dimensione o data sono cambiate.
+
+## Foto e riporti dalla foto
+
+Foto del pannello intero (anche di sbieco) allineate al modello della sessione; su una foto si traccia un contorno e lo si riporta su una presa. Le foto appartengono alla sessione; sessioni e prese senza foto si comportano come prima.
+
+**Allineamento** (worker `photos-align`, lavoro `photoAlignment`): punti SIFT della foto (ridotta a 3200 px sul lato lungo) contro l'ortofoto della sessione, omografia robusta (MAGSAC), sollevamento dei punti sul raster delle quote, PnP e rifinitura per confronto con la vista resa; seconda passata contro le foto già allineate; intrinseci comuni stimati insieme per le foto della stessa fotocamera (focale iniziale dall'EXIF: focale × risoluzione del piano focale). Una foto è `allineata` con almeno 25 corrispondenze coerenti ed errore mediano sui punti di prova (20% tenuti da parte) ≤ 1,5 mm, altrimenti `fallita` con il motivo. Per le fallite: allineamento manuale con almeno 4 coppie (consigliate 6) pixel della foto ↔ punto del pannello in mm, poi accoppiamenti guidati e rifinitura. L'allineamento vale per l'analisi con cui è stato fatto: se `analysis/panel.json` cambia la foto torna "non allineata".
+
+**Riporti** (ordinati, id `r<n>`):
+- **Zona** (`zona`, `grip` o `lucido`; servono le prese lucide): i triangoli visibili sotto il contorno. Scrive subito `zones.json` (origine `foto`) partendo dalle zone salvate (o dalla proposta, o tutto grip).
+- **Colore** (`colore`): mediana robusta dei pixel ben illuminati dei triangoli visti di fronte (coseno ≥ 0,5), oppure un colore indicato. Ambito `zonaGrip`/`zonaLucida` (colore del materiale di quella zona, senza il ×0,85 del lucido) o `selezione` (materiale in più `grip-foto-r<n>`/`lucido-foto-r<n>` sui triangoli scelti). Vale subito per anteprima ed export.
+- **Forma** (`forma`, `piana` o `curva`): è una messa a punto della ricostruzione (`reconstruction.photoShapes` di `hold.json`) e si applica con "Rigenera la presa". Il worker, sui dati grezzi, adatta un piano robusto (o una superficie liscia biarmonica) ai dati buoni dentro il contorno e lungo il suo bordo, sostituisce la nuvola nella zona e segna i vertici (`shaped`). La superficie voluta non conta per "da rivedere" (note in `statusNotes`); le metriche sono in `metrics.json` (`photoShapes`).
+- **Raccordo**: non realizzato.
+
+Calcolo: zona e colore sul server (worker `photos-transfer`, sincrono, 2–5 s per riporto), con visibilità (z-buffer della presa e occlusione delle altre prese e dei loro fianchi) e scarto dei triangoli radenti (coseno < 0,26 predefinito). Dopo una nuova ricostruzione i riporti di zona e i colori su una selezione sono "da riapplicare" (i colori su una selezione bloccano l'export fino a "riapplica"); i colori su una zona restano validi.
+
+**Riferimenti** (in tutte le API):
+- pixel della foto: piena risoluzione dopo l'orientamento EXIF, origine nel centro del pixel in alto a sinistra (convenzione OpenCV), u verso destra, v verso il basso;
+- pannello: mm, x lungo il lato lungo, y lungo il lato corto, z uscente; cella (i, j) del raster con centro ((i + 0,5)·cella, (j + 0,5)·cella); pixel (u, v) dell'ortofoto → x = (u + 0,5)·cella, y = (altezza − 0,5 − v)·cella;
+- presa: mm, x = X − ox, y = Y − oy, z = Z − S(X, Y), con (ox, oy) = `originPanelMm` e S(X, Y) = s0 + s1·X + s2·Y + s3·X² + s4·X·Y + s5·Y² (`surface` di `panel.json`);
+- `view.glb`: lo stesso riferimento della presa in metri, nessuna trasformazione di nodo, triangolo i = triangolo i di `recon.ply`.
+
+Da vertice di `view.glb` a pixel della foto (camera e dati da `…/projection`): h = 1000·v; X = h.x + ox; Y = h.y + oy; Z = h.z + S(X, Y); c = R·[X, Y, Z] + t; x' = c.x / c.z, y' = c.y / c.z; r² = x'² + y'²; d = 1 + k1·r² + k2·r⁴; u = fx·x'·d + cx; v = fy·y'·d + cy. `projectionViewGlb` è la matrice 3×4 lineare equivalente (superficie linearizzata al centro della presa, senza distorsione) con il suo errore massimo `approximationMaxErrorPx`.
+
+Tempi indicativi (foto 6240 × 4160, PC di sviluppo): caricamento 2 s a foto; allineamento automatico di 5 foto 40–45 s; manuale 40–50 s; dati di proiezione 1–2 s; riporto di zona o colore 3–5 s; "Rigenera" del lingotto con due forme 70–80 s.
 
 ## Configurazione
 
@@ -276,7 +353,7 @@ Sezione `HoldsSplitter` in `src/HoldsSplitter.Api/appsettings.json` (classe `Hol
 
 - .NET: `net8.0`; SharpGLTF.Core 1.0.0; xunit 2.7.1; xunit.runner.visualstudio 2.5.8; Microsoft.NET.Test.Sdk 17.10.0; Microsoft.AspNetCore.Mvc.Testing 8.0.5. File `packages.lock.json` generati come nell'applicazione principale.
 - Web: three 0.161.0; @types/three 0.161.0; vite 5.2.0; typescript 5.4.5; vitest 1.6.0.
-- Python (vedi `worker/requirements.txt`): pymeshlab 2025.7.post1 (basato su MeshLab 2025.07d); numpy 2.4.6; scipy 1.17.1; pytest 9.2.0; più le dipendenze transitive.
+- Python (vedi `worker/requirements.txt`): pymeshlab 2025.7.post1 (basato su MeshLab 2025.07d); numpy 2.4.6; scipy 1.17.1; opencv-python-headless 5.1.0.95 (foto: lettura, SIFT, PnP, calibrazione); pytest 9.2.0; più le dipendenze transitive.
 
 ## Verifiche di libreria
 
@@ -374,6 +451,26 @@ Osservazioni:
 L'API è sufficiente per l'export del §6.10: lo scrittore GLB scritto a mano non serve.
 
 ## Scostamenti dal piano
+
+### Levigatura della presa e gomma (motore)
+
+**Levigatura della presa** (`hold.json` → `shapeSmoothing`; si applica subito, `recon.ply` non viene riscritto; vale anche con "prese lucide" spento). Codice: `HoldsSplitter.Core/Smoothing/HoldSmoothing.cs` e, identico al bit, `web/src/holds/holdSmoothing.ts` (dati condivisi in `tests/shared/hold-smoothing-parity.json`; si rigenerano con `HOLDS_SPLITTER_WRITE_PARITY=1` solo se l'algoritmo cambia in entrambi).
+
+- Filtro: diffusione implicita con laplaciano cotangente (pesi negativi a 0) e masse di area; un passo S = (M + tL)⁻¹M, risultato H = 2S² − S⁴ = 1 − (1 − S²)², piatto al second'ordine sulle forme larghe e ripido sulle onde corte. t = 0,8477·(λc/2π)² dà risposta 1/2 alla scala λc. Gradiente coniugato con Jacobi, tolleranza relativa 10⁻⁷.
+- Potenziometro 0–100 → scala λc lineare a tratti: 1 → 1,5 mm (grana), 25 → 4, 50 → 8, 75 → 18, 100 → 40 mm (onde di qualche centimetro); 0 = spenta. Scelta per avere la grana nella prima metà della corsa e le onde larghe nell'ultima; oltre 40 mm la presa perde forma (prova a 60 mm: −11% di volume prima della correzione).
+- Spigoli, tacche e fori (sempre protetti): tensore medio delle normali dei triangoli entro un raggio, misura F = somma dei minori principali (0 su superfici lisce anche se rumorose, f(1 − f)·sin²α vicino a uno spigolo di angolo α). Due scale: 2 mm con la soglia della sensibilità (0,22 − 0,0021·s: predefinita 50 → circa 43°) e 6 mm con soglia fissa 60° (spigoli netti e fori, non disattivabile); gruppi sotto 12 vertici ignorati (rumore). I vertici riconosciuti restano fermi al bit. La fascia protetta attorno a uno spigolo a 90° è larga circa ±2–3 mm: lì la superficie non viene levigata.
+- Base e gonna (Z ≤ quota del taglio dell'ultima ricostruzione) ferme al bit; nessun vertice sotto Z = 0. Volume conservato: dopo il filtro i vertici liberi si spostano lungo la normale con un peso liscio (S applicato a "libero = 1") fino al volume iniziale (due passi).
+- Area facoltativa: tratti `leviga` (se ce n'è almeno uno si muove solo l'interno) e `proteggi` (interno fermo).
+- Misure (`smoothing` → `hold.metrics`): spostamento rms e massimo, vertici liberi/spigoli/base/area, volume prima, dopo il filtro e finale, iterazioni, avvertenza "forma regolare, non necessariamente vera".
+- Ordine di tutte le levigature: "liscia qui" e Taubin della ricostruzione nel worker (come prima), poi sulla mesh salvata la levigatura della presa e infine quella della zona lucida (che tiene fermo il grip al bit e rifinisce partendo dalla forma già regolare; nell'ordine inverso la levigatura della presa muoverebbe di nuovo il grip).
+- Chiavi: `PhotoTransfers.AppearanceKey` e `previewKey` (browser) ricevono `|leviga:<chiave>` / `-s<chiave>` solo se la levigatura è accesa: le prese che non la usano tengono le chiavi di sempre. `view.glb` resta la ricostruzione non levigata.
+
+**Gomma** (`hold.json` → `reconstruction.eraserStrokes`, messa a punto: vale con "Rigenera la presa"; differenze, "annulla le modifiche" e 422 come le altre). Tratti = spezzate di centri (mm, riferimento della presa) con raggio; volume = unione delle capsule (sfera con un centro solo). Id `g<n>` mai riusati (`eraserNextNumber`), punti arrotondati al centesimo di mm e compattati con Douglas–Peucker (tolleranza 5% del raggio). Limiti: raggio 0,3–30 mm, 300 tratti, 2.000 punti per tratto, 20.000 in tutto. Stessa regola in `BrushStrokes` (C#), `web/src/holds/strokes.ts` e `worker/holds_worker/eraser.py`. Per l'anteprima nel browser `eraserPreviewTriangles` (strokes.ts) toglie i triangoli toccati dai tratti e anche quelli della base (z = 0) sotto i tratti o vicini a ciò che si toglie, se in pianta non c'è più superficie sopra: approssima il restringimento dell'impronta che il worker fa davvero.
+
+- Worker, dopo il taglio e le componenti: tolti i triangoli con un vertice o il baricentro dentro un tratto (stessa regola dell'anteprima), poi i pezzi rimasti staccati dalla loro parte (si tiene il più grande, con avviso).
+- Impronta della base: parte da quella della scansione intera e perde le celle che stanno sotto un tratto o sotto un punto tolto e non hanno più dati della scansione entro 1 mm in pianta; i pezzi di base isolati sotto il 5% del più grande sono tolti. La stessa esclusione vale per l'impronta della zona lucida (la chiusura morfologica non la riporta dentro). Le forme dalla foto lavorano sulla scansione rimasta.
+- I bordi lasciati dalla gomma non contano come "bordi aperti". La richiusura (vertici lontani più di 1 mm dalla scansione rimasta ed entro 3 mm da un punto tolto: proprietà `erased`, attributo `_ERASED`) è voluta: non conta per la soglia della superficie ricostruita e diventa una nota.
+- `metrics.json` → `eraser`: `enabled`, `applied`, `strokes`, `removedPoints`, `removedAreaMm2`, `removedAreaRatio`, `removedVolumeMm3` (stima: volume sotto la parte tolta meno quello sotto la richiusura), `footprintBeforeMm2`, `footprintAfterMm2`, `detachedPieces`, `detachedAreaMm2`, `erasedVertexRatio`, `erasedSurfaceAreaRatio`, `reconstructedAreaRatioOutsideIntended`, `warnings` (parte grande oltre il 20% della superficie, pezzi staccati). Senza tratti: `{ "enabled": false }` e nient'altro cambia.
 
 ### Zona lucida come superficie tesa (`glossyFill`) e dettaglio della presa a pannelli
 

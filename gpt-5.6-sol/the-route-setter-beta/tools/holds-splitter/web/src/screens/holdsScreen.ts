@@ -1,5 +1,5 @@
 import { api } from '../api/client';
-import type { HoldDetail, HoldList, HoldStatus, HoldSummary, JobInfo, LocalCorrection, SessionDetail, ZonesInfo } from '../api/types';
+import type { HoldAppearance, HoldDetail, HoldList, HoldStatus, HoldSummary, JobInfo, LocalCorrection, SessionDetail, ZonesInfo } from '../api/types';
 import { errorText, escapeHtml, required, showMessage } from '../dom';
 import { formatNumber } from '../format';
 import {
@@ -37,12 +37,14 @@ import {
   zoneProposals,
   type PanelId,
 } from '../holds/refine';
-import { appearanceFromInfo, uploadMissingPreviews, uploadPreview } from '../holds/previews';
+import { appearanceFromInfo, mergeAppearance, needsServerAppearance, uploadMissingPreviews, uploadPreview } from '../holds/previews';
+import { savedHoldShape, type HoldShape } from '../holds/smoothingService';
 import {
   HoldViewer,
   applyColorMode,
   loadHoldModel,
   paintZoneColors,
+  setBaseShape,
   zoneData,
   type ColorMode,
   type TriangleHit,
@@ -72,9 +74,14 @@ import {
 } from '../holds/zones';
 import { JOB_FINISHED_EVENT, JOB_UPDATED_EVENT } from '../jobBar';
 import { routeHash } from '../router';
+import { modalOpen, type Modal } from '../ui/modal';
+import { openEraserModal } from './eraserModal';
+import type { ChangeKind, HoldModalContext } from './holdModals';
+import { openPhotoModal } from './photoModal';
+import { openSmoothModal } from './smoothModal';
 
 /** Strumento del clic sul modello. */
-type PickTool = 'none' | 'fill' | 'smooth';
+type PickTool = 'none' | 'fill';
 
 /** Strumento delle zone. */
 type ZoneTool = 'rotate' | 'fill' | 'brush';
@@ -175,10 +182,17 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
   let strength: SmoothingStrength = 'normale';
   let savedStrength: SmoothingStrength = 'normale';
 
+  // Levigatura della presa e colori dalla foto della presa mostrata, modale aperto.
+  /** Forma levigata della presa (si applica subito, come l'export); null = forma di recon.ply. */
+  let holdShape: HoldShape | null = null;
+  /** Aspetto finale del server (colori dalla foto), se la presa ha riporti di colore. */
+  let photoLook: HoldAppearance | null = null;
+  let activeModal: Modal | null = null;
+
   const glossyEnabled = () => Boolean(session?.session.user.hasGlossyHolds);
   const zonesDirty = () => Boolean(editor && (editor.dirty || smoothing !== savedSmoothing || strength !== savedStrength));
   /** Vero se il visualizzatore mostra la forma levigata (colore finale o zone, con levigatura). */
-  const smoothedShown = () => (mode === 'final' || mode === 'zones') && (currentAppearance()?.smoothing ?? 0) > 0;
+  const smoothedShown = () => (mode === 'final' || mode === 'zones') && ((currentAppearance()?.smoothing ?? 0) > 0 || Boolean(holdShape?.positionsM));
   const part = (selector: string) => detailBox.querySelector<HTMLElement>(selector);
 
   async function load(): Promise<void> {
@@ -301,15 +315,159 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
         </div>
         <p class="hint" data-pick-hint></p>
       </div>
+      <section class="hold-tools" data-hold-tools aria-label="Strumenti sul modello"></section>
       ${panelHtml('hold', open, '<div data-hold-body></div>')}
       ${panelHtml('shape', open, shapeBodyHtml(hold))}
       ${panelHtml('finish', open, finishBodyHtml(hold))}
       ${panelHtml('output', open, '<div data-output-body></div>')}`;
     renderShapeBar(hold);
+    renderTools(hold);
     renderHoldBody(hold);
     renderOutputBody(hold);
     renderCorrections();
     updateBusy();
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Strumenti sul modello: "Leviga", "Gomma", "Riporta dalla foto" (modali)
+
+  /**
+   * Riga dei tre strumenti sotto il visualizzatore: lavorano sul modello 3D e toccano sia la forma (messe a punto, con
+   * "Rigenera la presa") sia l'aspetto (subito), quindi stanno fuori dai pannelli "Forma" e "Finitura". Ogni pulsante
+   * riporta lo stato attuale in breve.
+   */
+  function renderTools(hold: HoldSummary): void {
+    const box = part('[data-hold-tools]');
+    if (!box) return;
+    const ready = hold.hasReconstruction && hold.upToDate;
+    const reason = ready ? '' : hold.hasReconstruction ? 'La presa va prima ricostruita di nuovo (regione cambiata).' : 'Presa non ancora ricostruita.';
+    const level = hold.shapeSmoothing?.level ?? 0;
+    const smoothParts = [
+      level > 0 ? `presa ${level} (~${formatNumber(hold.shapeSmoothing!.scaleMm, hold.shapeSmoothing!.scaleMm < 10 ? 1 : 0)} mm)` : 'presa spenta',
+      hold.settings?.smoothingIterations ? `ricostruzione ${hold.settings.smoothingIterations}` : '',
+      hold.zones?.used && hold.zones.glossySmoothingIterations ? `zona lucida ${hold.zones.glossySmoothingIterations}` : '',
+    ].filter(Boolean);
+    const strokes = hold.eraserStrokes ?? 0;
+    const transfers = hold.photoTransfers;
+    const transferCount = transfers ? transfers.zones + transfers.colors + transfers.shapes : 0;
+    const transferAlert = transfers && (transfers.staleColors.length > 0 || transfers.toReapply.length > 0);
+    box.innerHTML = `
+      <div class="tool-buttons">
+        <button type="button" data-open-modal="smooth" ${ready ? '' : 'disabled'} title="${escapeHtml(reason || 'Levigatura della presa (subito), della ricostruzione e "liscia qui" (con Rigenera), della zona lucida (subito).')}">
+          <strong>Leviga…</strong><span>${escapeHtml(smoothParts.join(' · '))}</span></button>
+        <button type="button" data-open-modal="eraser" ${ready ? '' : 'disabled'} title="${escapeHtml(reason || 'Cancella parti della scansione dipingendo sul modello (con Rigenera).')}">
+          <strong>Gomma…</strong><span>${strokes ? `${strokes} tratti` : 'nessun tratto'}</span></button>
+        <button type="button" data-open-modal="photo" ${ready ? '' : 'disabled'} data-alert="${transferAlert ? 'true' : 'false'}" title="${escapeHtml(reason || 'Zone, colori e forme tracciati sulle foto del pannello; gestione delle foto.')}">
+          <strong>Riporta dalla foto…</strong><span>${transferCount ? `${transferCount} riporti${transferAlert ? ' · da riapplicare' : ''}` : 'nessun riporto'}</span></button>
+      </div>
+      ${level > 0 && mode !== 'final' && mode !== 'zones' ? '<p class="hint">La levigatura della presa si vede in "Colore finale" (come nell\'anteprima e nell\'export).</p>' : ''}`;
+  }
+
+  /** Contesto dei modali della presa mostrata. */
+  function modalContext(hold: HoldSummary): HoldModalContext {
+    return {
+      sessionId,
+      hold,
+      glossyEnabled: glossyEnabled(),
+      zonesInfo,
+      zonesDirty: zonesDirty(),
+      busy: () => busy,
+      jobStarted: onJobStarted,
+      changed: (what) => afterModalChange(what),
+    };
+  }
+
+  function openToolModal(kind: string): void {
+    const hold = detail?.hold;
+    if (!hold || activeModal) return;
+    if (tool !== 'none' || zoneTool !== 'rotate') {
+      tool = 'none';
+      selectZoneTool('rotate');
+    }
+    const ctx = modalContext(hold);
+    const modal = kind === 'smooth' ? openSmoothModal(ctx) : kind === 'eraser' ? openEraserModal(ctx) : openPhotoModal(ctx);
+    activeModal = modal;
+    modal.onDispose(() => {
+      if (activeModal === modal) activeModal = null;
+    });
+  }
+
+  /**
+   * Dopo una modifica salvata in un modale: riepilogo aggiornato; se cambia ciò che si vede (forma levigata, zone,
+   * colori dalla foto) modello del dettaglio e anteprima rifatti senza toccare le zone non salvate.
+   */
+  async function afterModalChange(what: ChangeKind): Promise<HoldSummary | null> {
+    if (holdId == null) return null;
+    try {
+      list = await api.holds(sessionId);
+      const summary = list.holds.find((item) => item.id === holdId) ?? null;
+      if (!summary) {
+        renderGrid();
+        return null;
+      }
+      if (what === 'pending') {
+        corrections = summary.settings?.corrections.map((item) => ({ ...item, center: [...item.center] })) ?? corrections;
+        updateSummary(summary);
+        refreshShapeFields(summary);
+        renderCorrections();
+        return summary;
+      }
+      // Zone o aspetto rifatti nel modale (es. "Riapplica"): l'esito della rigenerazione con "da rifare" non vale più.
+      if (summary.zones?.state !== 'stale' && !summary.photoTransfers?.toReapply.length) rebuildOutcome = null;
+      updateSummary(summary);
+      corrections = summary.settings?.corrections.map((item) => ({ ...item, center: [...item.center] })) ?? corrections;
+      renderCorrections();
+      refreshShapeFields(summary);
+      const model = viewer?.loaded;
+      if (model) {
+        if (what === 'zones' || what === 'shape') await loadZones(summary);
+        await loadLook(summary);
+        applyMode();
+        if (!summary.hasPreview) {
+          await uploadPreview(sessionId, summary, model, previewAppearance(), shownShape());
+          applyMode();
+          list = await api.holds(sessionId);
+          const fresh = list.holds.find((item) => item.id === holdId);
+          if (fresh) {
+            updateSummary(fresh);
+            return fresh;
+          }
+        }
+      }
+      return summary;
+    } catch (error) {
+      showMessage(message, errorText(error), 'error');
+      return null;
+    }
+  }
+
+  /** Forma levigata della presa e colori dalla foto della presa mostrata (calcolati nel browser come l'export). */
+  async function loadLook(hold: HoldSummary): Promise<void> {
+    const model = viewer?.loaded;
+    if (!model) return;
+    try {
+      const [shape, look] = await Promise.all([
+        savedHoldShape(sessionId, hold),
+        needsServerAppearance(hold) ? api.appearance(sessionId, hold.id) : Promise.resolve(null),
+      ]);
+      holdShape = shape;
+      photoLook = look;
+    } catch (error) {
+      holdShape = null;
+      photoLook = null;
+      showMessage(message, `Levigatura o colori dalla foto non calcolati: ${errorText(error)}`, 'error');
+    }
+    setBaseShape(model, shownShape());
+  }
+
+  /** Forma levigata della presa mostrata (metri), o null. */
+  function shownShape(): Float32Array | null {
+    return holdShape?.positionsM ?? null;
+  }
+
+  /** Aspetto dell'anteprima e dell'export: zone salvate (se usate) più colori dalla foto. */
+  function previewAppearance(): ZoneAppearance | null {
+    return mergeAppearance(glossyEnabled() ? appearanceFromInfo(zonesInfo) : null, photoLook);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -423,9 +581,9 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
       <h4>Parametri</h4>
       <div class="row">
         <label title="Quota sotto la quale la scansione è scartata e la base ricostruita.">Altezza del taglio (mm) <input data-setting="cutHeightMm" inputmode="decimal" size="5" value="${settings ? formatNumber(settings.cutHeightMm, 1) : ''}" /></label>
-        <label title="Passate di levigatura di Taubin su tutta la presa (0 = nessuna).">Levigatura (iterazioni) <input data-setting="smoothingIterations" inputmode="numeric" size="4" value="${settings?.smoothingIterations ?? ''}" /></label>
         <label>Triangoli <input data-setting="targetTriangles" inputmode="numeric" size="7" value="${settings?.targetTriangles ?? ''}" /></label>
       </div>
+      <p class="hint">Levigatura della ricostruzione: ${settings?.smoothingIterations ?? '—'} iterazioni — si regola in <button type="button" class="link" data-open-modal="smooth">«Leviga…»</button>.</p>
       <h4>Zona lucida come superficie tesa</h4>
       <p class="hint">Dove la scansione della parte lucida è scarsa o incoerente, la ricostruzione la sostituisce con una superficie tesa tra i bordi ben scansionati.</p>
       <div class="row">
@@ -457,10 +615,10 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
       <div class="row" role="group" aria-label="Correzione con un clic sul modello">
         <button type="button" data-tool="none" aria-pressed="${tool === 'none'}">Ruota la vista</button>
         <button type="button" data-tool="fill" aria-pressed="${tool === 'fill'}">Riempi qui</button>
-        <button type="button" data-tool="smooth" aria-pressed="${tool === 'smooth'}">Liscia qui</button>
         <label>Raggio (mm) <input data-field="radius" inputmode="decimal" value="5" size="5" /></label>
       </div>
       <ol class="corrections" data-corrections></ol>
+      <p class="hint" data-smooth-corrections></p>
       <p class="hint">Per correggere il contorno della presa torna all'<a href="${identifyHash}">identificazione</a>: alla nuova
         "conferma e dividi" verranno estratte di nuovo solo le regioni cambiate.</p>`;
   }
@@ -474,7 +632,6 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     };
     if (settings) {
       set('[data-setting="cutHeightMm"]', formatNumber(settings.cutHeightMm, 1));
-      set('[data-setting="smoothingIterations"]', String(settings.smoothingIterations));
       set('[data-setting="targetTriangles"]', String(settings.targetTriangles));
     }
     const glossy = glossyFillValues(settings);
@@ -492,8 +649,15 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     if (box) {
       box.innerHTML =
         corrections
-          .map((item, index) => `<li>${escapeHtml(describeCorrection(item))} <button type="button" class="icon-button" data-remove="${index}" aria-label="Togli">×</button></li>`)
-          .join('') || '<li class="hint">Nessuna correzione.</li>';
+          .map((item, index) =>
+            item.mode === 'fill' ? `<li>${escapeHtml(describeCorrection(item))} <button type="button" class="icon-button" data-remove="${index}" aria-label="Togli">×</button></li>` : '',
+          )
+          .join('') || '<li class="hint">Nessuna correzione "riempi qui".</li>';
+    }
+    const smoothCount = corrections.filter((item) => item.mode !== 'fill').length;
+    const smoothNote = part('[data-smooth-corrections]');
+    if (smoothNote) {
+      smoothNote.innerHTML = `Correzioni "liscia qui": ${smoothCount} — si gestiscono in <button type="button" class="link" data-open-modal="smooth">«Leviga…»</button>.`;
     }
     viewer?.setCorrections(corrections);
     const hint = part('[data-pick-hint]');
@@ -506,7 +670,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
             ? `Finitura: trascina con il tasto sinistro per dipingere di ${zoneName}; tasto destro per ruotare. Ctrl+Z annulla.`
             : tool === 'none'
               ? 'Trascina per ruotare, rotella per lo zoom, tasto destro per spostare.'
-              : `Forma: clic sul modello per ${tool === 'fill' ? 'riempire' : 'lisciare'} in quel punto (raggio nel pannello "Forma"); vale dopo "Rigenera la presa".`;
+              : 'Forma: clic sul modello per riempire in quel punto (raggio nel pannello "Forma"); vale dopo "Rigenera la presa".';
     }
   }
 
@@ -550,16 +714,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           <button type="button" data-zone-action="swap">Inverti le zone</button>
           <button type="button" data-zone-action="undo" title="Ctrl+Z">Annulla</button>
         </div>
-        <h4>Levigatura della zona lucida</h4>
-        <div class="row">
-          <label title="Toglie la ruvidità della zona lucida senza rifare la ricostruzione: si salva con le zone e vale per anteprima ed export.">Passate (0–${MAX_GLOSSY_SMOOTHING})
-            <input data-zone-field="smoothing" inputmode="numeric" size="4" value="${smoothing}" /></label>
-          <label title="Normale: toglie la ruvidità fine e conserva il volume. Forte: appiattisce anche le ondulazioni larghe, ma arrotonda gli spigoli e sgonfia le parti bombate.">Intensità
-            <select data-zone-field="strength">
-              <option value="normale" ${strength === 'normale' ? 'selected' : ''}>normale (conserva il volume)</option>
-              <option value="forte" ${strength === 'forte' ? 'selected' : ''}>forte (appiattisce, arrotonda)</option>
-            </select></label>
-        </div>
+        <p class="hint" data-glossy-smoothing-note></p>
         <div class="row end">
           <button type="button" data-zone-action="delete">Rimuovi le zone</button>
           <button type="button" data-zone-action="discard">Scarta le modifiche</button>
@@ -569,9 +724,8 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
           <summary>Aiuto</summary>
           <p class="hint">Il riempimento si ferma agli spigoli vivi (oltre 25° tra le facce) e ai salti di colore oltre la tolleranza.
             Con il pennello il tasto sinistro dipinge, il destro ruota la vista. Le zone usano la ricostruzione attuale:
-            una nuova ricostruzione le rende non più valide. La levigatura muove solo i vertici interni alla zona lucida
-            (confine, grip e base restano fermi) e si vede in "Colore finale" e "Zone"; scansione e parti ricostruite
-            mostrano la forma della ricostruzione.</p>
+            una nuova ricostruzione le rende non più valide. La levigatura della zona lucida si regola in «Leviga…»: muove
+            solo i vertici interni alla zona lucida e si vede in "Colore finale" e "Zone".</p>
         </details>
       </div>`;
   }
@@ -590,7 +744,12 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
 
   /** Zone da mostrare nel colore finale e nella modalità "zone": modifiche non salvate comprese. */
   function currentAppearance(): ZoneAppearance | null {
-    if (!glossyEnabled() || !editor) return null;
+    // Senza zone in modifica: aspetto salvato (zone in uso e colori dalla foto), come l'export.
+    if (!glossyEnabled() || !editor) return mergeAppearance(null, photoLook);
+    if (!editor.dirty && photoLook) {
+      const saved = appearanceFromInfo(zonesInfo);
+      return mergeAppearance(saved ? { ...saved, smoothing, strength } : null, photoLook);
+    }
     const model = viewer?.loaded;
     if (!editor.dirty) {
       const saved = appearanceFromInfo(zonesInfo);
@@ -609,6 +768,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     if (!model) return;
     applyColorMode(model, mode, detail?.hold?.finalColorLinear, currentAppearance());
     viewer!.requestRender();
+    if (detail?.hold) renderTools(detail.hold);
   }
 
   function setMode(next: ColorMode): void {
@@ -660,14 +820,14 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     if (editor) {
       const state = viewer?.loaded ? zoneData(viewer.loaded) : null;
       if (state) lines.push(`Quote d'area: ${describeFractions(zoneFractions(editor.labels, state.data.areas))}.`);
-      if (smoothing > 0 || savedSmoothing > 0) {
-        const changed = smoothing !== savedSmoothing || strength !== savedStrength;
-        lines.push(`Levigatura della zona lucida: ${smoothing} passate, ${strength}${changed ? ` (salvata: ${savedSmoothing} passate, ${savedStrength})` : ''}.`);
-      }
       if (zonesDirty()) lines.push('<strong>Modifiche non salvate.</strong>');
     }
     if (zoneNote) lines.push(escapeHtml(zoneNote));
     box.innerHTML = lines.join(' ');
+    const smoothingNote = part('[data-glossy-smoothing-note]');
+    if (smoothingNote) {
+      smoothingNote.innerHTML = `Levigatura della zona lucida: ${savedSmoothing > 0 ? `${savedSmoothing} passate, ${savedStrength}` : 'nessuna'} — si regola in <button type="button" class="link" data-open-modal="smooth">«Leviga…»</button> (con le zone salvate).`;
+    }
     const undo = detailBox.querySelector<HTMLButtonElement>('[data-zone-action="undo"]');
     if (undo) undo.disabled = busy || !editor || editor.undoDepth === 0;
     for (const name of ['save', 'discard']) {
@@ -891,7 +1051,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
   async function refreshAfterZonesChange(hold: HoldSummary, model?: Parameters<typeof uploadPreview>[2]): Promise<void> {
     renderZonesStatus();
     if (model) {
-      await uploadPreview(sessionId, hold, model, appearanceFromInfo(zonesInfo));
+      await uploadPreview(sessionId, hold, model, previewAppearance(), shownShape());
       applyMode();
     }
     list = await api.holds(sessionId);
@@ -956,7 +1116,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     const model = viewer?.loaded;
     if (!hold || !model) return;
     try {
-      await uploadPreview(sessionId, hold, model, glossyEnabled() ? appearanceFromInfo(zonesInfo) : null);
+      await uploadPreview(sessionId, hold, model, previewAppearance(), shownShape());
       applyMode();
       list = await api.holds(sessionId);
       const summary = list.holds.find((item) => item.id === hold.id);
@@ -981,13 +1141,18 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
       viewer.setPaintMode(glossyEnabled() && zoneTool === 'brush');
       viewer.show(model);
       if (mode === 'zones' && !glossyEnabled()) mode = 'scan';
+      holdShape = null;
+      photoLook = null;
+      await loadLook(hold);
+      if (disposed || viewer?.loaded !== model) return;
       applyMode();
       viewer.setCorrections(corrections);
       loadedVersion = hold.version;
       await loadZones(hold);
       if (!hold.hasPreview && !busy) {
-        // Anteprima della ricostruzione attuale (con le zone salvate, se usate): serve alla miniatura e all'export.
-        await uploadPreview(sessionId, hold, model, glossyEnabled() ? appearanceFromInfo(zonesInfo) : null);
+        // Anteprima della ricostruzione attuale (levigatura della presa, zone salvate e colori dalla foto): serve alla
+        // miniatura e all'export.
+        await uploadPreview(sessionId, hold, model, previewAppearance(), shownShape());
         applyMode();
         list = await api.holds(sessionId);
         const summary = list.holds.find((item) => item.id === hold.id);
@@ -1063,7 +1228,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     if (holdId == null || !hold?.settings) return false;
     const read = (selector: string) => detailBox.querySelector<HTMLInputElement | HTMLSelectElement>(selector)?.value ?? '';
     const settings = settingsPatch(
-      { cutHeightMm: read('[data-setting="cutHeightMm"]'), smoothingIterations: read('[data-setting="smoothingIterations"]'), targetTriangles: read('[data-setting="targetTriangles"]') },
+      { cutHeightMm: read('[data-setting="cutHeightMm"]'), smoothingIterations: String(hold.settings.smoothingIterations), targetTriangles: read('[data-setting="targetTriangles"]') },
       hold.settings,
     );
     if (!settings.ok) {
@@ -1190,6 +1355,11 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
       // Le correzioni locali si riferiscono alla forma di recon.ply: niente forma levigata mentre si indicano.
       if (tool !== 'none' && smoothedShown()) setMode('scan');
       renderCorrections();
+      return;
+    }
+    const modalButton = target.closest<HTMLButtonElement>('[data-open-modal]');
+    if (modalButton) {
+      openToolModal(modalButton.dataset.openModal ?? '');
       return;
     }
     const zoneToolButton = target.closest<HTMLButtonElement>('[data-zone-tool]');
@@ -1350,7 +1520,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
     if (detail?.hold) renderShapeBar(detail.hold);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || !editor || !glossyEnabled()) return;
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || !editor || !glossyEnabled() || modalOpen()) return;
     const element = event.target as HTMLElement | null;
     if (element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT')) return;
     event.preventDefault();
@@ -1367,6 +1537,7 @@ export function showHoldsScreen(root: HTMLElement, sessionId: string, holdId: nu
   void load();
   return () => {
     disposed = true;
+    activeModal?.close(true);
     window.removeEventListener(JOB_FINISHED_EVENT, onJobFinished);
     window.removeEventListener(JOB_UPDATED_EVENT, onJobUpdated);
     window.removeEventListener('keydown', onKeyDown);

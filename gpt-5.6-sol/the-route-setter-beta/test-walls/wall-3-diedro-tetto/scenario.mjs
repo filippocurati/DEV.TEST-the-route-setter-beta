@@ -1,5 +1,6 @@
 // Scenario "diedro con tetto": un tracciatore costruisce due vie su una parete nuova e le mette a punto.
 // Uso (da test-walls):  $env:TRS_API_DIR = '<cartella backend pubblicato>';  node .\wall-3-diedro-tetto\scenario.mjs
+//       TRS_DRY=1 node scenario.mjs   -> genera solo parete e prese e stampa la geometria.
 // Porte: frontend 5193, backend 5093. Rieseguibile da zero, deterministico (seed prese 303).
 import { existsSync, readFileSync, rmSync, appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -39,6 +40,11 @@ const holds = generateHolds(root, {
   seed: 303,
   types: ['jug', 'crimp', 'sloper', 'pinch', 'pocket', 'foot', 'macro', 'blob', 'rail', 'flat', 'horn', 'dual', 'duotex', 'foot', 'foot', 'jug', 'crimp', 'sloper', 'foot', 'jug'],
 });
+if (process.env.TRS_DRY) { // solo parete e prese: stampa la geometria ed esce senza avviare lo stack
+  console.log('bounds', wall.bounds, 'warnings', wall.warnings);
+  for (const face of wall.faces) console.log(face.id.padEnd(14), face.kind.padEnd(12), 'tilt', String(face.tiltDeg).padStart(7), 'area', face.area.toFixed(2));
+  process.exit(0);
+}
 const typeOf = (id) => holds.find((hold) => hold.id === id)?.type;
 const report = createReport({ root, scenario: 'wall-3-diedro-tetto', wall, holds });
 const F = (id) => wall.face(id);

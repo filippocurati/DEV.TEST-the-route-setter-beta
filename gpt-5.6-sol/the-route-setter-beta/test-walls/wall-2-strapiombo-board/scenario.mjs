@@ -1,5 +1,6 @@
-// Parete 2: strapiombo tipo training board (kicker + 40 gradi + fascia sommitale + 3 volumi).
+// Parete 2: strapiombo tipo training board (kicker + 40 gradi + fascia 15 gradi + 3 volumi, poi parete da via fino a 15 m).
 // Uso:  $env:TRS_API_DIR = '...'; node scenario.mjs      (porte 5192/5092)
+//       TRS_DRY=1 node scenario.mjs   -> genera solo parete e prese e stampa la geometria.
 import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,14 +23,20 @@ const BACKEND = 5092;
 //    (moonclimbing.com "How to build a MoonBoard v2.2"; eu.moonclimbing.com/choose-your-moonboard).
 //  - Kilter Board 12x12: pannello 12 x 12 ft (3.66 x 3.66 m) + kickboard esposto 1.5-3 ft (0.46-0.91 m),
 //    telaio regolabile 0-70 gradi (settercloset.com/pages/kb-board-sizes; kiltergrips.com/pages/the-kilter-board).
-// Qui: largo 3.6 m (Kilter), kicker verticale 0.40 m (MoonBoard), board 3.4 m a 40 gradi, fascia sommitale 0.5 m a 15 gradi.
+// Qui: largo 3.6 m (Kilter), kicker verticale 0.40 m (MoonBoard), board 3.4 m a 40 gradi, fascia 0.5 m a 15 gradi;
+// sopra, fino a 15 m, una parete da via: 10 gradi di strapiombo fino a 9 m, poi verticale.
+const WALL_TOP = 15;
+const BAND_TILT = (deg) => Math.cos((deg * Math.PI) / 180);
+const BOARD_TOP = 0.4 + 3.4 * BAND_TILT(40) + 0.5 * BAND_TILT(15); // quota della fascia B/2
 const wall = writeWall(root, {
   name: 'wall-2-strapiombo-board',
   columns: [{
     id: 'B', width: 3.6, bands: [
       { height: 0.4, tilt: 0, color: '#6f7780' },   // B/0 kicker
       { height: 3.4, tilt: 40, color: '#a3927c' },  // B/1 board 40 gradi
-      { height: 0.5, tilt: 15, color: '#7f9c8a' },  // B/2 fascia sommitale
+      { height: 0.5, tilt: 15, color: '#7f9c8a' },  // B/2 fascia sopra la board
+      { height: (9 - BOARD_TOP) / BAND_TILT(10), tilt: 10, color: '#8d99a6' }, // B/3 strapiombo 10 gradi fino a 9 m
+      { height: WALL_TOP - 9, tilt: 0, color: '#9a86a8' },                      // B/4 verticale fino alla sommita
     ],
   }],
   volumes: [
@@ -48,6 +55,11 @@ const holds = generateHolds(root, {
   types: ['foot', 'foot', 'foot', 'foot', 'jug', 'jug', 'crimp', 'crimp', 'sloper', 'pinch',
     'pocket', 'macro', 'blob', 'rail', 'flat', 'horn', 'dual', 'duotex', 'sloper', 'pinch'],
 });
+if (process.env.TRS_DRY) { // solo parete e prese: stampa la geometria ed esce senza avviare lo stack
+  console.log('bounds', wall.bounds, 'warnings', wall.warnings);
+  for (const face of wall.faces) console.log(face.id.padEnd(14), face.kind.padEnd(12), 'tilt', String(face.tiltDeg).padStart(7), 'area', face.area.toFixed(2));
+  process.exit(0);
+}
 const report = createReport({ root, scenario: 'wall-2-strapiombo-board', wall, holds });
 report.note('Fonti proporzioni: MoonBoard 40° = 2440 × 3174 mm, kickboard 370 mm (https://moonclimbing.com/media/moonboard-pdf/How-to-build-a-MoonBoard_v2.2.pdf, https://eu.moonclimbing.com/choose-your-moonboard); Kilter Board 12x12 = 3,66 × 3,66 m + kickboard 0,46–0,91 m, 0–70° (https://settercloset.com/pages/kb-board-sizes, https://kiltergrips.com/pages/the-kilter-board). Parete di test: 3,6 m di larghezza, kicker 0,40 m verticale, pannello 3,4 m a 40°, fascia 0,5 m a 15°, 3 volumi (cuneo 0,9×0,8×0,35; piramide 1,0×1,0×0,4; prisma 1,1×0,6×0,45).');
 report.note(`Facce parete: ${wall.faces.map((face) => `${face.id} (${face.kind}, tilt ${face.tiltDeg}°, ${face.area.toFixed(2)} m²)`).join('; ')}`);
@@ -183,7 +195,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     await place('Hold18', F('P/1').at(), { fallback: F('B/1').at(0.95, 0.75) });
     await place('Hold15', F('B/1').at(0.50, 0.62));                       // piatta 4-6 mm
     await place('Hold20', F('B/1').at(0.75, 0.90));
-    await place('Hold13', F('B/2').at(0.70, 0.90), { distance: 2 });      // a 5 cm dal bordo superiore della parete
+    await place('Hold13', F('B/2').at(0.70, 0.90), { distance: 2 });      // a 5 cm dal bordo superiore della fascia B/2
     await view(add(F('B/1').at(0.72, 0.5).point, scale(nBoard, 0.5)), add(nBoard, [-0.25, 0, 0]), 4, 'insieme problema B');
     await shot('problema-B', 'Problema B (metà destra) completo');
     await view(boardCenter, nBoard, 5.5, 'insieme dal basso');
@@ -230,7 +242,7 @@ await withStack({ root, frontendPort: FRONTEND, backendPort: BACKEND }, async (s
     const edge = report.add(await sim.moveStep('Hold8', 'up', 30), { faceId: 'P/2', label: 'click fino al bordo della faccia del volume' });
     report.note(`Click "su" di Hold8 sulla faccia P/2: applicati ${edge.detail.applied}/30, esito ${edge.reason ?? 'ok'} (${edge.detail.message ?? ''}) ${JSON.stringify(edge.detail.poseDiagnostic ?? {})}`);
     await shot('volume-bordo', 'Hold8 (crimp) spinto a click verso il bordo della faccia alta della piramide');
-    // 3f. Listello: dalla fascia sommitale al labbro convesso 40°/15°.
+    // 3f. Listello: dalla fascia B/2 al labbro convesso 40°/15°.
     report.add(await sim.focusHold('Hold14', { distance: 2 }));
     const lip = report.add(await sim.moveDragFree('Hold14', F('B/1').at(0.3, 0.995)), { faceId: 'B/1', label: 'drag sul labbro convesso' });
     report.note(`Listello sul labbro convesso 40°/15°: ${lip.ok ? 'accettato' : lip.reason} ${JSON.stringify(lip.detail)}`);

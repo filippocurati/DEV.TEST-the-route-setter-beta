@@ -2,6 +2,7 @@
 // Uso (PowerShell, dalla cartella test-walls):
 //   $env:TRS_API_DIR = '<cartella backend pubblicato>'
 //   node .\wall-4-prua-macro\scenario.mjs        (porte 5194/5094, rieseguibile da zero)
+//   $env:TRS_DRY = 1; node .\wall-4-prua-macro\scenario.mjs   -> genera solo parete e prese e stampa la geometria.
 import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +23,11 @@ const BACKEND_PORT = 5094;
 // 1. Parete e prese ---------------------------------------------------------------------------------------------
 const wall = writeWall(root, prowSpec());
 const holds = generateHolds(root, { seed: 404, types: HOLD_TYPES_404 });
+if (process.env.TRS_DRY) { // solo parete e prese: stampa la geometria ed esce senza avviare lo stack
+  console.log('bounds', wall.bounds, 'warnings', wall.warnings);
+  for (const face of wall.faces) console.log(face.id.padEnd(14), face.kind.padEnd(12), 'tilt', String(face.tiltDeg).padStart(7), 'area', face.area.toFixed(2));
+  process.exit(0);
+}
 const holdOf = (id) => holds.find((hold) => hold.id === id);
 const report = createReport({ root, scenario: 'wall-4-prua-macro', wall, holds });
 report.note(`Parete: ${wall.faces.filter((face) => face.kind === 'panel').map((face) => `${face.id} tilt ${face.tiltDeg}° n=[${roundVec(face.normal, 2)}]`).join('; ')}`);

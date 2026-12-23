@@ -43,7 +43,43 @@ public interface IReconstructionWorker
 public sealed class PythonWorkerLauncher(ToolPaths paths) : IReconstructionWorker
 {
     /// <inheritdoc />
-    public async Task<WorkerResult> RunAsync(WorkerRequest request, IProgress<PipelineProgress>? progress, CancellationToken cancellationToken)
+    public Task<WorkerResult> RunAsync(WorkerRequest request, IProgress<PipelineProgress>? progress, CancellationToken cancellationToken) =>
+        PythonProcess.RunAsync(
+            paths,
+            [
+                "reconstruct",
+                "--input", Path.GetFullPath(request.InputPly),
+                "--params", Path.GetFullPath(request.ParamsJson),
+                "--output", Path.GetFullPath(request.OutputPly),
+                "--metrics", Path.GetFullPath(request.MetricsJson),
+            ],
+            request.Timeout,
+            "ricostruzione",
+            progress,
+            cancellationToken);
+
+    /// <summary>
+    /// Interpreta una riga di avanzamento del worker: <c>{"progress": 0.5, "message": "..."}</c>.
+    /// </summary>
+    public static bool TryParseProgress(string line, out double fraction, out string message) =>
+        PythonProcess.TryParseProgress(line, out fraction, out message);
+}
+
+/// <summary>
+/// Esecuzione di un comando del worker Python (<c>python -m holds_worker &lt;comando&gt; ...</c>): Python di <c>.venv</c>,
+/// cartella <c>worker/</c>, standard output e standard error in UTF-8, avanzamento dalle righe JSON, tempo massimo e
+/// annullamento (il processo e i suoi figli vengono terminati).
+/// </summary>
+public static class PythonProcess
+{
+    /// <summary>Esegue il comando con gli argomenti indicati (dopo <c>-m holds_worker</c>).</summary>
+    public static async Task<WorkerResult> RunAsync(
+        ToolPaths paths,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeoutValue,
+        string stage,
+        IProgress<PipelineProgress>? progress,
+        CancellationToken cancellationToken)
     {
         if (!File.Exists(paths.PythonPath))
         {
@@ -68,14 +104,9 @@ public sealed class PythonWorkerLauncher(ToolPaths paths) : IReconstructionWorke
             StandardOutputEncoding = new UTF8Encoding(false),
             StandardErrorEncoding = new UTF8Encoding(false),
         };
-        foreach (var argument in new[]
-                 {
-                     "-m", "holds_worker", "reconstruct",
-                     "--input", Path.GetFullPath(request.InputPly),
-                     "--params", Path.GetFullPath(request.ParamsJson),
-                     "--output", Path.GetFullPath(request.OutputPly),
-                     "--metrics", Path.GetFullPath(request.MetricsJson),
-                 })
+        start.ArgumentList.Add("-m");
+        start.ArgumentList.Add("holds_worker");
+        foreach (var argument in arguments)
         {
             start.ArgumentList.Add(argument);
         }
@@ -96,7 +127,7 @@ public sealed class PythonWorkerLauncher(ToolPaths paths) : IReconstructionWorke
 
             if (TryParseProgress(args.Data, out var fraction, out var message))
             {
-                progress?.Report(new PipelineProgress("ricostruzione", fraction, message));
+                progress?.Report(new PipelineProgress(stage, fraction, message));
             }
         };
         process.ErrorDataReceived += (_, args) =>
@@ -122,7 +153,7 @@ public sealed class PythonWorkerLauncher(ToolPaths paths) : IReconstructionWorke
 
         double peakBytes = 0;
         var timedOut = false;
-        using var timeout = new CancellationTokenSource(request.Timeout);
+        using var timeout = new CancellationTokenSource(timeoutValue);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
@@ -169,7 +200,7 @@ public sealed class PythonWorkerLauncher(ToolPaths paths) : IReconstructionWorke
         if (timedOut)
         {
             tail = string.Format(ItalianNumbers.Format, "Tempo massimo di {0:0.#} minuti scaduto: processo terminato.{1}{2}",
-                request.Timeout.TotalMinutes, Environment.NewLine, tail);
+                timeoutValue.TotalMinutes, Environment.NewLine, tail);
         }
 
         return new WorkerResult(exitCode, timedOut, stopwatch.Elapsed, peakBytes / (1024 * 1024), tail.Trim());

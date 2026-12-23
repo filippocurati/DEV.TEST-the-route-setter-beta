@@ -9,6 +9,13 @@ Contratto con il processo C# (§6.8 del piano):
   (``{"progress": <0..1>, "message": "..."}``);
 - codice di uscita 0 se le verifiche passano, 2 se la mesh è stata scritta ma una
   verifica fallisce (dettagli in ``metrics.json``), altro valore per errori.
+
+Comandi delle foto del pannello (stesso formato dell'avanzamento; codice 0 riuscito, 1 errore con il messaggio su
+standard error):
+
+    <python> -m holds_worker photos-import --input <foto> --preview <anteprima.jpg> --result <info.json>
+    <python> -m holds_worker photos-align --request <richiesta.json> --result <esito.json>
+    <python> -m holds_worker photos-transfer --request <richiesta.json> --result <esito.json>
 """
 
 from __future__ import annotations
@@ -58,6 +65,28 @@ def build_parser() -> argparse.ArgumentParser:
     reconstruct.add_argument("--metrics", required=True, type=Path, metavar="metrics.json",
                              help="verifiche e metriche di qualità da scrivere")
     reconstruct.set_defaults(handler=_run_reconstruct)
+
+    photo_import = subcommands.add_parser(
+        "photos-import", help="legge una foto del pannello: dimensioni, EXIF, anteprima ridotta",
+        description="Legge una foto (JPEG o PNG), scrive l'anteprima ridotta e un JSON con dimensioni ed EXIF.")
+    photo_import.add_argument("--input", required=True, type=Path, help="foto originale")
+    photo_import.add_argument("--preview", required=True, type=Path, help="anteprima JPEG da scrivere")
+    photo_import.add_argument("--result", required=True, type=Path, help="JSON con dimensioni ed EXIF da scrivere")
+    photo_import.set_defaults(handler=_run_photo_import)
+
+    photo_align = subcommands.add_parser(
+        "photos-align", help="allinea le foto al modello della sessione",
+        description="Allinea le foto indicate nella richiesta (automatico o con punti manuali) e scrive camere ed errori.")
+    photo_align.add_argument("--request", required=True, type=Path, help="richiesta JSON")
+    photo_align.add_argument("--result", required=True, type=Path, help="esito JSON da scrivere")
+    photo_align.set_defaults(handler=_run_photo_align)
+
+    photo_transfer = subcommands.add_parser(
+        "photos-transfer", help="riporti dalla foto: triangoli sotto un contorno e colore campionato",
+        description="Per ogni riporto della richiesta calcola i triangoli visibili sotto il contorno e, se chiesto, il colore.")
+    photo_transfer.add_argument("--request", required=True, type=Path, help="richiesta JSON")
+    photo_transfer.add_argument("--result", required=True, type=Path, help="esito JSON da scrivere")
+    photo_transfer.set_defaults(handler=_run_photo_transfer)
     return parser
 
 
@@ -81,6 +110,71 @@ def _run_reconstruct(args: argparse.Namespace) -> int:
         print(f"Errore di ricostruzione: {error}", file=sys.stderr)
         return EXIT_ERROR
     return EXIT_OK if metrics["checksPassed"] else EXIT_CHECKS_FAILED
+
+
+def _write_json(path: Path, data: dict) -> None:
+    temporary = Path(str(path) + ".tmp")
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False, indent=1)
+    temporary.replace(path)
+
+
+def _read_request(path: Path) -> dict:
+    if not path.is_file():
+        raise ValueError(f"richiesta non trovata: {path}")
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _run_photo_import(args: argparse.Namespace) -> int:
+    """Dimensioni (dopo l'orientamento EXIF), EXIF utili, focale in pixel e anteprima ridotta."""
+    import cv2
+
+    from holds_worker.exif import focal_length_pixels, read_exif
+    from holds_worker.photos import PREVIEW_LONG_SIDE, read_image, write_jpeg
+
+    try:
+        image = read_image(args.input)
+        height, width = image.shape[:2]
+        exif = read_exif(args.input)
+        focal, source = focal_length_pixels(exif, width, height)
+        scale = min(1.0, PREVIEW_LONG_SIDE / max(width, height))
+        preview = image if scale == 1.0 else cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        write_jpeg(args.preview, preview)
+        report_progress(1.0, f"Foto letta: {width}×{height}")
+        _write_json(args.result, {
+            "width": int(width), "height": int(height),
+            "previewWidth": int(preview.shape[1]), "previewHeight": int(preview.shape[0]),
+            "exif": exif, "focalPx": None if focal is None else round(float(focal), 3), "focalSource": source,
+        })
+    except (ValueError, OSError) as error:
+        print(f"Foto non valida: {error}", file=sys.stderr)
+        return EXIT_ERROR
+    return EXIT_OK
+
+
+def _run_photo_align(args: argparse.Namespace) -> int:
+    from holds_worker.photoalign import AlignmentError, align_photos
+
+    try:
+        result = align_photos(_read_request(args.request), report_progress)
+        _write_json(args.result, result)
+    except (AlignmentError, ValueError, KeyError, OSError) as error:
+        print(f"Errore di allineamento: {error}", file=sys.stderr)
+        return EXIT_ERROR
+    return EXIT_OK
+
+
+def _run_photo_transfer(args: argparse.Namespace) -> int:
+    from holds_worker.photoproject import run_transfers
+
+    try:
+        result = run_transfers(_read_request(args.request), report_progress)
+        _write_json(args.result, result)
+    except (ValueError, KeyError, OSError) as error:
+        print(f"Errore dei riporti dalla foto: {error}", file=sys.stderr)
+        return EXIT_ERROR
+    return EXIT_OK
 
 
 def main(argv: Sequence[str] | None = None) -> int:

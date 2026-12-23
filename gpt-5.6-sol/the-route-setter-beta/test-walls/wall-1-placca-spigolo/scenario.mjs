@@ -1,4 +1,4 @@
-// Parete 1: PLACCA APPOGGIATA + VERTICALE CON SPIGOLO, 3 volumi grandi, 20 prese (seed 101).
+// Parete 1: PLACCA APPOGGIATA + VERTICALE CON SPIGOLO, alta 15 m (sopra 3.9 m leggero strapiombo), 3 volumi grandi, 20 prese (seed 101).
 // Uso:  $env:TRS_API_DIR = '...\api-publish' ; node scenario.mjs      (porte 5191/5091)
 //       TRS_DRY=1 node scenario.mjs   -> genera solo parete e prese e stampa la geometria.
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,9 +29,12 @@ const SLAB_WIDTH = 2.2;        // larghezza al piede della placca
 const VERT_WIDTH = 1.9;        // larghezza al piede del pannello verticale
 const TURN = -50;              // gradi in pianta: spigolo convesso (il pannello destro scappa indietro)
 const Y1 = 2.3;                // quota del cambio di pendenza
-const Y2 = 3.9;                // quota della sommita
-const SLAB_TILT = [-10, -4];   // placca: appoggio 10 gradi sotto, 4 gradi sopra
-const VERT_TILT = [0, 5];      // destra: verticale sotto, leggero strapiombo 5 gradi sopra
+const Y2 = 3.9;                // quota del bordo alto della placca (sopra prosegue fino a 15 m)
+const Y3 = 15;                 // sommita della parete
+const SLAB_TILT = [-10, -4, 6.5]; // placca: appoggio 10 gradi sotto, 4 gradi sopra; oltre Y2 strapiombo 6.5 gradi
+const VERT_TILT = [0, 5, 10];     // destra: verticale sotto, 5 gradi sopra; oltre Y2 strapiombo 10 gradi
+// Oltre Y2 le pendenze sono scelte perche lo spigolo resti quasi verticale in pianta (tan 6.5 ~ cos 50 * tan 10):
+// la larghezza delle due facce resta circa quella che hanno a Y2.
 
 const heading = [Math.cos(rad(TURN)), 0, Math.sin(rad(TURN))];
 const outward = [-Math.sin(rad(TURN)), 0, Math.cos(rad(TURN))];
@@ -48,6 +51,12 @@ const t2 = (Y2 - Y1) / Math.cos(rad(VERT_TILT[1]));
 const s2 = ((z2 - z1) - t2 * upRight[2]) / heading[2];
 const A2 = add(add(A1, mul(heading, s2)), mul(upRight, t2));
 const R2 = add(R1, mul(upRight, t2));
+const z3 = z2 + Math.tan(rad(SLAB_TILT[2])) * (Y3 - Y2);
+const upRight3 = add(mul([0, 1, 0], Math.cos(rad(VERT_TILT[2]))), mul(outward, Math.sin(rad(VERT_TILT[2]))));
+const t3 = (Y3 - Y2) / Math.cos(rad(VERT_TILT[2]));
+const s3 = ((z3 - z2) - t3 * upRight3[2]) / heading[2];
+const A3 = add(add(A2, mul(heading, s3)), mul(upRight3, t3));
+const R3 = add(R2, mul(upRight3, t3));
 
 const wall = writeWall(root, {
   name: 'wall-1-placca-spigolo',
@@ -56,6 +65,8 @@ const wall = writeWall(root, {
     { id: 'PLACCA-ALTA', vertices: [[0, Y1, z1], A1, A2, [0, Y2, z2]], color: '#b3a58c' },
     { id: 'VERT-BASSO', vertices: [A0, R0, R1, A1], color: '#86a394' },
     { id: 'VERT-ALTO', vertices: [A1, R1, R2, A2], color: '#a590b3' },
+    { id: 'PLACCA-SOMMITA', vertices: [[0, Y2, z2], A2, A3, [0, Y3, z3]], color: '#8d99a6' },
+    { id: 'VERT-SOMMITA', vertices: [A2, R2, R3, A3], color: '#a3927c' },
   ],
   volumes: [
     // Piramide grande (rif. Nicros "Large Pyramid" 36x36x12 in = 0.91x0.91x0.30 m) sulla placca bassa.
@@ -266,7 +277,7 @@ await withStack({ root, frontendPort: FRONTEND_PORT, backendPort: BACKEND_PORT }
     await overlayCheck('macro Hold7, modalita Sposta');
     await rec(await sim.focusHold('Hold9', { distance: 1.6 }));
     await rec(await sim.rotateDrag('Hold9', -30));
-    await rec(await sim.moveStep('Hold9', 'up', 15), { label: 'listello a click verso il bordo alto della parete', faceId: 'PLACCA-ALTA', expected: true });
+    await rec(await sim.moveStep('Hold9', 'up', 15), { label: 'listello a click verso il bordo alto della placca', faceId: 'PLACCA-ALTA', expected: true });
     await shot('listello-bordo-alto', 'Listello spinto a click fino al bordo alto: meta presa oltre il bordo');
     await poseNote('Hold9', `Bordo alto della placca a y=${Y2}`);
     await rec(await sim.moveStep('Hold9', 'down', 9));

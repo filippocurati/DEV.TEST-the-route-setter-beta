@@ -1,6 +1,7 @@
 import { api } from '../api/client';
-import type { HoldSummary, ZonesInfo } from '../api/types';
-import { loadHoldModel, renderPreview, type LoadedHold, type ZoneAppearance } from './viewer';
+import type { HoldAppearance, HoldSummary, ZonesInfo } from '../api/types';
+import { savedHoldShape } from './smoothingService';
+import { loadHoldModel, renderPreview, setBaseShape, type FinalMaterialSpec, type LoadedHold, type ZoneAppearance } from './viewer';
 import type { ZoneMaterialSpec } from './zones';
 
 /**
@@ -20,13 +21,56 @@ export function appearanceFromInfo(info: ZonesInfo | null | undefined): ZoneAppe
 }
 
 /**
- * Genera nel browser l'anteprima di una presa (PNG 1280×720, fondo trasparente) e la invia al server, che la
- * controlla e la conserva come <code>preview.png</code>. Se il modello è già caricato lo riusa. Con le zone in uso
- * l'anteprima mostra grip e lucido come l'export; se <code>zones</code> non è indicato le legge dal server.
+ * Unisce alle zone l'aspetto finale del server (<code>GET …/appearance</code>: materiali delle zone con i colori dalla
+ * foto e materiali in più sui triangoli scelti). Senza zone le etichette sono tutte grip. Null se l'aspetto del server
+ * non ha materiali.
  */
-export async function uploadPreview(sessionId: string, hold: HoldSummary, model?: LoadedHold, zones?: ZoneAppearance | null): Promise<number> {
+export function mergeAppearance(zones: ZoneAppearance | null, look: HoldAppearance | null): ZoneAppearance | null {
+  if (!look || look.materials.length === 0) return zones;
+  const finalMaterials: FinalMaterialSpec[] = look.materials.map((material) => ({
+    id: material.id,
+    name: material.name,
+    color: [material.baseColorLinear[0], material.baseColorLinear[1], material.baseColorLinear[2]],
+    roughness: material.roughness,
+  }));
+  const triangleMaterial = look.triangleMaterial ?? new Array<number>(look.triangleCount).fill(look.materials[0].id);
+  return {
+    labels: zones?.labels ?? new Array<number>(look.triangleCount).fill(0),
+    materials: zones?.materials ?? [],
+    smoothing: zones?.smoothing ?? 0,
+    strength: zones?.strength ?? 'normale',
+    triangleMaterial,
+    finalMaterials,
+  };
+}
+
+/** Vero se l'aspetto finale della presa dipende dai riporti di colore dalla foto (serve <code>GET …/appearance</code>). */
+export function needsServerAppearance(hold: Pick<HoldSummary, 'photoTransfers'>): boolean {
+  return (hold.photoTransfers?.colors ?? 0) > 0;
+}
+
+/**
+ * Aspetto finale come nell'export: zone in uso (da <code>zones</code>, o lette dal server) più i colori dalla foto.
+ * Null per la finitura unica senza riporti di colore.
+ */
+export async function finalAppearance(sessionId: string, hold: HoldSummary, zones?: ZonesInfo | null): Promise<ZoneAppearance | null> {
+  const fromZones = zones !== undefined ? appearanceFromInfo(zones) : hold.zones?.used ? appearanceFromInfo(await api.zones(sessionId, hold.id)) : null;
+  if (!needsServerAppearance(hold)) return fromZones;
+  return mergeAppearance(fromZones, await api.appearance(sessionId, hold.id));
+}
+
+/**
+ * Genera nel browser l'anteprima di una presa (PNG 1280×720, fondo trasparente) e la invia al server, che la
+ * controlla e la conserva come <code>preview.png</code>. Se il modello è già caricato lo riusa. L'anteprima mostra la
+ * presa come l'export: levigatura della presa (<code>shape</code>, metri; se non indicata la calcola), zone e colori
+ * dalla foto (<code>zones</code>; se non indicato li legge dal server).
+ */
+export async function uploadPreview(sessionId: string, hold: HoldSummary, model?: LoadedHold, zones?: ZoneAppearance | null, shape?: Float32Array | null): Promise<number> {
   const loaded = model ?? (await loadHoldModel(api.holdModelUrl(sessionId, hold.id, hold.version)));
-  const appearance = zones !== undefined ? zones : hold.zones?.used ? appearanceFromInfo(await api.zones(sessionId, hold.id)) : null;
+  const appearance = zones !== undefined ? zones : await finalAppearance(sessionId, hold);
+  // Un modello già mostrato ha la sua forma di partenza; altrimenti la si calcola come l'export.
+  if (shape !== undefined) setBaseShape(loaded, shape);
+  else if (!model) setBaseShape(loaded, (await savedHoldShape(sessionId, hold))?.positionsM ?? null);
   const png = await renderPreview(loaded, hold.finalColorLinear, appearance);
   const result = await api.putPreview(sessionId, hold.id, png);
   return result.transparentFraction;

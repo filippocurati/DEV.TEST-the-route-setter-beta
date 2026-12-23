@@ -14,7 +14,7 @@ import {
   SphereGeometry,
   Vector2,
   WebGLRenderer,
-  type BufferGeometry,
+  BufferGeometry,
   type Object3D,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -37,6 +37,23 @@ export interface ZoneAppearance {
   smoothing?: number;
   /** Intensità: "normale" (Taubin, predefinita) o "forte" (laplaciano). */
   strength?: SmoothingStrength;
+  /**
+   * Aspetto finale del server (<code>GET …/appearance</code>, colori dalla foto compresi): id del materiale per
+   * triangolo (0 grip, 1 lucido, ≥ 2 colore dalla foto su una selezione). Se c'è, il colore finale usa questi
+   * materiali al posto di <code>materials</code>; <code>labels</code> resta per la modalità "zone" e la levigatura.
+   */
+  triangleMaterial?: ArrayLike<number> | null;
+  /** Materiali dell'aspetto finale, per id (vedi <code>triangleMaterial</code>). */
+  finalMaterials?: readonly FinalMaterialSpec[];
+}
+
+/** Materiale dell'aspetto finale con il suo id (0 grip, 1 lucido, ≥ 2 colore dalla foto). */
+export interface FinalMaterialSpec {
+  id: number;
+  name: string;
+  /** RGB lineare. */
+  color: [number, number, number];
+  roughness: number;
 }
 
 /** Triangolo sotto il cursore: indice (come in <code>zones.json</code>) e punto in metri della vista. */
@@ -91,30 +108,73 @@ export interface ZoneModelState {
   groupedShape: Float32Array | null;
   /** Ultima levigatura calcolata: chiave (passate ed etichette) e posizioni. */
   smoothCache: { key: string; positions: Float32Array | null } | null;
+  /**
+   * Forma di partenza (metri): la levigatura della presa calcolata nel browser, oppure null (forma di
+   * <code>recon.ply</code>). "Colore finale" e "Zone" la mostrano sempre (come l'export); le altre modalità solo con
+   * <code>baseShapeAllModes</code>.
+   */
+  baseShape: Float32Array | null;
+  baseShapeAllModes: boolean;
+  /** Numero che cambia a ogni nuova forma di partenza (entra nella chiave della levigatura della zona lucida). */
+  baseShapeId: number;
+  /** Triangoli nascosti (anteprima della gomma), 1 = nascosto; null = nessuno. */
+  hidden: Uint8Array | null;
+  filtered: BufferGeometry | null;
+  /** Copia non indicizzata con un colore per triangolo (evidenziazioni dei riporti dalla foto). */
+  tinted: BufferGeometry | null;
+  tintedShape: Float32Array | null;
 }
 
-/** Chiave di una levigatura: passate e impronta FNV-1a delle etichette. */
-function smoothingKey(labels: ArrayLike<number>, iterations: number, strong: boolean): string {
+/** Chiave di una levigatura: passate, forma di partenza e impronta FNV-1a delle etichette. */
+function smoothingKey(labels: ArrayLike<number>, iterations: number, strong: boolean, baseId: number): string {
   let hash = 0x811c9dc5;
   for (let t = 0; t < labels.length; t++) {
     hash ^= labels[t] === GLOSSY ? 1 : 0;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
-  return `${iterations}:${strong ? 'forte' : 'normale'}:${labels.length}:${hash}`;
+  return `${iterations}:${strong ? 'forte' : 'normale'}:${labels.length}:${hash}:${baseId}`;
 }
 
 /**
  * Posizioni levigate (metri) per le etichette e le passate indicate, con la stessa funzione dell'export
- * (<code>taubinSmooth</code>); null senza levigatura. Il risultato dell'ultima richiesta resta in memoria.
+ * (<code>taubinSmooth</code>), a partire dalla forma di partenza (levigatura della presa, se c'è); null senza
+ * levigatura. Il risultato dell'ultima richiesta resta in memoria.
  */
 export function smoothedPositions(model: LoadedHold, labels: ArrayLike<number>, iterations: number, strong = false): Float32Array | null {
   const state = zoneData(model);
   if (!state || !(iterations > 0) || labels.length !== state.data.triangleCount) return null;
-  const key = smoothingKey(labels, iterations, strong);
+  const key = smoothingKey(labels, iterations, strong, state.baseShapeId);
   if (state.smoothCache?.key !== key) {
-    state.smoothCache = { key, positions: taubinSmooth(state.positions, state.index, labels, iterations, BASE_EPSILON_M, strong) };
+    state.smoothCache = { key, positions: taubinSmooth(state.baseShape ?? state.positions, state.index, labels, iterations, BASE_EPSILON_M, strong) };
   }
   return state.smoothCache.positions;
+}
+
+let nextBaseShapeId = 1;
+
+/**
+ * Imposta la forma di partenza del modello (posizioni in metri, stesso ordine dei vertici di <code>view.glb</code>):
+ * di solito la levigatura della presa. Con <code>allModes</code> la mostrano anche "Colori di scansione" e "Parti
+ * ricostruite" (nel modale "Leviga"); altrimenti solo "Colore finale" e "Zone", come l'export. Va seguita da
+ * <code>applyColorMode</code>. Restituisce false se il numero dei vertici non corrisponde.
+ */
+export function setBaseShape(model: LoadedHold, positions: Float32Array | null, allModes = false): boolean {
+  const state = zoneData(model);
+  if (!state) return false;
+  if (positions && positions.length !== state.positions.length) return false;
+  if (state.baseShape !== positions) {
+    state.baseShape = positions;
+    state.baseShapeId = nextBaseShapeId++;
+    state.smoothCache = null;
+  }
+  state.baseShapeAllModes = allModes;
+  return true;
+}
+
+/** Nasconde i triangoli indicati (1 = nascosto; null = nessuno): anteprima della gomma. Va seguita da <code>applyColorMode</code>. */
+export function setHiddenTriangles(model: LoadedHold, hidden: Uint8Array | null): void {
+  const state = zoneData(model);
+  if (state) state.hidden = hidden && hidden.some((value) => value !== 0) ? hidden : null;
 }
 
 /** Geometria con la forma indicata: l'originale, oppure una copia con le posizioni levigate e le normali ricalcolate. */
@@ -177,6 +237,13 @@ export function zoneData(model: LoadedHold): ZoneModelState | null {
     paintedShape: null,
     groupedShape: null,
     smoothCache: null,
+    baseShape: null,
+    baseShapeAllModes: false,
+    baseShapeId: 0,
+    hidden: null,
+    filtered: null,
+    tinted: null,
+    tintedShape: null,
   };
   return model.zones;
 }
@@ -232,6 +299,10 @@ function zoneMaterial(spec: ZoneMaterialSpec): MeshStandardMaterial {
 /** Colore finale con le zone: geometria con gli indici raggruppati per materiale, uno o due materiali come nell'export. */
 function showFinalZones(state: ZoneModelState, zones: ZoneAppearance): void {
   disposeZoneMaterials(state);
+  if (zones.triangleMaterial && zones.finalMaterials && zones.finalMaterials.length > 0 && zones.triangleMaterial.length === state.data.triangleCount) {
+    showFinalMaterials(state, zones.triangleMaterial, zones.finalMaterials);
+    return;
+  }
   const labels = Uint8Array.from(zones.labels, (value) => (value === GLOSSY ? 1 : 0));
   const same = state.groupedLabels && state.groupedLabels.length === labels.length && state.groupedLabels.every((value, t) => value === labels[t]);
   if (!state.grouped || !same || state.groupedShape !== state.shape) {
@@ -252,6 +323,149 @@ function showFinalZones(state: ZoneModelState, zones: ZoneAppearance): void {
   state.materials = [zoneMaterial(grip ?? glossy!), zoneMaterial(glossy ?? grip!)];
   state.mesh.geometry = state.grouped;
   state.mesh.material = state.materials;
+}
+
+/**
+ * Indici dei triangoli raggruppati per id del materiale, nell'ordine dei materiali indicati (come le primitive
+ * dell'export); i triangoli con un id sconosciuto vanno nel primo gruppo.
+ */
+export function groupByMaterial(index: ArrayLike<number>, perTriangle: ArrayLike<number>, ids: readonly number[]): { index: Uint32Array; counts: number[] } {
+  const triangles = Math.floor(index.length / 3);
+  const slot = new Map<number, number>();
+  ids.forEach((id, k) => slot.set(id, k));
+  const counts = new Array<number>(ids.length).fill(0);
+  const of = (t: number) => slot.get(perTriangle[t]) ?? 0;
+  for (let t = 0; t < triangles; t++) counts[of(t)]++;
+  const start = new Array<number>(ids.length).fill(0);
+  for (let k = 1; k < ids.length; k++) start[k] = start[k - 1] + counts[k - 1];
+  const result = new Uint32Array(triangles * 3);
+  for (let t = 0; t < triangles; t++) {
+    const k = of(t);
+    const at = start[k]++ * 3;
+    result[at] = index[t * 3];
+    result[at + 1] = index[t * 3 + 1];
+    result[at + 2] = index[t * 3 + 2];
+  }
+  return { index: result, counts };
+}
+
+/** Colore finale con i materiali del server (zone e colori dalla foto): un gruppo per materiale. */
+function showFinalMaterials(state: ZoneModelState, perTriangle: ArrayLike<number>, materials: readonly FinalMaterialSpec[]): void {
+  const ids = materials.map((item) => item.id);
+  const key = Uint8Array.from(perTriangle, (value) => value & 0xff);
+  const same = state.groupedLabels && state.groupedLabels.length === key.length && state.groupedLabels.every((value, t) => value === key[t]) && state.grouped?.userData.materialIds === ids.join(',');
+  if (!state.grouped || !same || state.groupedShape !== state.shape) {
+    state.grouped?.dispose();
+    const grouped = shapedGeometry(state, state.shape).clone();
+    const { index, counts } = groupByMaterial(state.index, perTriangle, ids);
+    grouped.setIndex(new BufferAttribute(index, 1));
+    grouped.clearGroups();
+    let start = 0;
+    counts.forEach((count, k) => {
+      grouped.addGroup(start * 3, count * 3, k);
+      start += count;
+    });
+    grouped.userData = { ...grouped.userData, materialIds: ids.join(',') };
+    state.grouped = grouped;
+    state.groupedLabels = key;
+    state.groupedShape = state.shape;
+  }
+  state.materials = materials.map((item) => zoneMaterial({ zone: item.id === 1 ? 1 : 0, name: item.id === 1 ? 'lucido' : 'grip', color: item.color, roughness: item.roughness }));
+  state.mesh.geometry = state.grouped;
+  state.mesh.material = state.materials;
+}
+
+/**
+ * Evidenzia triangoli sopra i colori di scansione (riporti dalla foto): <code>flags[t]</code> = 0 nessuna tinta,
+ * altrimenti l'indice (1-based) in <code>tints</code>. Usa una copia non indicizzata della forma mostrata; va chiamata
+ * dopo <code>applyColorMode(…, 'scan')</code>. Con <code>flags</code> null non fa nulla.
+ */
+export function showTriangleTints(model: LoadedHold, flags: ArrayLike<number> | null, tints: readonly (readonly number[])[], weight = 0.65): void {
+  const state = zoneData(model);
+  if (!state || !flags || flags.length !== state.data.triangleCount) return;
+  if (!state.tinted || state.tintedShape !== state.shape) {
+    state.tinted?.dispose();
+    const tinted = shapedGeometry(state, state.shape).toNonIndexed();
+    tinted.setAttribute('color', new BufferAttribute(new Float32Array(state.data.triangleCount * 9), 3));
+    state.tinted = tinted;
+    state.tintedShape = state.shape;
+  }
+  const attribute = state.tinted.getAttribute('color') as BufferAttribute;
+  const target = attribute.array as Float32Array;
+  for (let t = 0; t < state.data.triangleCount; t++) {
+    const tint = flags[t] > 0 ? tints[flags[t] - 1] : null;
+    for (let k = 0; k < 3; k++) {
+      const v = state.index[t * 3 + k];
+      for (let c = 0; c < 3; c++) {
+        const scan = state.colors ? state.colors[v * 3 + c] : 0.6;
+        target[(t * 3 + k) * 3 + c] = tint ? scan * (1 - weight) + tint[c] * weight : scan;
+      }
+    }
+  }
+  attribute.needsUpdate = true;
+  state.mesh.geometry = state.tinted;
+  const material = state.baseMaterial;
+  material.vertexColors = true;
+  material.color = new Color(0xffffff);
+  material.roughness = 0.75;
+  material.needsUpdate = true;
+  applyHidden(state);
+}
+
+/**
+ * Evidenzia vertici sopra la modalità attuale (spigoli protetti, area della levigatura): <code>flags[v]</code> = 0
+ * nessuna tinta, altrimenti l'indice (1-based) in <code>tints</code>. Va chiamata dopo <code>applyColorMode</code> con
+ * "Colori di scansione" o "Parti ricostruite".
+ */
+export function showVertexTints(model: LoadedHold, flags: ArrayLike<number> | null, tints: readonly (readonly number[])[], weight = 0.8): void {
+  const state = zoneData(model);
+  if (!state || !flags) return;
+  const geometry = state.mesh.geometry as BufferGeometry;
+  const current = geometry.getAttribute('color');
+  const count = state.positions.length / 3;
+  if (!current || flags.length !== count) return;
+  const colors = new Float32Array(count * 3);
+  for (let v = 0; v < count; v++) {
+    const tint = flags[v] > 0 ? tints[flags[v] - 1] : null;
+    for (let c = 0; c < 3; c++) {
+      const base = current.getComponent(v, c);
+      colors[v * 3 + c] = tint ? base * (1 - weight) + tint[c] * weight : base;
+    }
+  }
+  geometry.setAttribute('color', new BufferAttribute(colors, 3));
+  const material = state.mesh.material as MeshStandardMaterial;
+  material.vertexColors = true;
+  material.color = new Color(0xffffff);
+  material.needsUpdate = true;
+}
+
+/** Applica i triangoli nascosti (gomma) alla geometria mostrata, tranne che al colore finale con più materiali. */
+function applyHidden(state: ZoneModelState): void {
+  const hidden = state.hidden;
+  if (!hidden) return;
+  const current = state.mesh.geometry as BufferGeometry;
+  if (current === state.grouped || current === state.filtered) return;
+  const filtered = new BufferGeometry();
+  for (const name of Object.keys(current.attributes)) filtered.setAttribute(name, current.getAttribute(name));
+  filtered.userData = current.userData;
+  const triangles = hidden.length;
+  let kept = 0;
+  for (let t = 0; t < triangles; t++) if (!hidden[t]) kept++;
+  const index = new Uint32Array(kept * 3);
+  let k = 0;
+  for (let t = 0; t < triangles; t++) {
+    if (hidden[t]) continue;
+    for (let c = 0; c < 3; c++) index[k++] = current.index ? (current.index.getX(t * 3 + c) as number) : t * 3 + c;
+  }
+  filtered.setIndex(new BufferAttribute(index, 1));
+  filtered.computeBoundingBox();
+  filtered.computeBoundingSphere();
+  // Gli attributi sono condivisi: liberare la copia precedente toglie dalla GPU anche loro, che three.js ricarica al
+  // prossimo disegno; senza, l'indice della copia resterebbe sulla GPU a ogni aggiornamento (anteprima della gomma).
+  const previous = state.filtered;
+  state.filtered = filtered;
+  state.mesh.geometry = filtered;
+  previous?.dispose();
 }
 
 const loader = new GLTFLoader();
@@ -287,6 +501,9 @@ export async function loadHoldModel(url: string): Promise<LoadedHold> {
 const RECONSTRUCTED = [0.9, 0.35, 0.05];
 const FILLED = [0.0, 0.55, 0.5];
 const MEASURED = [0.55, 0.55, 0.55];
+/** Richiusura dopo la gomma (attributo _ERASED) e forma dalla foto (_SHAPED). */
+const ERASED = [0.55, 0.1, 0.75];
+const SHAPED = [0.1, 0.3, 0.85];
 
 /**
  * Applica una modalità di colore. <code>finalLinear</code> è il colore finale in RGB lineare. <code>zones</code>, se
@@ -305,11 +522,14 @@ export function applyColorMode(
     disposeZoneMaterials(state);
     state.mesh.geometry = state.original;
     state.mesh.material = state.baseMaterial;
-  }
-  if ((mode === 'zones' || mode === 'final') && zones) {
-    // Forma delle modalità con le zone: levigata se richiesto, altrimenti quella di recon.ply.
-    const zoneState = zoneData(model);
-    if (zoneState) zoneState.shape = smoothedPositions(model, zones.labels, zones.smoothing ?? 0, zones.strength === 'forte');
+    // Forma mostrata: colore finale e zone partono dalla forma di partenza (levigatura della presa) e aggiungono la
+    // levigatura della zona lucida; le altre modalità mostrano recon.ply (o la forma di partenza, se richiesto).
+    const base = state.baseShape;
+    if (mode === 'zones' || mode === 'final') {
+      state.shape = (zones ? smoothedPositions(model, zones.labels, zones.smoothing ?? 0, zones.strength === 'forte') : null) ?? base;
+    } else {
+      state.shape = state.baseShapeAllModes ? base : null;
+    }
   }
   if (mode === 'zones' && zones) {
     const zoneState = zoneData(model);
@@ -321,10 +541,11 @@ export function applyColorMode(
       material.color = new Color(0xffffff);
       material.roughness = 0.75;
       material.needsUpdate = true;
+      applyHidden(zoneState);
       return;
     }
   }
-  if (mode === 'final' && zones && zones.materials.length > 0) {
+  if (mode === 'final' && zones && (zones.materials.length > 0 || (zones.finalMaterials?.length ?? 0) > 0)) {
     const zoneState = zoneData(model);
     if (zoneState) {
       showFinalZones(zoneState, zones);
@@ -332,6 +553,7 @@ export function applyColorMode(
     }
   }
   for (const mesh of model.meshes) {
+    if (state && mesh === state.mesh) mesh.geometry = shapedGeometry(state, state.shape);
     const geometry = mesh.geometry as BufferGeometry;
     const material = mesh.material as MeshStandardMaterial;
     const scan = geometry.userData.scanColor as BufferAttribute | undefined;
@@ -348,10 +570,21 @@ export function applyColorMode(
     } else {
       const flag = geometry.getAttribute('_reconstructed') ?? geometry.getAttribute('_RECONSTRUCTED');
       const filled = geometry.getAttribute('_filled') ?? geometry.getAttribute('_FILLED');
+      const erased = geometry.getAttribute('_erased') ?? geometry.getAttribute('_ERASED');
+      const shaped = geometry.getAttribute('_shaped') ?? geometry.getAttribute('_SHAPED');
       const count = geometry.getAttribute('position').count;
       const colors = new Float32Array(count * 3);
       for (let v = 0; v < count; v++) {
-        const source = filled && filled.getX(v) > 0.5 ? FILLED : flag && flag.getX(v) > 0.5 ? RECONSTRUCTED : MEASURED;
+        const source =
+          erased && erased.getX(v) > 0.5
+            ? ERASED
+            : shaped && shaped.getX(v) > 0.5
+              ? SHAPED
+              : filled && filled.getX(v) > 0.5
+                ? FILLED
+                : flag && flag.getX(v) > 0.5
+                  ? RECONSTRUCTED
+                  : MEASURED;
         colors.set(source, v * 3);
       }
       geometry.setAttribute('color', new BufferAttribute(colors, 3));
@@ -360,6 +593,7 @@ export function applyColorMode(
     }
     material.needsUpdate = true;
   }
+  if (state) applyHidden(state);
 }
 
 function addLights(scene: Scene, camera: PerspectiveCamera): void {
@@ -395,6 +629,12 @@ export class HoldViewer {
   private downAt: { x: number; y: number } | null = null;
   private painting = false;
   private paintMode = false;
+  private hoverAt: { x: number; y: number } | null = null;
+  private hoverFrame = 0;
+  private cursor: Mesh | null = null;
+
+  /** Puntatore sopra il modello (al più una volta per fotogramma): triangolo e punto, oppure null. */
+  onHover: ((hit: TriangleHit | null) => void) | null = null;
 
   /** Chiamata a ogni clic (non trascinamento): punto cliccato in mm della presa, oppure null fuori dal modello. */
   onPick: ((mm: [number, number, number] | null) => void) | null = null;
@@ -425,7 +665,26 @@ export class HoldViewer {
       }
     });
     canvas.addEventListener('pointermove', (event) => {
-      if (this.painting && this.onStroke) this.onStroke('move', this.pickTriangle(event.clientX, event.clientY));
+      if (this.painting && this.onStroke) {
+        const hit = this.pickTriangle(event.clientX, event.clientY);
+        this.onStroke('move', hit);
+        this.onHover?.(hit);
+        return;
+      }
+      if (!this.onHover || (this.downAt && !this.paintMode)) return;
+      // Cursore del pennello: un calcolo per fotogramma.
+      this.hoverAt = { x: event.clientX, y: event.clientY };
+      if (!this.hoverFrame) {
+        this.hoverFrame = requestAnimationFrame(() => {
+          this.hoverFrame = 0;
+          const at = this.hoverAt;
+          if (at) this.onHover?.(this.pickTriangle(at.x, at.y));
+        });
+      }
+    });
+    canvas.addEventListener('pointerleave', () => {
+      this.hoverAt = null;
+      if (!this.painting) this.onHover?.(null);
     });
     canvas.addEventListener('pointerup', (event) => {
       const start = this.downAt;
@@ -519,6 +778,29 @@ export class HoldViewer {
     this.requestRender();
   }
 
+  /**
+   * Cursore del pennello: sfera semitrasparente del raggio vero (mm) centrata nel punto indicato (metri della vista);
+   * dove taglia la superficie si vede l'impronta del pennello. <code>null</code> lo nasconde.
+   */
+  setCursor(point: readonly number[] | null, radiusMm = 1, color = 0xff3b30): void {
+    if (!point) {
+      if (this.cursor) this.cursor.visible = false;
+      this.requestRender();
+      return;
+    }
+    if (!this.cursor) {
+      this.cursor = new Mesh(new SphereGeometry(1, 32, 20), new MeshStandardMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false }));
+      this.cursor.renderOrder = 3;
+      this.scene.add(this.cursor);
+    }
+    (this.cursor.material as MeshStandardMaterial).color.set(color);
+    const r = radiusMm / 1000;
+    this.cursor.scale.set(r, r, r);
+    this.cursor.position.set(point[0], point[1], point[2]);
+    this.cursor.visible = true;
+    this.requestRender();
+  }
+
   /** Ridisegna al prossimo fotogramma. */
   requestRender(): void {
     if (this.frame) return;
@@ -540,6 +822,11 @@ export class HoldViewer {
   /** Libera le risorse WebGL. */
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    cancelAnimationFrame(this.hoverFrame);
+    if (this.cursor) {
+      this.cursor.geometry.dispose();
+      (this.cursor.material as MeshStandardMaterial).dispose();
+    }
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.setCorrections([]);

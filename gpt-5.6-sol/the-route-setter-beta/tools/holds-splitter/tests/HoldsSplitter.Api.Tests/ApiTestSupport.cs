@@ -39,12 +39,19 @@ public class ApiFactory : WebApplicationFactory<Program>
     /// <summary>Finto worker di ricostruzione al posto di Python (§10.2).</summary>
     public FakeWorker Worker { get; } = new();
 
+    /// <summary>Finto worker delle foto al posto di Python.</summary>
+    public FakePhotoWorker PhotoWorker { get; } = new();
+
     /// <inheritdoc />
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("HoldsSplitter:SessionsRoot", SessionsRoot);
         builder.UseSetting("HoldsSplitter:WebDistPath", Path.Combine(Directory, "nessuna-interfaccia"));
-        builder.ConfigureTestServices(services => services.AddSingleton<IReconstructionWorker>(Worker));
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IReconstructionWorker>(Worker);
+            services.AddSingleton<HoldsSplitter.Core.Photos.IPhotoWorker>(PhotoWorker);
+        });
     }
 
     /// <inheritdoc />

@@ -19,7 +19,7 @@ import pymeshlab
 from scipy import ndimage
 from scipy.spatial import ConvexHull, cKDTree
 
-from holds_worker import glossyfill, meshutil
+from holds_worker import eraser, glossyfill, meshutil, photoshape
 from holds_worker.plyio import PlyMesh, read_ply, write_ply
 
 ProgressCallback = Callable[[float, str], None]
@@ -52,6 +52,9 @@ class Params:
     corrections: list[dict] = field(default_factory=list)
     fallback_color_srgb: tuple[int, int, int] = (160, 160, 160)
     glossy_fill: glossyfill.GlossyFillParams = field(default_factory=glossyfill.GlossyFillParams)
+    photo_shapes: list[photoshape.PhotoShapeParams] = field(default_factory=list)
+    panel_transform: photoshape.PanelTransform = field(default_factory=lambda: photoshape.PanelTransform.from_json(None))
+    eraser_strokes: list[eraser.Stroke] = field(default_factory=list)
 
     @staticmethod
     def load(path: str | Path) -> "Params":
@@ -72,6 +75,10 @@ class Params:
         if color and len(color) == 3:
             params.fallback_color_srgb = tuple(int(c) for c in color)
         params.glossy_fill = glossyfill.GlossyFillParams.from_json(data.get("glossyFill"))
+        params.photo_shapes = [photoshape.PhotoShapeParams.from_json(item) for item in data.get("photoShapes") or []]
+        params.panel_transform = photoshape.PanelTransform.from_json(data.get("panelTransform"))
+        params.eraser_strokes = [stroke for stroke in (eraser.Stroke.from_json(item) for item in data.get("eraserStrokes") or [])
+                                 if len(stroke.points) and stroke.radius_mm > 0]
         return params
 
 
@@ -87,9 +94,11 @@ def linear_to_srgb(values: np.ndarray) -> np.ndarray:
     return np.where(values <= 0.0031308, values * 12.92, 1.055 * values ** (1 / 2.4) - 0.055)
 
 
-def _base_mask_points(points: np.ndarray, params: Params, step: float) -> np.ndarray:
+def _base_mask_points(points: np.ndarray, params: Params, step: float,
+                      exclude: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None) -> np.ndarray:
     """Punti della base: griglia sul piano Z = 0 dentro l'impronta dell'anello più basso della presa,
-    limitata al contorno della regione estesa."""
+    limitata al contorno della regione estesa. Con ``exclude`` (gomma) le celle indicate escono dall'impronta e i pezzi
+    rimasti isolati e piccoli sono tolti."""
     # Anello più basso: entro 2 mm dal punto scansionato più basso (di norma la quota del taglio).
     ring = points[points[:, 2] < points[:, 2].min() + 2.0]
     if len(ring) < 3:
@@ -122,6 +131,8 @@ def _base_mask_points(points: np.ndarray, params: Params, step: float) -> np.nda
     inside = filled
     if params.contour:
         inside = inside & meshutil.points_in_polygons(gx, gy, params.contour)
+    if exclude is not None:
+        inside = eraser.drop_small_pieces(inside & ~exclude(gx, gy))
     base = np.stack([gx[inside], gy[inside], np.zeros(int(inside.sum()))], axis=1)
     return base
 
@@ -237,12 +248,27 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
     vertices, faces, colors = meshutil.compact(vertices, faces, colors)
     lap("taglio e componenti")
 
-    # Bordi aperti della mesh di partenza, escluso l'anello del taglio alla base.
+    # 2b. Gomma (facoltativa): parti della scansione tolte dall'utente, pezzi rimasti staccati compresi.
+    erased: eraser.EraseResult | None = None
+    original_mesh = (vertices, faces)
+    if params.eraser_strokes:
+        report(0.08, f"Gomma ({len(params.eraser_strokes)} tratti)")
+        erased = eraser.erase(vertices, faces, colors, params.eraser_strokes)
+        if len(erased.faces) == 0:
+            raise ReconstructionError("la gomma toglie tutta la scansione della presa")
+        vertices, faces, colors = erased.vertices, erased.faces, erased.colors
+        warnings.extend(f"gomma: {text}" for text in erased.warnings)
+        lap("gomma")
+
+    # Bordi aperti della mesh di partenza, escluso l'anello del taglio alla base e i bordi lasciati dalla gomma (la parte
+    # tolta è voluta e viene richiusa).
     loops = meshutil.boundary_loops(faces)
     open_loops = []
     for loop in loops:
         near_base = vertices[loop, 2] < params.cut_height_mm + 1.0
         if near_base.mean() >= 0.8:
+            continue
+        if erased is not None and erased.boundary[loop].mean() >= 0.5:
             continue
         open_loops.append(meshutil.loop_perimeter(vertices, loop))
     lap("bordi aperti")
@@ -268,7 +294,17 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
     # 4. Nuvola con normali ridotta a griglia.
     report(0.25, "Nuvola di punti ridotta a griglia")
     cloud, cloud_normals = meshutil.voxel_reduce(scanned_points, scanned_normals, params.voxel_mm)
-    base = _base_mask_points(scanned_points, params, params.voxel_mm)
+    footprint_exclude = None
+    footprint_before_mm2 = None
+    if erased is not None and erased.applied:
+        # L'impronta parte da quella della scansione intera (l'anello chiuso di prima) e perde le celle tolte dalla gomma:
+        # così si restringe sul perimetro senza che l'anello interrotto la faccia ricadere sull'inviluppo convesso.
+        original_points = meshutil.sample_surface(original_mesh[0], original_mesh[1], None, spacing=0.5)[0]
+        footprint_before_mm2 = len(_base_mask_points(original_points, params, params.voxel_mm)) * params.voxel_mm ** 2
+        footprint_exclude = eraser.footprint_exclusion(params.eraser_strokes, erased.removed_points, scanned_points, params.voxel_mm)
+        base = _base_mask_points(original_points, params, params.voxel_mm, exclude=footprint_exclude)
+    else:
+        base = _base_mask_points(scanned_points, params, params.voxel_mm)
 
     # 4b. Zona lucida (facoltativa): i punti nella zona poco coperta sono sostituiti dalla superficie tesa.
     glossy = None
@@ -276,7 +312,7 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
     if params.glossy_fill.enabled:
         report(0.3, "Zona lucida: superficie tesa")
         glossy = glossyfill.glossy_fill(vertices, faces, scanned_points, params.glossy_fill, params.voxel_mm,
-                                        base_xy=base[:, :2], contour=params.contour)
+                                        base_xy=base[:, :2], contour=params.contour, footprint_exclude=footprint_exclude)
         if glossy is None:
             glossy_metrics = {"enabled": True, "applied": False, "parameters": params.glossy_fill.to_json()}
         else:
@@ -285,6 +321,24 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
             cloud_normals = np.concatenate([cloud_normals[~discard], glossy.normals])
             glossy_metrics = {"enabled": True, **glossy.metrics, "discardedPoints": int(discard.sum())}
         lap("zona lucida")
+
+    # 4c. Forme dalla foto (facoltative): la regione tracciata sulla foto diventa faccia piana o superficie liscia.
+    # Vengono dopo la zona lucida e la sostituiscono dove si sovrappongono: la scelta dell'utente prevale.
+    shape_results: list[photoshape.ShapeResult] = []
+    if params.photo_shapes:
+        report(0.32, f"Forme dalla foto ({len(params.photo_shapes)})")
+        shape_results = photoshape.apply_photo_shapes(params.photo_shapes, params.panel_transform, vertices, faces,
+                                                      scanned_points, scanned_normals, params.cut_height_mm)
+        for result in shape_results:
+            if not result.metrics.get("applied"):
+                continue
+            discard = result.to_discard(cloud, cloud_normals)
+            cloud = np.concatenate([cloud[~discard], result.points])
+            cloud_normals = np.concatenate([cloud_normals[~discard], result.normals])
+            result.metrics["discardedPoints"] = int(discard.sum())
+        for result in shape_results:
+            warnings.extend(f"forma dalla foto {result.params.id}: {text}" for text in result.metrics.get("warnings", []))
+        lap("forme dalla foto")
 
     # 5. Punti della base, con normale verso −Z.
     if len(base) == 0:
@@ -409,8 +463,37 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
     failed = [name for name, ok in checks.items() if not ok]
 
     extra = {"reconstructed": reconstructed.astype(np.uint8)}
+    # Vertici delle forme dalla foto: indice della forma (da 1) nella proprietà "shaped"; l'ultima forma prevale.
+    shaped = np.zeros(len(vertices_out), dtype=np.uint8)
+    applied_shapes = [result for result in shape_results if result.metrics.get("applied")]
+    for result in applied_shapes:
+        mark = result.marks(vertices_out)
+        shaped[mark] = min(255, result.index)
+    for result in applied_shapes:
+        mine = shaped == min(255, result.index)
+        deviation = result.deviation(vertices_out, mine)
+        result.metrics["markedVertices"] = int(mine.sum())
+        result.metrics["meshDeviationMm"] = {
+            "rms": round(float(np.sqrt(np.mean(deviation ** 2))), 4) if len(deviation) else 0.0,
+            "max": round(float(np.abs(deviation).max()), 4) if len(deviation) else 0.0,
+        }
+    if params.photo_shapes:
+        extra["shaped"] = shaped
+    shaped_faces = (shaped[faces_out] > 0).sum(axis=1) >= 2
+    erased_faces = np.zeros(len(faces_out), dtype=bool)
+    eraser_metrics: dict = {"enabled": bool(params.eraser_strokes)}
+    if erased is not None:
+        # Vertici che richiudono le parti tolte: lontani dalla scansione rimasta e vicini a un punto tolto.
+        erased_mark = eraser.erased_vertices(vertices_out, distance, erased.removed_points, RECONSTRUCTED_AREA_DISTANCE_MM)
+        extra["erased"] = erased_mark.astype(np.uint8)
+        erased_faces = erased_mark[faces_out].sum(axis=1) >= 2
+    filled_faces = np.zeros(len(faces_out), dtype=bool)
+    invented_faces = face_distance > RECONSTRUCTED_AREA_DISTANCE_MM
+    surface_face_area = face_area[surface_faces]
     if params.glossy_fill.enabled:
         filled = glossy.filled_vertices(vertices_out) if glossy is not None else np.zeros(len(vertices_out), dtype=bool)
+        # Dove l'utente ha dichiarato una forma dalla foto, la zona lucida dedotta non vale.
+        filled &= shaped == 0
         extra["filled"] = filled.astype(np.uint8)
         glossy_metrics["filledVertexRatio"] = round(float(filled.mean()), 5)
         # Superficie della zona riempita (triangoli con almeno 2 vertici "filled") e superficie inventata fuori da essa,
@@ -418,8 +501,6 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
         # usa la seconda, perché la superficie tesa è voluta.
         filled_faces = filled[faces_out].sum(axis=1) >= 2
         surface_filled = filled_faces[surface_faces]
-        invented_faces = face_distance > RECONSTRUCTED_AREA_DISTANCE_MM
-        surface_face_area = face_area[surface_faces]
         if surface_area > 0:
             glossy_metrics["filledSurfaceAreaRatio"] = round(float(surface_face_area[surface_filled].sum()) / surface_area, 5)
             glossy_metrics["reconstructedAreaRatioOutsideFill"] = round(
@@ -435,6 +516,40 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
                 "rms": round(float(np.sqrt(np.mean(deviation ** 2))), 4) if len(deviation) else 0.0,
                 "max": round(float(np.abs(deviation).max()), 4) if len(deviation) else 0.0,
             }
+    photo_metrics: dict = {"enabled": bool(params.photo_shapes)}
+    if params.photo_shapes:
+        # Superficie voluta dall'utente (forme dalla foto) e superficie inventata fuori da essa e dalla zona lucida tesa:
+        # lo stato automatico usa quest'ultima, come per la zona lucida.
+        intended = (shaped_faces | filled_faces)[surface_faces]
+        photo_metrics.update({
+            "applied": bool(applied_shapes),
+            "shapes": [result.metrics for result in shape_results],
+            "shapedVertexRatio": round(float((shaped > 0).mean()), 5),
+            "shapedSurfaceAreaRatio": round(float(surface_face_area[shaped_faces[surface_faces]].sum()) / surface_area, 5) if surface_area > 0 else 0.0,
+            "reconstructedAreaRatioOutsideIntended": round(
+                float(surface_face_area[invented_faces & ~intended].sum()) / surface_area, 5) if surface_area > 0 else round(reconstructed_ratio, 5),
+        })
+    if erased is not None:
+        intended = (shaped_faces | filled_faces | erased_faces)[surface_faces]
+        footprint_after_mm2 = len(base) * params.voxel_mm ** 2
+        eraser_metrics.update({
+            "applied": bool(erased.applied),
+            "strokes": len(params.eraser_strokes),
+            "removedPoints": int(erased.removed_vertices),
+            "removedAreaMm2": round(erased.removed_area_mm2, 1),
+            "removedAreaRatio": round(erased.removed_area_mm2 / erased.surface_area_mm2, 5) if erased.surface_area_mm2 > 0 else 0.0,
+            # Stima: volume "sotto" la parte tolta meno quello sotto la sua richiusura (ognuno fino a Z = 0).
+            "removedVolumeMm3": round(erased.removed_prism_mm3 - eraser._prism_volume(vertices_out, faces_out[erased_faces]), 1),
+            "footprintBeforeMm2": round(footprint_before_mm2 if footprint_before_mm2 is not None else footprint_after_mm2, 1),
+            "footprintAfterMm2": round(footprint_after_mm2, 1),
+            "detachedPieces": int(erased.detached_pieces),
+            "detachedAreaMm2": round(erased.detached_area_mm2, 1),
+            "erasedVertexRatio": round(float(extra["erased"].mean()), 5),
+            "erasedSurfaceAreaRatio": round(float(surface_face_area[erased_faces[surface_faces]].sum()) / surface_area, 5) if surface_area > 0 else 0.0,
+            "reconstructedAreaRatioOutsideIntended": round(
+                float(surface_face_area[invented_faces & ~intended].sum()) / surface_area, 5) if surface_area > 0 else round(reconstructed_ratio, 5),
+            "warnings": list(erased.warnings),
+        })
     write_ply(output_path, PlyMesh(vertices_out, faces_out, colors_out, extra),
               comment="Holds Splitter: presa ricostruita, mm nel riferimento della presa")
     lap("scrittura")
@@ -483,6 +598,8 @@ def reconstruct(raw_path: str | Path, params: Params, output_path: str | Path, m
             "corrections": params.corrections,
         },
         "glossyFill": glossy_metrics,
+        "photoShapes": photo_metrics,
+        "eraser": eraser_metrics,
         "timingsSeconds": {**timings, "totale": round(time.perf_counter() - started, 3)},
         "peakMemoryMb": peak_memory_mb(),
         "warnings": warnings,

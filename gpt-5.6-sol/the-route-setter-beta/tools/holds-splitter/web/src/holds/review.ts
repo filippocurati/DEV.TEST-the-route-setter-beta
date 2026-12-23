@@ -213,10 +213,13 @@ export function describeCorrection(correction: LocalCorrection): string {
 
 /**
  * Chiave dell'anteprima per l'indirizzo della miniatura: cambia con la ricostruzione e con l'aspetto (zone in uso e loro
- * data di salvataggio), così il browser non mostra un'anteprima vecchia dalla sua cache.
+ * data di salvataggio) e con la levigatura della presa (solo se accesa: le prese che non la usano tengono la chiave di
+ * sempre), così il browser non mostra un'anteprima vecchia dalla sua cache.
  */
-export function previewKey(hold: Pick<HoldSummary, 'version' | 'zones'>): string {
-  return hold.zones?.used ? `${hold.version}-z${hold.zones.updatedAt}-l${hold.zones.glossySmoothingIterations ?? 0}${hold.zones.glossySmoothingStrength === 'forte' ? 'f' : ''}` : hold.version;
+export function previewKey(hold: Pick<HoldSummary, 'version' | 'zones'> & Partial<Pick<HoldSummary, 'shapeSmoothing'>>): string {
+  const base = hold.zones?.used ? `${hold.version}-z${hold.zones.updatedAt}-l${hold.zones.glossySmoothingIterations ?? 0}${hold.zones.glossySmoothingStrength === 'forte' ? 'f' : ''}` : hold.version;
+  const smoothing = hold.shapeSmoothing?.key;
+  return smoothing ? `${base}-s${smoothing}` : base;
 }
 
 /** Prese esportabili senza anteprima aggiornata: l'interfaccia le genera prima dell'export. */

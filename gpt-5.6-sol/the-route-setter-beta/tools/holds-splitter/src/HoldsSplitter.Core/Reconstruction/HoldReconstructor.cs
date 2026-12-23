@@ -53,17 +53,129 @@ public sealed class ReconstructionMetrics
     /// <summary>Esito del passo facoltativo "zona lucida come superficie tesa"; assente nelle metriche precedenti.</summary>
     public GlossyFillMetrics? GlossyFill { get; set; }
 
+    /// <summary>Esito delle forme dalla foto; assente nelle metriche precedenti, <c>enabled: false</c> senza forme.</summary>
+    public PhotoShapesMetrics? PhotoShapes { get; set; }
+
+    /// <summary>Esito della gomma; assente nelle metriche precedenti, <c>enabled: false</c> senza tratti.</summary>
+    public EraserMetrics? Eraser { get; set; }
+
     /// <summary>Altri campi.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
     /// <summary>
-    /// Quota di superficie inventata che conta per lo stato automatico: fuori dalla zona riempita se il passo della
-    /// zona lucida è stato applicato (la superficie tesa è voluta), altrimenti <see cref="ReconstructedAreaRatio"/>.
+    /// Quota di superficie inventata che conta per lo stato automatico: fuori dalle superfici volute se il passo della
+    /// zona lucida, una forma dalla foto o la gomma ha agito (la superficie tesa, le forme e la richiusura delle parti
+    /// tolte sono volute), altrimenti <see cref="ReconstructedAreaRatio"/>.
     /// </summary>
     [JsonIgnore]
     public double ReconstructedAreaRatioForStatus =>
-        GlossyFill is { Applied: true, ReconstructedAreaRatioOutsideFill: { } outside } ? outside : ReconstructedAreaRatio;
+        Eraser is { Applied: true, ReconstructedAreaRatioOutsideIntended: { } erased } ? erased
+        : PhotoShapes is { Applied: true, ReconstructedAreaRatioOutsideIntended: { } intended } ? intended
+        : GlossyFill is { Applied: true, ReconstructedAreaRatioOutsideFill: { } outside } ? outside
+        : ReconstructedAreaRatio;
+}
+
+/// <summary>Blocco <c>photoShapes</c> di <c>metrics.json</c>.</summary>
+public sealed class PhotoShapesMetrics
+{
+    /// <summary>Vero se la ricostruzione aveva forme dalla foto.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Vero se almeno una forma è stata applicata.</summary>
+    public bool? Applied { get; set; }
+
+    /// <summary>Esito per forma (campi in <see cref="PhotoShapeMetrics"/>).</summary>
+    public List<PhotoShapeMetrics> Shapes { get; set; } = [];
+
+    /// <summary>Quota dei vertici marcati <c>shaped</c>.</summary>
+    public double? ShapedVertexRatio { get; set; }
+
+    /// <summary>Quota della superficie (sopra il taglio) coperta dalle forme.</summary>
+    public double? ShapedSurfaceAreaRatio { get; set; }
+
+    /// <summary>Quota della superficie inventata fuori dalle forme e dalla zona lucida tesa.</summary>
+    public double? ReconstructedAreaRatioOutsideIntended { get; set; }
+
+    /// <summary>Altri campi.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>Blocco <c>eraser</c> di <c>metrics.json</c> (gomma; solo i campi usati da C#, gli altri restano in <see cref="Extra"/>).</summary>
+public sealed class EraserMetrics
+{
+    /// <summary>Vero se la ricostruzione aveva tratti della gomma.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Vero se almeno un punto della scansione è stato tolto.</summary>
+    public bool? Applied { get; set; }
+
+    /// <summary>Vertici della scansione tolti (tratti e pezzi staccati).</summary>
+    public int? RemovedPoints { get; set; }
+
+    /// <summary>Area della scansione tolta, mm².</summary>
+    public double? RemovedAreaMm2 { get; set; }
+
+    /// <summary>Quota dell'area della scansione (sopra il taglio) tolta.</summary>
+    public double? RemovedAreaRatio { get; set; }
+
+    /// <summary>Variazione del volume della ricostruzione rispetto all'involucro della parte tolta (stima), mm³.</summary>
+    public double? RemovedVolumeMm3 { get; set; }
+
+    /// <summary>Area dell'impronta della base prima, mm².</summary>
+    public double? FootprintBeforeMm2 { get; set; }
+
+    /// <summary>Area dell'impronta della base dopo, mm².</summary>
+    public double? FootprintAfterMm2 { get; set; }
+
+    /// <summary>Pezzi rimasti staccati dalla presa dopo la cancellazione e tolti.</summary>
+    public int? DetachedPieces { get; set; }
+
+    /// <summary>Quota della superficie della ricostruzione (sopra il taglio) che richiude le parti tolte.</summary>
+    public double? ErasedSurfaceAreaRatio { get; set; }
+
+    /// <summary>Quota della superficie inventata fuori dalle superfici volute (zona lucida, forme, parti tolte).</summary>
+    public double? ReconstructedAreaRatioOutsideIntended { get; set; }
+
+    /// <summary>Avvisi (parte grande della presa tolta, pezzi staccati).</summary>
+    public List<string> Warnings { get; set; } = [];
+
+    /// <summary>Altri campi.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>Esito di una forma dalla foto (solo i campi usati da C#; gli altri restano in <see cref="Extra"/>).</summary>
+public sealed class PhotoShapeMetrics
+{
+    /// <summary>Identificativo del riporto.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary><c>piana</c> o <c>curva</c>.</summary>
+    public string? Shape { get; set; }
+
+    /// <summary>Vero se applicata.</summary>
+    public bool Applied { get; set; }
+
+    /// <summary>Motivo, se non applicata.</summary>
+    public string? Message { get; set; }
+
+    /// <summary>Avvisi.</summary>
+    public List<string> Warnings { get; set; } = [];
+
+    /// <summary>Area della regione sulla superficie, mm².</summary>
+    public double? AreaMm2 { get; set; }
+
+    /// <summary>Scarto rms dei dati buoni dalla superficie adattata, mm.</summary>
+    public double? FitRmsMm { get; set; }
+
+    /// <summary>Quota della regione coperta da dati buoni.</summary>
+    public double? GoodDataFraction { get; set; }
+
+    /// <summary>Altri campi.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>Blocco <c>glossyFill</c> di <c>metrics.json</c> (solo i campi usati da C#; gli altri restano in <see cref="Extra"/>).</summary>
@@ -242,7 +354,7 @@ public static class HoldReconstructor
         var settings = hold.Reconstruction.Clone();
         settings.GlossyFillEnabled = settings.GlossyFillActive(sessionGlossy);
         var paramsPath = Path.Combine(directory, HoldDocument.FileNames.Params);
-        JsonFiles.WriteAtomic(paramsPath, BuildParams(hold, sessionGlossy));
+        JsonFiles.WriteAtomic(paramsPath, BuildParams(hold, sessionGlossy, settings.PhotoShapesOrEmpty.Count > 0 ? ReadPanelSurface(sessionDirectory) : null));
         var reconPath = Path.Combine(directory, HoldDocument.FileNames.Recon);
         var metricsPath = Path.Combine(directory, HoldDocument.FileNames.Metrics);
 
@@ -351,12 +463,43 @@ public static class HoldReconstructor
 
         var glossy = metrics.GlossyFill;
         var filledApplied = glossy is { Applied: true, ReconstructedAreaRatioOutsideFill: not null };
+        var shapes = metrics.PhotoShapes;
+        var shapesApplied = shapes is { Applied: true, ReconstructedAreaRatioOutsideIntended: not null };
+        var eraser = metrics.Eraser;
+        var erasedApplied = eraser is { Applied: true, ReconstructedAreaRatioOutsideIntended: not null };
         var ratio = metrics.ReconstructedAreaRatioForStatus;
         if (ratio > MaxReconstructedAreaRatio)
         {
-            reasons.Add(string.Format(ItalianNumbers.Format,
-                filledApplied ? "superficie ricostruita fuori dalla zona lucida {0:0.0}% (oltre il {1:0}%)" : "superficie ricostruita {0:0.0}% (oltre il {1:0}%)",
-                ratio * 100, MaxReconstructedAreaRatio * 100));
+            var text = shapesApplied || erasedApplied ? "superficie ricostruita fuori dalle superfici volute {0:0.0}% (oltre il {1:0}%)"
+                : filledApplied ? "superficie ricostruita fuori dalla zona lucida {0:0.0}% (oltre il {1:0}%)"
+                : "superficie ricostruita {0:0.0}% (oltre il {1:0}%)";
+            reasons.Add(string.Format(ItalianNumbers.Format, text, ratio * 100, MaxReconstructedAreaRatio * 100));
+        }
+
+        if (shapes is { Enabled: true })
+        {
+            // Le forme sono volute: la loro superficie non conta per la soglia; avvisi e forme non applicate sono note.
+            foreach (var shape in shapes.Shapes)
+            {
+                var name = $"forma dalla foto {shape.Id} ({PhotoShapeSetting.DescribeShape(shape.Shape ?? PhotoShapeSetting.ShapeFlat)})";
+                notes.Add(shape.Applied
+                    ? string.Format(ItalianNumbers.Format, "{0}: {1:#,0} mm², scarto dei dati buoni {2:0.00} mm rms, esclusa dalla soglia del {3:0}% della superficie ricostruita{4}",
+                        name, shape.AreaMm2 ?? 0, shape.FitRmsMm ?? 0, MaxReconstructedAreaRatio * 100,
+                        shape.Warnings.Count > 0 ? " — " + string.Join("; ", shape.Warnings) : string.Empty)
+                    : $"{name}: non applicata ({shape.Message ?? "motivo non indicato"})");
+            }
+        }
+
+        if (eraser is { Enabled: true })
+        {
+            // La parte tolta dall'utente e richiusa è voluta: non conta per la soglia; gli avvisi sono note.
+            notes.Add(eraser.Applied == true
+                ? string.Format(ItalianNumbers.Format,
+                    "gomma: tolti {0:#,0} punti della scansione ({1:#,0} mm², {2:0.0}% della superficie), impronta della base {3:#,0} → {4:#,0} mm²; la richiusura ({5:0.0}% della superficie) è esclusa dalla soglia del {6:0}% della superficie ricostruita{7}",
+                    eraser.RemovedPoints ?? 0, eraser.RemovedAreaMm2 ?? 0, (eraser.RemovedAreaRatio ?? 0) * 100, eraser.FootprintBeforeMm2 ?? 0,
+                    eraser.FootprintAfterMm2 ?? 0, (eraser.ErasedSurfaceAreaRatio ?? 0) * 100, MaxReconstructedAreaRatio * 100,
+                    eraser.Warnings.Count > 0 ? " — " + string.Join("; ", eraser.Warnings) : string.Empty)
+                : "gomma: nessun punto della scansione dentro i tratti");
         }
 
         if (glossy is { Enabled: true })
@@ -410,11 +553,11 @@ public static class HoldReconstructor
     /// risolve il modo <c>auto</c> della zona lucida. Con il passo spento <c>glossyFill</c> è <c>null</c> (il worker
     /// ricostruisce come prima del passo).
     /// </summary>
-    public static Dictionary<string, object?> BuildParams(HoldDocument hold, bool sessionGlossy = false)
+    public static Dictionary<string, object?> BuildParams(HoldDocument hold, bool sessionGlossy = false, double[]? panelSurface = null)
     {
         var settings = hold.Reconstruction;
         var glossy = settings.GlossyFillOrDefault;
-        return new Dictionary<string, object?>
+        var result = new Dictionary<string, object?>
         {
             ["holdId"] = hold.RegionId,
             ["cutHeightMm"] = settings.CutHeightMm,
@@ -443,5 +586,44 @@ public static class HoldReconstructor
                 }
                 : null,
         };
+
+        // Gomma: solo se ci sono tratti (senza tratti params.json resta com'era).
+        if (settings.EraserStrokesOrEmpty.Count > 0)
+        {
+            result["eraserStrokes"] = settings.EraserStrokesOrEmpty.Select(stroke => new Dictionary<string, object>
+            {
+                ["id"] = stroke.Id,
+                ["radiusMm"] = stroke.RadiusMm,
+                ["points"] = stroke.Points,
+            }).ToList();
+        }
+
+        // Forme dalla foto: solo se presenti (senza forme params.json resta com'era). Il worker passa dal riferimento della
+        // presa a quello del pannello (dove vive la camera) con l'origine della presa e la superficie del pannello.
+        if (settings.PhotoShapesOrEmpty.Count > 0)
+        {
+            result["photoShapes"] = settings.PhotoShapesOrEmpty.Select(shape => new Dictionary<string, object>
+            {
+                ["id"] = shape.Id,
+                ["shape"] = shape.Shape,
+                ["contourPx"] = shape.ContourPx,
+                ["camera"] = shape.Camera,
+                ["edgeMarginMm"] = shape.EdgeMarginMm,
+            }).ToList();
+            result["panelTransform"] = new Dictionary<string, object>
+            {
+                ["originMm"] = new[] { hold.OriginPanelMm[0], hold.OriginPanelMm[1] },
+                ["surface"] = panelSurface ?? new double[6],
+            };
+        }
+
+        return result;
+    }
+
+    /// <summary>Superficie del pannello (<c>analysis/panel.json</c>), o <c>null</c> se l'analisi manca.</summary>
+    public static double[]? ReadPanelSurface(string sessionDirectory)
+    {
+        var panel = JsonFiles.ReadIfExists<Panel.PanelDocument>(Path.Combine(sessionDirectory, "analysis", "panel.json"));
+        return panel?.Surface is { Length: 6 } surface ? surface : null;
     }
 }

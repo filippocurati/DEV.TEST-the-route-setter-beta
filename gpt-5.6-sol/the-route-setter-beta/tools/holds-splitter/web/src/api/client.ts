@@ -2,14 +2,28 @@ import type {
   ExportJobResult,
   FileSystemListing,
   GlbModelInfo,
+  HoldAppearance,
   HoldDetail,
   HoldList,
   HoldPatch,
+  HoldPhotoProjection,
+  HoldPhotosResponse,
   HoldSummary,
   JobInfo,
+  NewPhotoTransfer,
+  PhotoManualPoint,
+  PhotosResponse,
+  PhotoTransferAddedResponse,
+  PhotoTransferDeletedResponse,
+  PhotoTransferList,
+  PhotoTransferReapplyResponse,
+  PhotoUploadResponse,
+  ReconMeshResponse,
   RegionOperationResponse,
   SessionDetail,
   SessionSummary,
+  SmoothingOverview,
+  SmoothingPatch,
   ZoneProposalResponse,
   ZonesInfo,
 } from './types';
@@ -95,6 +109,48 @@ export const api = {
     }
     return { saved: Boolean(data?.saved), transparentFraction: data?.transparentFraction ?? 0 };
   },
+  // Levigature (quadro unico) e mesh esatta di recon.ply.
+  smoothing: (id: string, hid: number, metrics = false) => request<SmoothingOverview>('GET', `/api/sessions/${enc(id)}/holds/${hid}/smoothing?metrics=${metrics}`),
+  patchSmoothing: (id: string, hid: number, body: SmoothingPatch) =>
+    request<SmoothingOverview>('PATCH', `/api/sessions/${enc(id)}/holds/${hid}/smoothing?metrics=false`, body),
+  reconMesh: (id: string, hid: number) => request<ReconMeshResponse>('GET', `/api/sessions/${enc(id)}/holds/${hid}/recon-mesh`),
+
+  // Foto della sessione.
+  photos: (id: string) => request<PhotosResponse>('GET', `/api/sessions/${enc(id)}/photos`),
+  deletePhoto: (id: string, pid: string) => request<PhotosResponse>('DELETE', `/api/sessions/${enc(id)}/photos/${enc(pid)}`),
+  /** Indirizzo dell'immagine di una foto: anteprima (lato lungo 1600) o originale. */
+  photoImageUrl: (id: string, pid: string, size: 'preview' | 'full') => `/api/sessions/${enc(id)}/photos/${enc(pid)}/image?size=${size}`,
+  alignPhotos: (id: string, body: { photoIds?: string[]; realign?: boolean } = {}) => request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/photos/align`, body),
+  alignPhotoManually: (id: string, pid: string, points: PhotoManualPoint[]) =>
+    request<{ job: JobInfo }>('POST', `/api/sessions/${enc(id)}/photos/${enc(pid)}/align-manual`, { points }),
+  /** Caricamento multipart di una o più foto (201; 422 se nessuna è valida, con gli errori per file). */
+  async uploadPhotos(id: string, files: readonly File[]): Promise<PhotoUploadResponse> {
+    const form = new FormData();
+    for (const file of files) form.append('files', file, file.name);
+    let response: Response;
+    try {
+      response = await fetch(`/api/sessions/${enc(id)}/photos`, { method: 'POST', body: form });
+    } catch {
+      throw new ApiError(0, 'Servizio non raggiungibile: avvia HoldsSplitter.Api sulla porta 5090.');
+    }
+    const data = (await response.json().catch(() => null)) as (PhotoUploadResponse & { error?: string }) | null;
+    if (response.status === 422 && data?.errors) return { added: [], errors: data.errors };
+    if (!response.ok) throw new ApiError(response.status, data?.error ?? `Errore ${response.status}`);
+    return { added: data?.added ?? [], errors: data?.errors ?? [] };
+  },
+
+  // Presa ↔ foto e riporti dalla foto.
+  holdPhotos: (id: string, hid: number) => request<HoldPhotosResponse>('GET', `/api/sessions/${enc(id)}/holds/${hid}/photos`),
+  holdProjection: (id: string, hid: number, pid: string) => request<HoldPhotoProjection>('GET', `/api/sessions/${enc(id)}/holds/${hid}/photos/${enc(pid)}/projection`),
+  transfers: (id: string, hid: number) => request<PhotoTransferList>('GET', `/api/sessions/${enc(id)}/holds/${hid}/photo-transfers`),
+  addTransfer: (id: string, hid: number, body: NewPhotoTransfer) =>
+    request<PhotoTransferAddedResponse>('POST', `/api/sessions/${enc(id)}/holds/${hid}/photo-transfers`, body),
+  deleteTransfer: (id: string, hid: number, rid: string) =>
+    request<PhotoTransferDeletedResponse>('DELETE', `/api/sessions/${enc(id)}/holds/${hid}/photo-transfers/${enc(rid)}`),
+  reapplyTransfers: (id: string, hid: number, body: { updateCameras?: boolean; zonesBase?: 'auto' | 'grip' | 'proposta' }) =>
+    request<PhotoTransferReapplyResponse>('POST', `/api/sessions/${enc(id)}/holds/${hid}/photo-transfers/reapply`, body),
+  appearance: (id: string, hid: number) => request<HoldAppearance>('GET', `/api/sessions/${enc(id)}/holds/${hid}/appearance`),
+
   currentJob: () => request<{ job: JobInfo | null }>('GET', '/api/jobs/current'),
   cancelJob: () => request<{ job: JobInfo | null }>('POST', '/api/jobs/current/cancel'),
   /** Indirizzo di un file di analisi; <code>version</code> evita di riusare una copia vecchia nella cache del browser. */
