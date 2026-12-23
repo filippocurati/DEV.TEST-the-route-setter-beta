@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { HoldManifest } from '../../src/api/holdApi';
+import { holdName, holdsApi, workspaceUrl } from './support/holdSets';
 
 /** Attende il bootstrap senza cambiare configurazione o tolleranze fisiche. */
-async function ready(page: Page, url = '/'): Promise<void> {
+async function ready(page: Page, url = workspaceUrl()): Promise<void> {
   await page.goto(url);
   await expect(page.locator('[data-scene-canvas]')).toBeVisible({ timeout: 60_000 });
   await expect.poll(() => page.evaluate(() => window.__ROUTE_SETTER_SCENE__?.physicsReady), { timeout: 60_000 }).toBe(true);
@@ -26,7 +27,7 @@ test.describe('CON04 lifecycle browser', () => {
   for (const staleFailure of [false, true]) {
     test(`dettagli close/reopen con ${staleFailure ? 'errore' : 'successo'} obsoleto ritardato`, async ({ page }) => {
       await ready(page);
-      const manifest = await (await page.request.get('/api/holds')).json() as HoldManifest[];
+      const manifest = await (await page.request.get(holdsApi())).json() as HoldManifest[];
       const first = manifest.find(hold => hold.id === 'Hold1')!;
       let release!: () => void;
       const gate = new Promise<void>(resolve => { release = resolve; });
@@ -53,7 +54,7 @@ test.describe('CON04 lifecycle browser', () => {
       await delivered;
       // Lascia consumare parsing, catch e callback DOM del vecchio caricamento.
       await page.waitForTimeout(500);
-      await expect(page.locator('[data-details-title]')).toHaveText('Dettagli Hold2');
+      await expect(page.locator('[data-details-title]')).toHaveText(holdName('Hold2'));
       await expect(page.locator('[data-details-canvas]')).toHaveCount(1);
       await expect(page.locator('dialog[open]')).toBeVisible();
       expect(faults).toEqual([]);
@@ -122,7 +123,7 @@ test.describe('CON04 lifecycle browser', () => {
       if (message.type() === 'warning' || message.type() === 'error') diagnostics.push({ event: 'console', type: message.type(), message: message.text() });
     });
     try {
-      await ready(page, '/?performance=1');
+      await ready(page, workspaceUrl(undefined, '?performance=1'));
       await addHold(page);
       await expect.poll(() => page.evaluate(() => window.__ROUTE_SETTER_PERFORMANCE__!.snapshot().geometries)).toBeGreaterThan(0);
       // Attende il rendering della presa prima di misurare le risorse GPU interattive.

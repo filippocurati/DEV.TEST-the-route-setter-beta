@@ -1,0 +1,34 @@
+{
+  "description": "Microappoggio ovale per i piedi, una vite.",
+  "holdType": "appoggio piede",
+  "size": {
+    "x": 62,
+    "y": 44,
+    "z": 15
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0.2],
+    "profile": {
+      "a": 2.2,
+      "b": 2
+    },
+    "edgeHeight": 3,
+    "tilt": [0, 0.2],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.72],
+        "radius": [0.6, 0.3],
+        "amount": 0.15,
+        "profile": "dish"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "screw", "at": [0, -0.15]}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "description": "Volume a tetto a padiglione con colmo orizzontale.",
+  "holdType": "volume sfaccettato",
+  "size": {
+    "x": 340,
+    "y": 200,
+    "z": 80
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+    "top": [[-0.45, 0.1, 1], [0.45, 0.1, 1]]
+  },
+  "holes": [
+    {"type": "blindScrew", "onEdge": [0, 1], "t": 0.3, "inset": 25},
+    {"type": "blindScrew", "onEdge": [0, 1], "t": 0.7, "inset": 25},
+    {"type": "blindScrew", "onEdge": [2, 3], "t": 0.3, "inset": 25},
+    {"type": "blindScrew", "onEdge": [2, 3], "t": 0.7, "inset": 25}
+  ]
+}

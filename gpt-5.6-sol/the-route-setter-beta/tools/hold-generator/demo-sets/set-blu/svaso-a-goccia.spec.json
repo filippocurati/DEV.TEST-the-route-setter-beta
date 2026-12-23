@@ -1,0 +1,28 @@
+{
+  "description": "Svaso a goccia con la parte larga e alta a destra.",
+  "holdType": "svaso",
+  "size": {
+    "x": 280,
+    "y": 180,
+    "z": 80
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "egg",
+      "taper": 0.35
+    },
+    "apex": [0.3, 0.1],
+    "profile": {
+      "a": 1.9,
+      "b": 1.4
+    },
+    "edgeHeight": 6
+  },
+  "holes": [
+    {"type": "bolt", "at": [0.25, 0]},
+    {"type": "blindScrew", "at": [-0.72, 0]}
+  ]
+}

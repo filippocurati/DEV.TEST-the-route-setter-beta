@@ -167,3 +167,105 @@ Limiti noti emersi dalle prove e non corretti:
 | Una sola parete, nessun hot reload | Una installazione serve una sola parete (`main-wall`); una presa aggiunta a backend avviato resta `Failed` ("Presa non rilevata all'avvio") fino al riavvio del backend |
 
 Questi limiti sono registrati per la prossima rivalutazione; non sono stati accettati come nuova release ne trasformati in requisiti.
+
+## Aggiornamenti Successivi: Anagrafica Vie (branch anagrafica-vie, 2026-12-16)
+
+Questa sezione si aggiunge allo storico senza modificarlo. `DEC-033`, approvata dall'utente il 2026-12-16, introduce l'anagrafica vie con persistenza server: rivede `C4` e `REQ-ARC-005` e aggiunge `REQ-VIE-001..015`. La riga "Persistenza e accessi" della baseline v0.0.1 resta lo stato della chiusura; oggi le tracciature sono salvate dal backend su richiesta esplicita, mentre account e autenticazione restano assenti.
+
+Interventi:
+
+- backend: `ZonesController`, `RoutesController` e `FileSystemRouteStore` su file JSON nella cartella `RouteStorage.RootPath` (default `routes-data`, esclusa da git), stati e transizioni delle revisioni, concorrenza `expectedVersion`, foto di zona e anteprime delle revisioni;
+- scena: esportazione e ripristino dello stato della via, sola lettura, anteprima 640x480, ombre delle altre vie con compenetrazioni calcolate fuori dalle query dell'editor;
+- frontend: shell con router hash, viste dell'anagrafica (home, zone, zona, dettaglio via, nuova via), editor estratto in una vista con salvataggio manuale, indicatore e conferme, pulsante delle ombre e blocco del completamento;
+- test: unit `tests/app`, `tests/api`, `tests/scene/routeScene.test.ts`, integrazione backend `RouteApiIntegrationTests.cs`, E2E `anagrafica.spec.ts` e `route-editor.spec.ts`; gli E2E usano un archivio vie temporaneo e le spec dell'editor preesistenti aprono una via creata via API.
+
+Esiti eseguiti dall'agente il 2026-12-16 sulla workstation di sviluppo (Chromium Playwright headless, asset locali del workspace), non dall'utente ne su Chrome Stable:
+
+| Verifica | Esito |
+|---|---|
+| `dotnet test .\TheRouteSetter.sln` | `236/236` superati |
+| `npm test` (Vitest) | `694` test: `649` superati, `45` falliti tutti in `tests/physics/realWall.test.ts`, gia falliti prima dell'intervento: lo SHA-256 della parete locale (`main-wall`, asset ignorato da git) e i collider rigenerati localmente non coincidono con quelli attesi dal test |
+| `npm run build` | Superato; resta l'avviso Vite sul chunk oltre 500 kB |
+| `npm run test:e2e` (porte alternative) | `68` test: `55` superati, `13` falliti. I `9` nuovi test passano. I `13` falliti (catalog, errors, selection-input, snap, startup) falliscono anche sul commit di partenza eseguito con gli stessi asset locali (`59` test, `14` falliti, incluso `compatibility.spec.ts` che ora passa): il catalogo locale ha 8 prese e asset diversi da quelli attesi dalle spec |
+| `npm run test:traceability` | `116/116` requisiti attivi con record, `117` ID dichiarati |
+| `npm run test:docs` | JSDoc `495/495` in `44` file, `11` documenti, `10` diagrammi |
+
+Il backend avviato dagli E2E rigenera `holds/Hold1/collider.json` e `holds/Hold2/collider.json` perche i GLB locali differiscono da quelli versionati; i file sono stati ripristinati da git dopo le esecuzioni. Non e un effetto dell'anagrafica.
+
+Limiti noti e punti aperti:
+
+| Limite | Conseguenza |
+|---|---|
+| Nessuna autenticazione | Chiunque raggiunga l'API legge e modifica l'anagrafica; restringere l'accesso al proxy |
+| Un solo processo per cartella dati | Il lock delle scritture e per processo: due istanze del backend sulla stessa `routes-data` non sono supportate |
+| Regola provvisoria sulle prese condivise | Lo stesso modello `HoldN` puo stare su piu vie; da rivalutare quando sara definito il vincolo sui set di prese (`DEC-033`) |
+| Ombre e compenetrazioni | Limitate alle revisioni `Completata`/`Montata` della stessa zona; lo stesso modello in due vie e trattato come due oggetti fisici distinti |
+| Verifiche non eseguite | Chrome Stable, Edge, Firefox, layout su dispositivi mobili reali, deploy di produzione con permessi della cartella dati, benchmark prestazionale con l'anagrafica |
+
+### Revisione Del 2026-12-21: Numero Catena, Schede E Accesso Diretto All'Editor
+
+Richiesta dell'utente nello stesso perimetro di `DEC-033`; requisiti `REQ-VIE-003`, `REQ-VIE-007` e `REQ-VIE-008` aggiornati, nessun nuovo ID.
+
+- backend: campo `chainNumber` facoltativo della via (massimo 20 caratteri dopo trim, 400 oltre), stringa vuota per le vie salvate prima del campo;
+- frontend: numero catena in nuova via, dettaglio, schede ed editor; schede delle zone piu grandi con `Modifica` ed `Elimina`; pagina della zona ridotta a titolo e vie; foto e miniature intere e centrate (`object-fit: contain`); la scheda di una via apre l'editor; nell'editor `Dati via`, `Torna alla zona`, `Revisioni` e `Riapri` sulle revisioni completate; dopo il completamento l'editor resta sulla revisione in sola lettura;
+- test: Vitest `tests/api/routeApi.test.ts` e `tests/app/statusRules.test.ts`, integrazione backend `RouteApiIntegrationTests.cs` (numero catena), E2E `anagrafica.spec.ts` e `route-editor.spec.ts` adeguati e ampliati.
+
+Esiti eseguiti dall'agente il 2026-12-21 sulla workstation di sviluppo (Chromium Playwright headless, asset locali):
+
+| Verifica | Esito |
+|---|---|
+| `dotnet test` (output in cartella separata, il backend in esecuzione bloccava `bin`) | `238` test: `237` superati; `ConvexHullGeometryTests.SharpGltfVertexReader_ReadsRealHoldModel` fallisce solo perche la cartella di output fuori dal repository non permette di trovare il GLB risalendo le directory |
+| Vitest | `729` test: `682` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
+| `npm run build`, `test:docs`, `test:traceability` | Superati |
+| E2E `anagrafica.spec.ts` e `route-editor.spec.ts` (porte alternative) | `10/10` superati |
+
+### Revisione Del 2026-12-22: Pannello Della Via, Confronto Fra Revisioni E Anteprime
+
+Richiesta dell'utente nello stesso perimetro di `DEC-033`; requisiti `REQ-VIE-007` e `REQ-VIE-008` aggiornati, nessun nuovo ID. Scelte dell'utente: azioni di stato nel pannello laterale; confronto in sola visualizzazione.
+
+- frontend: pannello laterale `Dati via` nell'editor (nome obbligatorio, catena, descrizione, azioni di stato) al posto del dialogo e della pagina di dettaglio, ora sostituita da un reindirizzamento all'editor; `Mostra revisioni` sulla scheda della via con anteprime ingrandibili; `Revisioni` come confronto a due stati con prese della via in grigio, prese diverse delle altre revisioni a colori e legenda; pulsanti a due stati verdi senza pallino;
+- scena: `setRevisionComparison`/`clearRevisionComparison`, aspetto `muted` delle prese della via, gruppo delle revisioni escluso da fisica, picking, export e miniatura;
+- test: Vitest `tests/editor/revisionComparison.test.ts`, `tests/registry/revisionPreviews.test.ts`, `tests/scene/routeScene.test.ts` (confronto); E2E `anagrafica.spec.ts` e `route-editor.spec.ts` riscritti sul pannello e ampliati.
+
+Esiti eseguiti dall'agente il 2026-12-22 sulla workstation di sviluppo (Chromium Playwright headless, asset locali):
+
+| Verifica | Esito |
+|---|---|
+| Vitest | `738` test: `691` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
+| `npm run build`, `test:docs`, `test:traceability` | Superati |
+| E2E `anagrafica.spec.ts` e `route-editor.spec.ts` (porte alternative) | `12/12` superati |
+| E2E completi (porte alternative) | `73` test: `59` superati, `14` falliti; gli stessi 14 test preesistenti (catalog, compatibility, errors, selection-input, snap, startup) dovuti agli asset locali, nessuna regressione |
+| Backend | Nessuna modifica; test non rieseguiti |
+
+### Revisione Del 2026-12-22: Nuova Revisione E Lista Revisioni Dalla Scheda, Pannello Comprimibile
+
+Richiesta dell'utente nello stesso perimetro di `DEC-033`; requisiti `REQ-VIE-007` e `REQ-VIE-008` aggiornati, nessun nuovo ID. Scelte dell'utente: la revisione precedente diventa `Storica` al montaggio della nuova (regole del backend invariate, cambia solo l'etichetta di `Smontata`); `Nuova revisione` solo da una via montata senza revisioni aperte; `Lista revisioni` sostituisce `Mostra revisioni` e mostra solo le revisioni precedenti.
+
+- frontend: sulla scheda della via `Nuova revisione` (`cardNewRevisionRule`, crea la revisione e apre l'editor) e `Lista revisioni` con `Dettagli` nel modale; stato `Smontata` mostrato come `Storica`; nell'editor rimossi `Dati via` e la crocetta, pannello della via comprimibile ed espandibile ma sempre presente, `Completa la via` spostato nel pannello, `Salva` rinominato `Salva struttura via`;
+- test: Vitest `tests/app/statusRules.test.ts` (`cardNewRevisionRule`, etichetta `Storica`); E2E `anagrafica.spec.ts` (pannello comprimibile, nuova revisione e lista revisioni dalla scheda) e `route-editor.spec.ts` adeguati.
+
+Esiti eseguiti dall'agente il 2026-12-22 sulla workstation di sviluppo (Chromium Playwright headless, asset locali):
+
+| Verifica | Esito |
+|---|---|
+| Vitest | `739` test: `692` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
+| `npm run build`, `test:docs`, `test:traceability` | Superati |
+| E2E completi (porte alternative) | `73` test: `59` superati, `14` falliti; gli stessi 14 test preesistenti (catalog, compatibility, errors, selection-input, snap, startup) dovuti agli asset locali, nessuna regressione; `anagrafica.spec.ts` e `route-editor.spec.ts` `12/12` |
+| Backend | Nessuna modifica; test non rieseguiti |
+
+### Revisione Del 2026-12-23: Dettaglio Intero E Confronto Di Una Revisione Alla Volta
+
+Richiesta dell'utente nello stesso perimetro di `DEC-033`; requisiti `REQ-VIE-007` e `REQ-VIE-008` aggiornati, nessun nuovo ID.
+
+- frontend: nel dettaglio della `Lista revisioni` l'anteprima si adatta al riquadro ed e mostrata intera (prima il CSS ne tagliava la parte bassa); `Revisioni` confronta una revisione alla volta, scelta dalla legenda, con le prese della via assenti o spostate nella revisione in rosso a strisce e la relativa voce di legenda;
+- scena: aspetto `missing` (rosso con strisce diagonali innestate nello shader), `missingHoldIds` nello stato di debug, ombre delle altre vie non rosse durante il confronto;
+- test: Vitest `tests/editor/revisionComparison.test.ts` e `tests/scene/routeScene.test.ts` ampliati; E2E `route-editor.spec.ts` (confronto a revisione singola) e `anagrafica.spec.ts` (dettaglio intero).
+
+Esiti eseguiti dall'agente il 2026-12-23 sulla workstation di sviluppo (Chromium Playwright headless, asset locali):
+
+| Verifica | Esito |
+|---|---|
+| Vitest | `741` test: `694` superati, `47` falliti tutti in `tests/physics/realWall.test.ts` (asset locali, come prima dell'intervento) |
+| `npm run build`, `test:docs`, `test:traceability` | Superati |
+| E2E `anagrafica.spec.ts` e `route-editor.spec.ts` (porte alternative) | `12/12` superati; trama a strisce verificata a vista su uno screenshot ravvicinato |
+| Backend | Nessuna modifica; test non rieseguiti |

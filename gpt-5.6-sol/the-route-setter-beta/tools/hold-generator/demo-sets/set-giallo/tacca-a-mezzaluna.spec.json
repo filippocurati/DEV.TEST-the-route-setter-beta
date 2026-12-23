@@ -1,0 +1,37 @@
+{
+  "description": "Tacca a mezzaluna con bordo superiore leggermente concavo e solco per le dita.",
+  "holdType": "tacca",
+  "size": {
+    "x": 150,
+    "y": 70,
+    "z": 28
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "spline",
+      "points": [[1, 0.8], [0.5, 0.5], [0, 0.42], [-0.5, 0.5], [-1, 0.8], [-0.8, 0.1], [-0.4, -0.6], [0, -1], [0.4, -0.6], [0.8, 0.1]]
+    },
+    "apex": [0, 0.05],
+    "profile": {
+      "a": 2.4,
+      "b": 2
+    },
+    "edgeHeight": 4,
+    "tilt": [0, 0.3],
+    "features": [
+      {
+        "type": "groove",
+        "path": [[-0.7, 0.5], [0, 0.28], [0.7, 0.5]],
+        "width": 0.15,
+        "amount": 0.2,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.35]}
+  ]
+}

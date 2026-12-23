@@ -1,0 +1,20 @@
+{
+  "description": "Mensola a facce piane con spigolo superiore orizzontale vivo.",
+  "holdType": "presa sfaccettata",
+  "size": {
+    "x": 180,
+    "y": 100,
+    "z": 50
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -1], [1, -1], [1, 0.7], [0.6, 1], [-0.6, 1], [-1, 0.7]],
+    "top": [[-0.8, 0.8, 1], [0.8, 0.8, 1], [-0.6, -0.5, 0.45], [0.6, -0.5, 0.45]]
+  },
+  "holes": [
+    {"type": "blindScrew", "at": [0, -0.75]},
+    {"type": "blindScrew", "at": [0, 0.3]}
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "description": "Svaso dual-texture: fascia centrale lucida a dorso, fasce alta e bassa ribassate con gradino netto.",
+  "holdType": "svaso (dual-texture)",
+  "size": {
+    "x": 270,
+    "y": 210,
+    "z": 100
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0.1],
+    "profile": {
+      "a": 2.3,
+      "b": 1.7
+    },
+    "edgeHeight": 8,
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.66],
+        "radius": [0.85, 0.38],
+        "amount": 0.1,
+        "profile": "mesa"
+      },
+      {
+        "type": "dent",
+        "center": [0, -0.66],
+        "radius": [0.85, 0.38],
+        "amount": 0.1,
+        "profile": "mesa"
+      },
+      {
+        "type": "ridge",
+        "path": [[-0.75, 0], [0.75, 0.05]],
+        "width": 0.25,
+        "amount": 0.05,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "blindScrew", "at": [-0.4, 0.72]},
+    {"type": "blindScrew", "at": [0.4, 0.72]},
+    {"type": "blindScrew", "at": [-0.4, -0.72]},
+    {"type": "blindScrew", "at": [0.4, -0.72]}
+  ]
+}

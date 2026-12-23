@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { HoldManifest } from '../../src/api/holdApi';
+import { holdsApi, holdsStatusApi, workspaceUrl } from './support/holdSets';
 
 const CATALOG_SIZE = 10;
 
@@ -10,17 +11,17 @@ test('con molte prese le card mantengono la loro altezza e la lista scorre', asy
     const source = holds.find(hold => hold.id === 'Hold1')!;
     return Array.from({ length: CATALOG_SIZE }, (_, index) => ({ ...source, id: `Hold${index + 1}` }));
   };
-  await page.route('**/api/holds', async route => {
+  await page.route(`**${holdsApi()}`, async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: toCatalog(await response.json() as HoldManifest[]) });
   });
-  await page.route('**/api/holds/status', async route => {
+  await page.route(`**${holdsStatusApi()}`, async route => {
     const response = await route.fetch();
     const states = await response.json() as HoldManifest[];
     await route.fulfill({ response, json: toCatalog(states).map(({ id, colliderStatus, colliderUrl }) => ({ id, colliderStatus, colliderUrl })) });
   });
 
-  await page.goto('/');
+  await page.goto(workspaceUrl());
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   const cards = page.locator('.hold-card');
   await expect(cards).toHaveCount(CATALOG_SIZE);

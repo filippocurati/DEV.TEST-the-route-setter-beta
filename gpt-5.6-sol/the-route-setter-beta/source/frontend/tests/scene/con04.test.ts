@@ -85,7 +85,7 @@ vi.mock('../../src/holds/holdResources', async importOriginal => ({
 vi.mock('../../src/api/holdApi', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/api/holdApi')>(),
   fetchHoldCollider: vi.fn(async () => ({
-    sourceHash: 'sha256:test',
+    sourceHash: `sha256:${'a'.repeat(64)}`,
     vertices: [-.1,-.1,0, .1,-.1,0, .1,.1,0, -.1,.1,0, -.1,-.1,.1, .1,-.1,.1, .1,.1,.1, -.1,.1,.1],
     indices: [0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4, 1,2,6, 1,6,5, 2,3,7, 2,7,6, 3,0,4, 3,4,7],
   })),
@@ -102,7 +102,7 @@ function model(): HoldModelResource {
   const template = new Group();
   const geometry = new BoxGeometry(.2, .2, .1).translate(0, 0, .05);
   template.add(new Mesh(geometry, new MeshStandardMaterial()));
-  const resource = { definition: hold, template, createInstance: vi.fn(() => template.clone(true)), dispose: vi.fn() };
+  const resource = { definition: hold, template, sourceFingerprint: `sha256:${'a'.repeat(64)}`, createInstance: vi.fn(() => template.clone(true)), dispose: vi.fn() };
   models.push(resource);
   return resource;
 }

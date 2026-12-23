@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { holdName, workspaceUrl } from './support/holdSets';
 
 test('genera un JPG ad alta risoluzione e ripristina scena e UI', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/');
+  await page.goto(workspaceUrl());
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   await page.locator('[data-hold-id="Hold1"]').getByRole('button', { name: 'Utilizza' }).click();
-  await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });
+  await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold1')} aggiunta alla scena.`, { timeout: 120_000 });
   await expect(page.getByRole('toolbar', { name: 'Azioni presa selezionata' })).toBeVisible();
   const canvas = page.locator('[data-scene-canvas]');
   const viewport = await canvas.boundingBox();

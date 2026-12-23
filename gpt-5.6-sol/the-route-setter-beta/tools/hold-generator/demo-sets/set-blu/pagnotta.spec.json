@@ -1,0 +1,43 @@
+{
+  "description": "Svaso a pagnotta con due solchi diagonali sul dorso.",
+  "holdType": "svaso",
+  "size": {
+    "x": 230,
+    "y": 150,
+    "z": 85
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 2.5
+    },
+    "apex": [0, 0],
+    "profile": {
+      "a": 2.8,
+      "b": 1.8
+    },
+    "edgeHeight": 6,
+    "features": [
+      {
+        "type": "groove",
+        "path": [[-0.6, -0.7], [-0.3, 0.7]],
+        "width": 0.08,
+        "amount": 0.1,
+        "profile": "smooth"
+      },
+      {
+        "type": "groove",
+        "path": [[0.3, -0.7], [0.6, 0.7]],
+        "width": 0.08,
+        "amount": 0.1,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0]}
+  ]
+}

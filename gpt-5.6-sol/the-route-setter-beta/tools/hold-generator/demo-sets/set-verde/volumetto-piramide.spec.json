@@ -1,0 +1,22 @@
+{
+  "description": "Piccolo volume a piramide con il vertice appena spostato in alto, quattro viti.",
+  "holdType": "volume sfaccettato",
+  "size": {
+    "x": 260,
+    "y": 240,
+    "z": 110
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+    "top": [[-0.1, 0.15, 1]]
+  },
+  "holes": [
+    {"type": "blindScrew", "onEdge": [0, 1], "t": 0.5, "inset": 25},
+    {"type": "blindScrew", "onEdge": [1, 2], "t": 0.5, "inset": 25},
+    {"type": "blindScrew", "onEdge": [2, 3], "t": 0.5, "inset": 25},
+    {"type": "blindScrew", "onEdge": [3, 0], "t": 0.5, "inset": 25}
+  ]
+}

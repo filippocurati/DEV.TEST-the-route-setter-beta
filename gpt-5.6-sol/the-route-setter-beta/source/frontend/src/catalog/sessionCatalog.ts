@@ -1,7 +1,9 @@
-import { fetchHoldManifest, fetchHoldReadiness, type HoldManifest } from '../api/holdApi';
-import { fetchBlob } from '../api/http';
+import {
+  fetchHoldManifest, fetchHoldReadiness, type HoldCatalogEndpoints, type HoldManifest,
+} from '../api/holdApi';
+import { ASSET_CACHE_MODE, fetchBlob } from '../api/http';
 
-/** Stato catalogo mantenuto esclusivamente in memoria per la sessione browser. */
+/** Stato catalogo di un set di prese, mantenuto esclusivamente in memoria per la sessione browser. */
 export class SessionCatalog {
   private manifestPromise: Promise<readonly HoldManifest[]> | undefined;
   private readonly previewPromises = new Map<string, Promise<string | null>>();
@@ -11,12 +13,15 @@ export class SessionCatalog {
   private controller?: AbortController;
   private disposed = false;
 
-  /** L'errore viene notificato al reporter condiviso senza interrompere il catalogo. */
-  constructor(private readonly onError: (error: unknown) => void = () => {}) {}
+  /** Collega il catalogo agli indirizzi del set; gli errori vanno al reporter senza interrompere il catalogo. */
+  constructor(
+    private readonly endpoints: HoldCatalogEndpoints,
+    private readonly onError: (error: unknown) => void = () => {},
+  ) {}
 
   /** Restituisce il manifest, effettuando al massimo una richiesta per istanza/sessione. */
   loadManifest(): Promise<readonly HoldManifest[]> {
-    this.manifestPromise ??= fetchHoldManifest();
+    this.manifestPromise ??= fetchHoldManifest(this.endpoints);
     return this.manifestPromise;
   }
 
@@ -41,7 +46,7 @@ export class SessionCatalog {
       this.controller = new AbortController();
       const timeout = setTimeout(() => this.controller?.abort(), 10_000);
       try {
-        const states = await fetchHoldReadiness(this.controller.signal);
+        const states = await fetchHoldReadiness(this.endpoints, this.controller.signal);
         if (this.disposed) return;
         let changed = false;
         for (const hold of manifest) {
@@ -79,7 +84,7 @@ export class SessionCatalog {
 
     let preview = this.previewPromises.get(hold.id);
     if (!preview) {
-      preview = fetchBlob(hold.previewUrl, 'Impossibile caricare anteprima della presa.')
+      preview = fetchBlob(hold.previewUrl, 'Impossibile caricare anteprima della presa.', { cache: ASSET_CACHE_MODE })
         .then(blob => this.disposed ? null : URL.createObjectURL(blob))
         .catch(error => { if (!this.disposed) this.onError(error); return null; });
       this.previewPromises.set(hold.id, preview);

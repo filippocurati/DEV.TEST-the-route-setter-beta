@@ -1,0 +1,33 @@
+{
+  "description": "Svaso a sella: due dorsi tondi separati da un avvallamento centrale.",
+  "holdType": "svaso",
+  "size": {
+    "x": 250,
+    "y": 160,
+    "z": 70
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0],
+    "profile": {
+      "a": 2.4,
+      "b": 1.6
+    },
+    "edgeHeight": 6,
+    "features": [
+      {
+        "type": "groove",
+        "path": [[0, -0.9], [0, 0.9]],
+        "width": 0.28,
+        "amount": 0.25,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0]}
+  ]
+}

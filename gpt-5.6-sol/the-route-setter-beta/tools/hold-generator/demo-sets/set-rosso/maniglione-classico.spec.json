@@ -1,0 +1,41 @@
+{
+  "description": "Maniglione con presa profonda sul lato alto, un bullone.",
+  "holdType": "maniglione",
+  "size": {
+    "x": 190,
+    "y": 140,
+    "z": 78
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0.2],
+    "profile": {
+      "a": 2.4,
+      "b": 1.6
+    },
+    "edgeHeight": 6,
+    "tilt": [0, 0.3],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.62],
+        "radius": [0.62, 0.32],
+        "amount": 0.22,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0, 0.62],
+        "radius": [0.589, 0.304],
+        "amount": 0.33,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.4]}
+  ]
+}

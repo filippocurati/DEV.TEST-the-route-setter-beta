@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { holdApi, holdName, workspaceUrl } from './support/holdSets';
 
 test.describe('catalogo prese', () => {
   test.beforeEach(async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto('/');
+    await page.goto(workspaceUrl());
     await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   });
 
@@ -19,9 +20,9 @@ test.describe('catalogo prese', () => {
 
     const cards = page.locator('.hold-card');
     await expect(cards).toHaveCount(2);
-    await expect(page.getByRole('heading', { name: 'Hold1' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Hold2' })).toBeVisible();
-    await expect(page.getByAltText('Anteprima Hold1')).toBeVisible();
+    await expect(page.getByRole('heading', { name: holdName('Hold1'), exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: holdName('Hold2'), exact: true })).toBeVisible();
+    await expect(page.getByAltText(`Anteprima ${holdName('Hold1')}`)).toBeVisible();
     expect(modelRequests).toEqual([]);
   });
 
@@ -36,9 +37,9 @@ test.describe('catalogo prese', () => {
     await hold1.getByRole('button', { name: 'Dettagli' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading', { name: 'Dettagli Hold1' })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: holdName('Hold1'), exact: true })).toBeVisible();
     await expect(dialog.locator('[data-details-canvas]')).toBeVisible({ timeout: 60_000 });
-    expect(modelRequests).toEqual(['/api/holds/Hold1/model']);
+    expect(modelRequests).toEqual([`${holdApi('Hold1')}/model`]);
 
     await dialog.getByRole('button', { name: 'Chiudi dettagli' }).click();
 
@@ -48,7 +49,7 @@ test.describe('catalogo prese', () => {
 
     await hold1.getByRole('button', { name: 'Dettagli' }).click();
     await expect(dialog.locator('[data-details-canvas]')).toBeVisible({ timeout: 60_000 });
-    expect(modelRequests).toEqual(['/api/holds/Hold1/model', '/api/holds/Hold1/model']);
+    expect(modelRequests).toEqual([`${holdApi('Hold1')}/model`, `${holdApi('Hold1')}/model`]);
     await dialog.getByRole('button', { name: 'Chiudi dettagli' }).click();
   });
 
@@ -57,14 +58,14 @@ test.describe('catalogo prese', () => {
     const requests: string[] = [];
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname;
-      if (path.includes('/api/holds/Hold1/')) requests.push(path);
+      if (path.includes(`${holdApi('Hold1')}/`)) requests.push(path);
     });
 
     await hold1.getByRole('button', { name: 'Utilizza' }).click();
 
     await expect(hold1).toHaveCount(0);
     await expect(page.locator('[data-catalog-count]')).toHaveText('1');
-    await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });
+    await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold1')} aggiunta alla scena.`, { timeout: 120_000 });
     const scene = await page.evaluate(() => window.__ROUTE_SETTER_SCENE__);
     expect(scene?.holdInstanceIds).toEqual(['Hold1']);
     expect(scene?.holdStates.Hold1.physicalState).toBe('detached');
@@ -77,8 +78,8 @@ test.describe('catalogo prese', () => {
     await expect(page.getByRole('toolbar', { name: 'Azioni presa selezionata' })).toBeVisible();
     expect(scene?.holdStates.Hold1.localNormal).toEqual([0, 0, 1]);
     expect(scene?.holdStates.Hold1.intersectsAtSpawn).toBe(false);
-    expect(requests).toContain('/api/holds/Hold1/model');
-    expect(requests).toContain('/api/holds/Hold1/collider');
+    expect(requests).toContain(`${holdApi('Hold1')}/model`);
+    expect(requests).toContain(`${holdApi('Hold1')}/collider`);
     expect(requests.filter((path) => path.endsWith('/model'))).toHaveLength(1);
 
     await page.getByRole('toolbar', { name: 'Azioni presa selezionata' }).getByRole('button', { name: 'Rimuovi' }).click();
@@ -90,9 +91,9 @@ test.describe('catalogo prese', () => {
 
   test('usa la griglia deterministica per uno spawn multiplo libero', async ({ page }) => {
     await page.locator('[data-hold-id="Hold1"]').getByRole('button', { name: 'Utilizza' }).click();
-    await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });
+    await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold1')} aggiunta alla scena.`, { timeout: 120_000 });
     await page.locator('[data-hold-id="Hold2"]').getByRole('button', { name: 'Utilizza' }).click();
-    await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold2 aggiunta alla scena.', { timeout: 120_000 });
+    await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold2')} aggiunta alla scena.`, { timeout: 120_000 });
 
     const scene = await page.evaluate(() => window.__ROUTE_SETTER_SCENE__!);
     expect(scene.holdInstanceIds).toEqual(['Hold1', 'Hold2']);

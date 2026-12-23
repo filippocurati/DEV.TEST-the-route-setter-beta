@@ -24,4 +24,9 @@ public sealed class AssetStorageOptions
     /// Nome della cartella che contiene le prese.
     /// </summary>
     public string HoldsDirectory { get; init; } = "holds";
+
+    /// <summary>
+    /// Cartella dei set di prese, relativa alla radice oppure assoluta.
+    /// </summary>
+    public string HoldSetsDirectory { get; init; } = "hold-sets";
 }

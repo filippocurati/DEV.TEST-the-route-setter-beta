@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Group, type LoadingManager } from 'three';
 import type { HoldManifest } from '../../src/api/holdApi';
 import { AppError } from '../../src/errors/AppError';
-import { assertPlausibleHoldCollider, assertSupportedGlb, loadHoldModel } from '../../src/holds/holdResources';
+import { assertModelMatchesCollider, assertPlausibleHoldCollider, assertSupportedGlb, loadHoldModel } from '../../src/holds/holdResources';
 
 const { parse } = vi.hoisted(() => ({ parse: vi.fn() }));
 vi.mock('three/examples/jsm/loaders/GLTFLoader.js', () => ({
@@ -134,5 +134,86 @@ describe('controlli sugli asset eterogenei', () => {
     expect(thrown).toBeInstanceOf(AppError);
     expect((thrown as AppError).publicMessage).toMatch(message);
     expect((thrown as AppError).category).toBe('AssetLoad');
+  });
+});
+
+describe('cache dei modelli per URL', () => {
+  it('condivide template e materiali originali tra caricamenti dello stesso modello', async () => {
+    vi.stubGlobal('window', { location: { href: 'http://localhost/' } });
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
+    vi.stubGlobal('fetch', fetchMock);
+    const template = new Group();
+    parse.mockResolvedValueOnce({ scene: template });
+    const first = await loadHoldModel({ ...definition, id: 'HoldCache', modelUrl: '/api/holds/HoldCache/model' });
+    const second = await loadHoldModel({ ...definition, id: 'HoldCache', modelUrl: '/api/holds/HoldCache/model' });
+    expect(second.template).toBe(first.template);
+    expect(first.template).toBe(template);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    first.dispose();
+    second.dispose();
+  });
+});
+
+describe('coerenza fra GLB ricevuto e collider', () => {
+  /** SHA-256 dei byte [1, 2, 3], nel formato `sourceHash` del backend. */
+  const BYTES_HASH = 'sha256:039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81';
+  const OTHER_HASH = `sha256:${'b'.repeat(64)}`;
+
+  /** Fetch simulato che serve sempre gli stessi tre byte e conta le richieste del modello. */
+  function serveBytes() {
+    vi.stubGlobal('window', { location: { href: 'http://localhost/' } });
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(new Uint8Array([1, 2, 3]))));
+    vi.stubGlobal('fetch', fetchMock);
+    parse.mockImplementation(async () => ({ scene: new Group() }));
+    return fetchMock;
+  }
+
+  it('calcola l impronta una sola volta per download e la condivide fra le istanze', async () => {
+    const fetchMock = serveBytes();
+    const digest = vi.spyOn(globalThis.crypto.subtle, 'digest');
+    const [first, second] = await Promise.all([loadHoldModel(definition), loadHoldModel(definition)]);
+    expect(first.sourceFingerprint).toBe(BYTES_HASH);
+    expect(second.sourceFingerprint).toBe(BYTES_HASH);
+    expect(digest).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith(definition.modelUrl, expect.objectContaining({ cache: 'no-cache' }));
+    expect(assertModelMatchesCollider(first, BYTES_HASH)).toBe('match');
+    first.dispose();
+    second.dispose();
+    digest.mockRestore();
+  });
+
+  it('rifiuta un GLB diverso dal collider, lo esclude dalla cache e lo riscarica al tentativo successivo', async () => {
+    const fetchMock = serveBytes();
+    const stale = await loadHoldModel(definition);
+    const holder = await loadHoldModel(definition);
+    let thrown: unknown;
+    try { assertModelMatchesCollider(stale, OTHER_HASH); } catch (error) { thrown = error; }
+    expect(thrown).toBeInstanceOf(AppError);
+    expect((thrown as AppError).publicMessage).toBe('Il modello grafico della presa HoldTest non corrisponde alla sua geometria fisica '
+      + '(collider): la presa non viene usata. Ricarica la pagina; se il problema persiste riavvia il server.');
+    expect((thrown as AppError).category).toBe('AssetLoad');
+    expect((thrown as AppError).context).toMatchObject({ resource: 'HoldTest', event: 'model-collider-mismatch' });
+    stale.dispose();
+    // Il modello rifiutato non e piu servito dalla cache: un nuovo caricamento lo riscarica.
+    const fresh = await loadHoldModel(definition);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fresh.template).not.toBe(holder.template);
+    // Il rilascio di chi usava ancora il vecchio modello non tocca la nuova voce di cache.
+    holder.dispose();
+    const reused = await loadHoldModel(definition);
+    expect(reused.template).toBe(fresh.template);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fresh.dispose();
+    reused.dispose();
+  });
+
+  it('senza crypto.subtle carica il modello con impronta assente e verifica non disponibile', async () => {
+    serveBytes();
+    vi.stubGlobal('crypto', {});
+    const resource = await loadHoldModel(definition);
+    expect(resource.sourceFingerprint).toBeNull();
+    expect(assertModelMatchesCollider(resource, OTHER_HASH)).toBe('unverifiable');
+    resource.dispose();
   });
 });

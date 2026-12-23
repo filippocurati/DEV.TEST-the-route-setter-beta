@@ -1,0 +1,46 @@
+{
+  "description": "Rovescio curvo a banana con le punte rivolte in alto e incavo sul lato inferiore.",
+  "holdType": "rovescio",
+  "size": {
+    "x": 270,
+    "y": 105,
+    "z": 60
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "spline",
+      "points": [[1, 0.8], [0.85, 1], [0.45, 0.55], [0, 0.4], [-0.45, 0.55], [-0.85, 1], [-1, 0.8], [-0.75, 0.1], [-0.35, -0.75], [0, -1], [0.35, -0.75], [0.75, 0.1]]
+    },
+    "apex": [0, -0.3],
+    "profile": {
+      "a": 2.2,
+      "b": 1.5
+    },
+    "edgeHeight": 5,
+    "tilt": [0, -0.2],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, -0.52],
+        "radius": [0.45, 0.28],
+        "amount": 0.16,
+        "profile": "dish"
+      },
+      {
+        "type": "dent",
+        "center": [0, -0.52],
+        "radius": [0.428, 0.266],
+        "amount": 0.24,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.05]},
+    {"type": "screw", "at": [-0.72, 0.55]},
+    {"type": "screw", "at": [0.72, 0.55]}
+  ]
+}

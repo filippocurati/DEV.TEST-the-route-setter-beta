@@ -458,3 +458,8 @@ dist/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Set prese di TheRouteSetter: dati runtime (set creati dall'utente, GLB, PNG e collider generati)
+gpt-5.6-sol/the-route-setter-beta/hold-sets/
+# Dati locali dell'anagrafica vie (RouteStorage, default nella radice asset accanto a holds): mai versionati.
+routes-data/

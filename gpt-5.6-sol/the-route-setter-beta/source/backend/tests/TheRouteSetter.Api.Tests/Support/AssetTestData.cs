@@ -146,6 +146,19 @@ public sealed class TestColliderJobStore : IColliderJobStore
         job = null;
         return false;
     }
+
+    /// <inheritdoc />
+    public Task WaitForJobAsync(CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
+
+    /// <inheritdoc />
+    public bool IsCurrent(ColliderJob job) => inner.IsCurrent(job);
+
+    /// <inheritdoc />
+    public bool TryComplete(ColliderJob job, ColliderProcessingStatus status, string? failureReason = null) =>
+        inner.TryComplete(job, status, failureReason);
+
+    /// <inheritdoc />
+    public void Remove(string holdId) => inner.Remove(holdId);
 }
 
 /// <summary>

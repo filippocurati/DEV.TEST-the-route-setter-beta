@@ -1,0 +1,39 @@
+{
+  "description": "Regletta bassa e piatta con gradino netto lungo il bordo superiore.",
+  "holdType": "tacca (regletta)",
+  "size": {
+    "x": 170,
+    "y": 48,
+    "z": 20
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 3
+    },
+    "apex": [0, 0.2],
+    "profile": {
+      "a": 6,
+      "b": 4
+    },
+    "edgeHeight": 6,
+    "tilt": [0, 0.15],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0, 0.82],
+        "radius": [1.2, 0.38],
+        "amount": 0.3,
+        "profile": "mesa"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.25]},
+    {"type": "screw", "at": [-0.75, -0.15]},
+    {"type": "screw", "at": [0.75, -0.15]}
+  ]
+}

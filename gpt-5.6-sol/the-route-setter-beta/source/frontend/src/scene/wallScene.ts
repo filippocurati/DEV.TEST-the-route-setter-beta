@@ -8,6 +8,7 @@ import {
   Material,
   MathUtils,
   Mesh,
+  MeshStandardMaterial,
   MOUSE,
   Object3D,
   PerspectiveCamera,
@@ -22,8 +23,35 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { fetchHoldCollider, type HoldColliderDocument, type HoldManifest } from '../api/holdApi';
-import { generateGuideImage, type CameraSnapshot, type GuideImageResult } from '../export/guideImage';
-import { assertPlausibleHoldCollider, disposeObject3D, loadHoldModel, type HoldModelResource } from '../holds/holdResources';
+import { generateGuideImage, renderSceneToJpeg, type CameraSnapshot, type GuideImageResult } from '../export/guideImage';
+import {
+  computeRoutePreviewFraming,
+  ROUTE_PREVIEW_HEIGHT,
+  ROUTE_PREVIEW_JPEG_QUALITY,
+  ROUTE_PREVIEW_WIDTH,
+} from '../export/routePreview';
+import { findGhostConflicts, sameGhostConflicts, type GhostHull, type PosedHull } from '../physics/ghostConflicts';
+import type {
+  CameraPlacement,
+  GhostConflict,
+  GhostRoute,
+  GhostSkippedHold,
+  RevisionOverlay,
+  RevisionOverlaySkippedHold,
+  RouteRestoreResult,
+  RouteSceneState,
+} from '../routes/routeTypes';
+import { parseCameraPlacement, parseHoldPlacement, toHoldPlacement, type ParsedHoldPlacement } from './routeState';
+import {
+  assertModelMatchesCollider,
+  assertPlausibleHoldCollider,
+  disposeObject3D,
+  loadHoldModel,
+  UNVERIFIABLE_MODEL_MESSAGE,
+  type HoldModelResource,
+} from '../holds/holdResources';
+import { takeUnverifiableNotice } from '../holds/modelFingerprint';
+import { AppError } from '../errors/AppError';
 import { ROTATION_STEP_RADIANS, TRANSLATION_STEP_METERS } from '../input/holdCommands';
 import type {
   InteractionMode,
@@ -42,7 +70,7 @@ import {
   selectDominantSurface,
   type SurfaceSampleHit,
 } from '../interaction/targetSampling';
-import { PhysicsWorld } from '../physics/physicsWorld';
+import { PhysicsWorld, scaledConvexShape } from '../physics/physicsWorld';
 import { HOLD_PENETRATION_TOLERANCE_METERS, type PhysicsConfig } from '../config/physicsConfig';
 import type { KinematicPhysicsObject, PoseValidation, PoseDiagnostic, PosePathValidation } from '../physics/physicsWorld';
 import {
@@ -126,6 +154,38 @@ export interface WallSceneDebug {
   readonly dragCandidateEndpointAvailable: boolean;
   readonly dragShadowVisible: boolean;
   readonly contactFeatureId: number | null;
+  /** Scena aperta in sola lettura: niente selezione, trasformazioni o aggiunte. */
+  readonly readOnly: boolean;
+  /** Contatore delle mutazioni confermate; il ripristino non lo incrementa. */
+  readonly changeCount: number;
+  /** Ripristino della via in corso. */
+  readonly restoring: boolean;
+  /** Visibilita richiesta per le ombre delle altre vie. */
+  readonly ghostVisible: boolean;
+  /** Numero di prese ombra caricate (indipendente dalla visibilita). */
+  readonly ghostCount: number;
+  /** Vie con almeno un'ombra caricata, in ordine di caricamento. */
+  readonly ghostRouteIds: readonly string[];
+  /** Ombre saltate perche non caricabili. */
+  readonly ghostSkipped: readonly GhostSkippedHold[];
+  /** Conflitti presa-ombra correnti, calcolati anche a ombre nascoste. */
+  readonly ghostConflicts: readonly GhostConflict[];
+  /** Numero di ombre con il materiale rosso di conflitto. */
+  readonly ghostConflictObjectCount: number;
+  /** Prese della via evidenziate in rosso per una compenetrazione (solo a ombre visibili, mai negli export). */
+  readonly conflictHighlightedHoldIds: readonly string[];
+  /** Centro proiettato (NDC) di ogni ombra, con chiave `routeId/holdId`. */
+  readonly ghostScreenPositions: Readonly<Record<string, readonly number[]>>;
+  /** Confronto fra revisioni attivo: le prese della via sono attenuate in grigio. */
+  readonly revisionComparisonActive: boolean;
+  /** Prese delle altre revisioni a confronto, con revisione e colore (#rrggbb). */
+  readonly revisionOverlayHolds: readonly { readonly revision: number; readonly holdId: string; readonly color: string }[];
+  /** Prese della via attenuate in grigio dal confronto fra revisioni. */
+  readonly mutedHoldIds: readonly string[];
+  /** Prese della via assenti o spostate nella revisione a confronto, mostrate rosse a strisce. */
+  readonly missingHoldIds: readonly string[];
+  /** Camera usata dall'ultima miniatura della via generata. */
+  readonly lastRoutePreviewCamera: { readonly position: readonly number[]; readonly target: readonly number[] } | null;
 }
 
 /** Misure del rendering e delle validazioni raccolte durante una sessione di benchmark. */
@@ -211,8 +271,47 @@ export interface WallSceneController {
   cancelInteraction(): void;
   /** Abilita o sospende i controlli orbitali della camera. */
   setOrbitEnabled(enabled: boolean): void;
-  /** Esporta l'immagine guida ripristinando lo stato interattivo al termine. */
+  /** Esporta l'immagine guida ripristinando lo stato interattivo al termine; ombre escluse. */
   generateGuideImage(): Promise<GuideImageResult>;
+  /** Serializza camera e prese della via corrente (pose fisiche confermate, mai le anteprime). */
+  exportState(): RouteSceneState;
+  /**
+   * Ricrea la via nella posa salvata su una scena senza prese, senza ricerca di spawn ne validazione;
+   * salta le prese assenti dal manifest, con collider non Ready, non caricabili o con dati non validi.
+   * Non incrementa changeCount. Rifiuta se la scena contiene gia prese o un ripristino e in corso.
+   */
+  restoreState(state: RouteSceneState, manifest: readonly HoldManifest[]): Promise<RouteRestoreResult>;
+  /** Attiva la sola lettura: annulla selezione e gesti, poi rifiuta selezione, trasformazioni e aggiunte. */
+  setReadOnly(readOnly: boolean): void;
+  /** Contatore delle mutazioni confermate (aggiunta, rimozione, aggancio, sgancio, movimento, rotazione). */
+  changeCount(): number;
+  /** Registra un osservatore del contatore (chiamato subito con il valore corrente) e restituisce la disiscrizione. */
+  onChange(listener: (changeCount: number) => void): () => void;
+  /** Genera la miniatura JPG 640x480 frontale sulle prese della via, senza ombre, overlay ed evidenziazioni. */
+  generateRoutePreview(): Promise<Blob>;
+  /** Sostituisce le ombre delle altre vie; le prese non caricabili sono saltate (vedi ghostSkipped). */
+  setGhostRoutes(routes: readonly GhostRoute[], manifest: readonly HoldManifest[]): Promise<void>;
+  /** Mostra o nasconde le ombre; i conflitti restano calcolati anche a ombre nascoste. */
+  setGhostVisibility(visible: boolean): void;
+  /** Conflitti correnti fra prese della via e ombre, in ordine deterministico. */
+  ghostConflicts(): readonly GhostConflict[];
+  /** Ombre saltate dall'ultimo setGhostRoutes completato. */
+  ghostSkipped(): readonly GhostSkippedHold[];
+  /** Registra un osservatore dei conflitti (chiamato subito con l'elenco corrente, poi solo se cambia). */
+  onGhostConflictsChange(listener: (conflicts: readonly GhostConflict[]) => void): () => void;
+  /**
+   * Mostra le prese di altre revisioni della via, ciascuna revisione con il suo colore, e attenua in grigio
+   * le prese della via; quelle indicate in `missingHoldIds` (assenti o spostate nella revisione a confronto)
+   * diventano rosse a strisce. Durante il confronto le ombre delle altre vie non sono colorate di rosso.
+   * Solo grafica: niente fisica, picking, export ne miniatura. Restituisce le prese non caricabili.
+   */
+  setRevisionComparison(
+    revisions: readonly RevisionOverlay[],
+    manifest: readonly HoldManifest[],
+    missingHoldIds?: readonly string[],
+  ): Promise<readonly RevisionOverlaySkippedHold[]>;
+  /** Rimuove le prese delle revisioni a confronto e ripristina l'aspetto delle prese della via. */
+  clearRevisionComparison(): void;
 }
 
 /** Risorse della presa istanziata e stato di contatto necessario alle trasformazioni. */
@@ -223,7 +322,10 @@ interface HoldSceneInstance {
   readonly physics: KinematicPhysicsObject;
   readonly unbind: () => void;
   readonly originalMaterials: ReadonlyMap<Mesh, Material | Material[]>;
+  /** Materiali derivati (selezione e/o conflitto) attualmente assegnati, da rilasciare al cambio di aspetto. */
   readonly highlightedMaterials: Map<Mesh, Material | Material[]>;
+  /** Aspetto applicato ai materiali derivati; ORIGINAL_APPEARANCE equivale ai materiali del modello. */
+  appearance: HoldAppearance;
   physicalState: 'detached' | 'attached';
   attachmentNormal: Vector3 | null;
   currentNormal: Vector3;
@@ -237,6 +339,70 @@ interface HoldSceneInstance {
   twistRadians: number;
   readonly baseDiameterMeters: number;
   readonly baseFootprint: readonly Vector3[];
+}
+
+/**
+ * Evidenziazioni indipendenti di una presa della via: selezione e compenetrazione con un'ombra;
+ * `muted` (confronto fra revisioni) la rende grigia come un'ombra e `missing` (presa assente o spostata
+ * nella revisione a confronto) rossa a strisce: entrambe prevalgono sulle altre.
+ */
+interface HoldAppearance {
+  readonly selected: boolean;
+  readonly conflict: boolean;
+  readonly muted: boolean;
+  readonly missing: boolean;
+}
+
+/** Aspetto originale del modello: nessun materiale derivato. */
+const ORIGINAL_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false, muted: false, missing: false });
+/** Aspetto delle prese della via invariate durante il confronto fra revisioni. */
+const MUTED_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false, muted: true, missing: false });
+/** Aspetto delle prese della via che nella revisione a confronto mancano o sono in un'altra posizione. */
+const MISSING_APPEARANCE: HoldAppearance = Object.freeze({ selected: false, conflict: false, muted: false, missing: true });
+/** Rosso e chiaro delle strisce diagonali (in pixel di schermo) delle prese non presenti nella revisione. */
+const MISSING_HOLD_COLOR = 0xe11d1d;
+const MISSING_STRIPE_COLOR = 0xfff1ec;
+const MISSING_STRIPE_PERIOD_PX = 10;
+/** Tinta e opacita delle prese della via attenuate: le stesse delle ombre delle altre vie. */
+const MUTED_HOLD_COLOR = 0x9aa0a6;
+const MUTED_HOLD_OPACITY = 0.35;
+/** Opacita delle prese delle revisioni a confronto. */
+const REVISION_OVERLAY_OPACITY = 0.9;
+/** Tinta delle prese della via e delle ombre coinvolte in una compenetrazione. */
+const CONFLICT_COLOR = 0xff2a1a;
+/** Opacita della presa della via in conflitto: lascia vedere l'ombra che compenetra. */
+const CONFLICT_HOLD_OPACITY = 0.5;
+/** Ordine di disegno delle ombre in conflitto: dopo prese, ombre neutre e anteprime. */
+const GHOST_CONFLICT_RENDER_ORDER = 10;
+
+/** Asset di una presa caricati e verificati, condivisi da inserimento, ripristino e ombre. */
+interface LoadedHoldAssets {
+  readonly model: HoldModelResource;
+  readonly vertices: readonly number[];
+  readonly indices: readonly number[];
+  readonly collider: RAPIER.ColliderDesc;
+  readonly baseFootprint: Vector3[];
+  readonly baseDiameterMeters: number;
+}
+
+/** Presa di un'altra via mostrata come riferimento: solo grafica, hull fuori dal mondo Rapier. */
+interface GhostSceneInstance {
+  readonly key: string;
+  readonly model: HoldModelResource;
+  readonly object: Group;
+  readonly meshes: readonly Mesh[];
+  readonly hull: GhostHull;
+  readonly worldCenter: Vector3;
+  conflicting: boolean;
+}
+
+/** Presa di un'altra revisione della via mostrata a confronto: solo grafica, nessun corpo fisico. */
+interface RevisionOverlayInstance {
+  readonly revision: number;
+  readonly holdId: string;
+  readonly color: number;
+  readonly model: HoldModelResource;
+  readonly object: Group;
 }
 
 /** Mantiene posa iniziale, candidato e shadow separati fino alla validazione del rilascio. */
@@ -303,6 +469,20 @@ export async function createWallScene(
   const previewGroup = new Group();
   previewGroup.name = 'HoldPreviewGroup';
   scene.add(previewGroup);
+  // Ombre delle altre vie: gruppo separato, mai passato a picking o raycast, nascosto negli export.
+  const ghostGroup = new Group();
+  ghostGroup.name = 'RouteGhostGroup';
+  ghostGroup.visible = false;
+  scene.add(ghostGroup);
+  const ghostMaterial = createGhostMaterial(0x9aa0a6, 0.35);
+  // L'ombra in conflitto e per definizione dentro o dietro la presa che la compenetra:
+  // e disegnata sopra la geometria, senza depth test, per restare visibile attraverso la presa.
+  const ghostConflictMaterial = createGhostMaterial(CONFLICT_COLOR, 0.85, true);
+  releases.push(() => { ghostMaterial.dispose(); ghostConflictMaterial.dispose(); });
+  // Prese delle altre revisioni a confronto: gruppo separato, mai nel picking, nascosto negli export.
+  const revisionGroup = new Group();
+  revisionGroup.name = 'RevisionComparisonGroup';
+  scene.add(revisionGroup);
 
   const camera = new PerspectiveCamera(42, 1, 0.01, 100_000);
   const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -378,6 +558,34 @@ export async function createWallScene(
   let pointerDownPosition: ViewportPoint | null = null;
   let suppressNextSelectionClick = false;
   let freeMovePointer: { id: number; start: ViewportPoint; dragging: boolean } | null = null;
+  let readOnly = false;
+  let restoring = false;
+  let changeCounter = 0;
+  const changeListeners = new Set<(changeCount: number) => void>();
+  let ghosts: GhostSceneInstance[] = [];
+  let ghostSkippedHolds: readonly GhostSkippedHold[] = [];
+  let ghostGeneration = 0;
+  let currentGhostConflicts: readonly GhostConflict[] = Object.freeze([]);
+  const ghostConflictListeners = new Set<(conflicts: readonly GhostConflict[]) => void>();
+  // Prese della via coinvolte nei conflitti correnti, aggiornate solo da refreshGhostConflicts.
+  let conflictingHoldIds: ReadonlySet<string> = new Set();
+  let lastRoutePreviewCamera: WallSceneDebug['lastRoutePreviewCamera'] = null;
+  let revisionOverlays: RevisionOverlayInstance[] = [];
+  let revisionMaterials: MeshStandardMaterial[] = [];
+  let comparisonActive = false;
+  let comparisonGeneration = 0;
+  let missingHoldIds = new Set<string>();
+  releases.push(() => {
+    comparisonGeneration += 1;
+    releaseRevisionOverlays();
+  });
+  releases.push(() => {
+    ghostGeneration += 1;
+    changeListeners.clear();
+    ghostConflictListeners.clear();
+    releaseGhosts(ghosts);
+    ghosts = [];
+  });
   releases.push(() => {
     interactionListeners.clear();
     if (renderFrame !== null) cancelAnimationFrame(renderFrame);
@@ -388,7 +596,7 @@ export async function createWallScene(
     for (const instance of holdInstances.values()) {
       for (const release of [
         instance.unbind,
-        () => setHighlighted(instance, false),
+        () => setHoldAppearance(instance, ORIGINAL_APPEARANCE),
         () => instance.object.removeFromParent(),
         () => instance.model.dispose(),
       ]) {
@@ -526,6 +734,30 @@ export async function createWallScene(
       dragCandidateEndpointAvailable: dragSession?.candidateEndpointAvailable ?? false,
       dragShadowVisible: dragSession?.shadow.visible ?? false,
       contactFeatureId: selectedHoldId ? holdInstances.get(selectedHoldId)?.contactFeatureId ?? null : null,
+      readOnly,
+      changeCount: changeCounter,
+      restoring,
+      ghostVisible: ghostGroup.visible,
+      ghostCount: ghosts.length,
+      ghostRouteIds: [...new Set(ghosts.map((ghost) => ghost.hull.routeId))],
+      ghostSkipped: ghostSkippedHolds,
+      ghostConflicts: currentGhostConflicts,
+      ghostConflictObjectCount: ghosts.filter((ghost) => ghost.conflicting).length,
+      conflictHighlightedHoldIds: [...holdInstances.values()]
+        .filter((instance) => instance.appearance.conflict).map((instance) => instance.id),
+      ghostScreenPositions: Object.fromEntries(ghosts.map((ghost) => {
+        const projected = ghost.worldCenter.clone().project(camera);
+        return [ghost.key, [projected.x, projected.y]];
+      })),
+      revisionComparisonActive: comparisonActive,
+      revisionOverlayHolds: revisionOverlays.map((overlay) => ({
+        revision: overlay.revision,
+        holdId: overlay.holdId,
+        color: `#${overlay.color.toString(16).padStart(6, '0')}`,
+      })),
+      mutedHoldIds: [...holdInstances.values()].filter((instance) => instance.appearance.muted).map((instance) => instance.id),
+      missingHoldIds: [...holdInstances.values()].filter((instance) => instance.appearance.missing).map((instance) => instance.id),
+      lastRoutePreviewCamera,
       dragPreview: dragSession ? {
         kind: dragSession.kind,
         start: dragSession.startScreenPoint,
@@ -797,8 +1029,9 @@ export async function createWallScene(
       suppressNextSelectionClick = false;
       return;
     }
-    if (interactionMode === 'attach-targeting') return;
+    if (interactionMode === 'attach-targeting' || readOnly) return;
     const bounds = renderer.domElement.getBoundingClientRect();
+    // Solo le istanze della via: le ombre non sono mai candidate alla selezione.
     const hit = pickVisibleHold(
       { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
       [...holdInstances.values()].map((instance) => instance.object),
@@ -840,21 +1073,44 @@ export async function createWallScene(
     }
     clearTarget();
     cancelTransformDrag();
-    if (selectedHoldId) {
-      const previous = holdInstances.get(selectedHoldId);
-      if (previous) setHighlighted(previous, false);
-    }
+    const previous = selectedInstance();
     selectedHoldId = id && holdInstances.has(id) ? id : null;
-    if (selectedHoldId) {
-      const selected = holdInstances.get(selectedHoldId);
-      if (selected && !exporting) setHighlighted(selected, true);
-    }
+    if (previous) refreshHoldAppearance(previous);
+    const selected = selectedInstance();
+    if (selected) refreshHoldAppearance(selected);
     setMode('idle');
     targetPreview = null;
     notifyInteraction();
   }
 
   const selectedInstance = (): HoldSceneInstance | undefined => selectedHoldId ? holdInstances.get(selectedHoldId) : undefined;
+
+  /**
+   * Allinea l'aspetto della presa a selezione e conflitti correnti. L'evidenza di conflitto segue
+   * la visibilita delle ombre; durante gli export la presa torna sempre al suo aspetto originale.
+   */
+  function refreshHoldAppearance(instance: HoldSceneInstance): void {
+    if (exporting || disposed) {
+      setHoldAppearance(instance, ORIGINAL_APPEARANCE);
+      return;
+    }
+    // Nel confronto fra revisioni le prese della via sono un riferimento grigio, rosse se la revisione non le ha.
+    if (comparisonActive) {
+      setHoldAppearance(instance, missingHoldIds.has(instance.id) ? MISSING_APPEARANCE : MUTED_APPEARANCE);
+      return;
+    }
+    setHoldAppearance(instance, {
+      selected: instance.id === selectedHoldId,
+      conflict: ghostGroup.visible && conflictingHoldIds.has(instance.id),
+      muted: false,
+      missing: false,
+    });
+  }
+
+  /** Riallinea l'aspetto di tutte le prese della via (conflitti, visibilita ombre, export). */
+  function refreshAllHoldAppearances(): void {
+    for (const instance of holdInstances.values()) refreshHoldAppearance(instance);
+  }
   const result = (
     status: SceneActionResult['status'],
     message: string,
@@ -947,6 +1203,7 @@ export async function createWallScene(
     targetPreview = null;
     clearTarget();
     physics.synchronizeRendering();
+    commitMutation();
     render();
     return result('applied', 'Presa agganciata.');
   }
@@ -997,6 +1254,7 @@ export async function createWallScene(
       instance.twistRadians = 0;
       setMode('idle');
       physics.synchronizeRendering();
+      commitMutation();
       render();
       return result('applied', 'Presa sganciata.');
     }
@@ -1062,6 +1320,7 @@ export async function createWallScene(
       instance.contactPoint = projected;
       instance.contactFeatureId = partialHit.featureId;
       physics.synchronizeRendering();
+      commitMutation();
       render();
       return pathResult(path, pathDiagnostic);
     }
@@ -1072,6 +1331,7 @@ export async function createWallScene(
     instance.contactPoint = point;
     instance.contactFeatureId = hit.featureId;
     physics.synchronizeRendering();
+    commitMutation();
     render();
     return result('applied', 'Presa spostata.');
   }
@@ -1084,6 +1344,7 @@ export async function createWallScene(
     }
     const signedSteps = direction === 'clockwise' ? -Math.abs(steps) : Math.abs(steps);
     let applied = 0;
+    let rotated = false;
     let blockedPath: PosePathValidation | null = null;
     let blockedDiagnostic: PoseDiagnostic | null = null;
     for (let index = 0; index < Math.abs(signedSteps); index += 1) {
@@ -1104,6 +1365,7 @@ export async function createWallScene(
           if (validatePose(instance, translation, partial, instance.currentNormal).valid) {
             physics.setKinematicTransform(instance.physics, translation, partial);
             instance.twistRadians += delta * path.fraction;
+            rotated = true;
           }
         }
         break;
@@ -1117,8 +1379,11 @@ export async function createWallScene(
       physics.setKinematicTransform(instance.physics, instance.physics.body.translation(), next);
       instance.twistRadians += delta;
       applied += 1;
+      rotated = true;
     }
     physics.synchronizeRendering();
+    // Anche un arresto parziale ha cambiato la posa: e una mutazione confermata.
+    if (rotated) commitMutation();
     render();
     if (blockedPath) return pathResult(blockedPath, blockedDiagnostic);
     if (applied === 0) return result('cancelled', 'Nessuna rotazione richiesta.', 'no-change');
@@ -1208,6 +1473,7 @@ export async function createWallScene(
         instance.attachmentNormal = session.candidateNormal.clone();
         instance.twistRadians = session.candidateTwist;
         physics.synchronizeRendering();
+        commitMutation();
         outcome = result('committed', 'Spostamento applicato.');
       } else {
         const failure = poseFailure(validation.blocker);
@@ -1272,6 +1538,7 @@ export async function createWallScene(
         physics.setKinematicTransform(instance.physics, session.candidatePosition, session.candidateRotation);
         instance.twistRadians = session.candidateTwist;
         physics.synchronizeRendering();
+        commitMutation();
         outcome = result('committed', 'Rotazione applicata.');
       } else {
         const failure = poseFailure(validation.blocker);
@@ -1527,11 +1794,289 @@ export async function createWallScene(
     return pending;
   }
 
+  /**
+   * Carica modello e collider e applica i controlli di conformita dell'asset (pivot, dimensioni, hull),
+   * senza correzioni automatiche. In caso di errore rilascia il modello gia acquisito.
+   */
+  async function loadHoldAssets(hold: HoldManifest): Promise<LoadedHoldAssets> {
+    if (!hold.colliderUrl || hold.colliderStatus !== 'Ready') {
+      throw new Error('Il collider della presa non e ancora disponibile.');
+    }
+    const colliderUrl = hold.colliderUrl;
+    const model = await loadHoldModel(hold);
+    try {
+      if (disposed || failed) throw new Error('La scena non e disponibile.');
+      const colliderDocument = await loadCollider(colliderUrl);
+      if (disposed || failed) throw new Error('La scena non e disponibile.');
+      // Grafica e fisica devono derivare dallo stesso GLB: un modello diverso (es. copia vecchia in cache)
+      // non entra in scena. Senza crypto.subtle la verifica e saltata e segnalata una sola volta.
+      if (assertModelMatchesCollider(model, colliderDocument.sourceHash) === 'unverifiable' && takeUnverifiableNotice()) {
+        reportSafely(new AppError(UNVERIFIABLE_MODEL_MESSAGE, { category: 'Configuration', context: { event: 'model-fingerprint-unavailable' } }));
+      }
+      // Nessuna correzione automatica: pivot fuori dal retro o scala non plausibile bloccano l'inserimento.
+      assertPlausibleHoldCollider(colliderDocument.vertices);
+      const baseFootprint = computeBaseFootprint(colliderDocument.vertices);
+      const baseDiameterMeters = computeBaseDiameter(baseFootprint);
+      const collider = RAPIER.ColliderDesc.convexMesh(
+        new Float32Array(colliderDocument.vertices),
+        new Uint32Array(colliderDocument.indices),
+      );
+      if (!collider) {
+        throw new Error('Il collider della presa non e valido.');
+      }
+      return {
+        model,
+        vertices: colliderDocument.vertices,
+        indices: colliderDocument.indices,
+        collider,
+        baseFootprint,
+        baseDiameterMeters,
+      };
+    } catch (error) {
+      model.dispose();
+      throw error;
+    }
+  }
+
+  /** Inoltra al reporter della scena un errore non bloccante, senza propagare guasti del reporter. */
+  function reportSafely(error: unknown): void {
+    try { onError?.(error); } catch { /* Evita errori globali dal reporter. */ }
+  }
+
+  /**
+   * Nei caricamenti di gruppo (ripristino, ombre) le prese non caricabili finiscono fra le saltate;
+   * la non corrispondenza fra modello e collider viene anche segnalata con il suo messaggio esplicativo.
+   */
+  function reportSkippedAssetError(error: unknown): void {
+    if (error instanceof AppError && error.context.event === 'model-collider-mismatch') reportSafely(error);
+  }
+
+  /** Notifica un osservatore isolandone gli errori, che restano segnalati senza bloccare la scena. */
+  function notifySafely<T>(listener: (value: T) => void, value: T): void {
+    try { listener(value); }
+    catch (error) {
+      try { onError?.(error); } catch { /* Evita errori globali dal reporter. */ }
+    }
+  }
+
+  /** Registra una mutazione confermata: contatore, conflitti con le ombre e osservatori. */
+  function commitMutation(): void {
+    changeCounter += 1;
+    refreshGhostConflicts();
+    updateDebugState();
+    for (const listener of [...changeListeners]) notifySafely(listener, changeCounter);
+  }
+
+  /** Hull delle prese della via nella posa fisica confermata, detached incluse. */
+  function routeHulls(): PosedHull[] {
+    const hulls: PosedHull[] = [];
+    for (const instance of holdInstances.values()) {
+      const shape = physics.normalizedHoldShape(instance.physics);
+      if (!shape) continue;
+      hulls.push({
+        holdId: instance.id,
+        shape,
+        radius: physics.holdRadius(instance.physics),
+        translation: instance.physics.body.translation(),
+        rotation: instance.physics.body.rotation(),
+      });
+    }
+    return hulls;
+  }
+
+  /**
+   * Ricalcola i conflitti presa-ombra (anche a ombre nascoste) e colora di rosso le ombre coinvolte.
+   * Chiamato solo dopo mutazioni confermate, ripristino e caricamento ombre, mai durante pointermove.
+   */
+  function refreshGhostConflicts(): void {
+    const next = ghosts.length === 0 || holdInstances.size === 0
+      ? [] : findGhostConflicts(routeHulls(), ghosts.map((ghost) => ghost.hull));
+    const conflicting = new Set(next.map((conflict) => ghostKey(conflict.ghostRouteId, conflict.ghostHoldId)));
+    for (const ghost of ghosts) {
+      const isConflicting = conflicting.has(ghost.key);
+      if (ghost.conflicting === isConflicting) continue;
+      ghost.conflicting = isConflicting;
+      applyGhostMaterial(ghost);
+    }
+    conflictingHoldIds = new Set(next.map((conflict) => conflict.holdId));
+    refreshAllHoldAppearances();
+    if (sameGhostConflicts(currentGhostConflicts, next)) return;
+    currentGhostConflicts = Object.freeze(next);
+    updateDebugState();
+    for (const listener of [...ghostConflictListeners]) notifySafely(listener, currentGhostConflicts);
+  }
+
+  /**
+   * Materiale dell'ombra: rosso se compenetra la via, salvo durante il confronto fra revisioni,
+   * dove il rosso indica soltanto le prese non presenti nella revisione a confronto.
+   */
+  function applyGhostMaterial(ghost: GhostSceneInstance): void {
+    const red = ghost.conflicting && !comparisonActive;
+    ghost.meshes.forEach((mesh) => {
+      mesh.material = red ? ghostConflictMaterial : ghostMaterial;
+      mesh.renderOrder = red ? GHOST_CONFLICT_RENDER_ORDER : 0;
+    });
+  }
+
+  /** Crea l'ombra grafica e il relativo hull esterno al mondo, con materiale neutro condiviso. */
+  function createGhost(route: GhostRoute, placement: ParsedHoldPlacement, assets: LoadedHoldAssets): GhostSceneInstance {
+    const object = assets.model.createInstance();
+    const key = ghostKey(route.routeId, placement.holdId);
+    object.name = `ghost:${key}`;
+    const meshes: Mesh[] = [];
+    object.traverse((child) => {
+      // Nessun identificativo di presa: l'ombra non deve mai risolversi in una selezione.
+      delete child.userData.holdModelId;
+      child.userData.routeGhost = true;
+      if (!(child instanceof Mesh)) return;
+      child.material = ghostMaterial;
+      child.castShadow = false;
+      child.receiveShadow = false;
+      meshes.push(child);
+    });
+    object.position.copy(placement.position);
+    object.quaternion.copy(placement.rotation);
+    object.updateMatrixWorld(true);
+    let radius = 0;
+    for (let index = 0; index < assets.vertices.length; index += 3) {
+      radius = Math.max(radius, Math.hypot(assets.vertices[index], assets.vertices[index + 1], assets.vertices[index + 2]));
+    }
+    return {
+      key,
+      model: assets.model,
+      object,
+      meshes,
+      worldCenter: new Box3().setFromObject(object).getCenter(new Vector3()),
+      conflicting: false,
+      hull: {
+        holdId: placement.holdId,
+        routeId: route.routeId,
+        routeName: route.routeName,
+        shape: scaledConvexShape(RAPIER, assets.vertices, assets.indices),
+        radius,
+        translation: { x: placement.position.x, y: placement.position.y, z: placement.position.z },
+        rotation: { x: placement.rotation.x, y: placement.rotation.y, z: placement.rotation.z, w: placement.rotation.w },
+      },
+    };
+  }
+
+  /** Crea la copia grafica di una presa di un'altra revisione con il materiale colorato della revisione. */
+  function createRevisionOverlay(
+    revision: RevisionOverlay,
+    placement: ParsedHoldPlacement,
+    assets: LoadedHoldAssets,
+    material: MeshStandardMaterial,
+  ): RevisionOverlayInstance {
+    const object = assets.model.createInstance();
+    object.name = `revision:${revision.revision}/${placement.holdId}`;
+    object.traverse((child) => {
+      // Nessun identificativo di presa: la copia non deve mai risolversi in una selezione.
+      delete child.userData.holdModelId;
+      child.userData.revisionOverlay = true;
+      if (!(child instanceof Mesh)) return;
+      child.material = material;
+      child.castShadow = false;
+      child.receiveShadow = false;
+    });
+    object.position.copy(placement.position);
+    object.quaternion.copy(placement.rotation);
+    object.updateMatrixWorld(true);
+    return { revision: revision.revision, holdId: placement.holdId, color: revision.color, model: assets.model, object };
+  }
+
+  /** Rimuove le prese delle revisioni a confronto e rilascia modelli e materiali per revisione. */
+  function releaseRevisionOverlays(): void {
+    for (const overlay of revisionOverlays) {
+      for (const release of [() => overlay.object.removeFromParent(), () => overlay.model.dispose()]) {
+        try { release(); } catch { /* Completa il rilascio delle altre prese. */ }
+      }
+    }
+    revisionMaterials.forEach((material) => material.dispose());
+    revisionOverlays = [];
+    revisionMaterials = [];
+  }
+
+  /** Scollega le ombre e rilascia i riferimenti ai modelli; i materiali condivisi restano alla scena. */
+  function releaseGhosts(list: readonly GhostSceneInstance[]): void {
+    for (const ghost of list) {
+      for (const release of [() => ghost.object.removeFromParent(), () => ghost.model.dispose()]) {
+        try { release(); } catch { /* Completa il rilascio delle altre ombre. */ }
+      }
+    }
+  }
+
+  /** Applica camera e target salvati mantenendo i limiti di zoom calcolati sulla parete. */
+  function applyCameraPlacement(placement: { position: Vector3; target: Vector3 }): void {
+    camera.position.copy(placement.position);
+    controls.target.copy(placement.target);
+    camera.lookAt(placement.target);
+    controls.update();
+    camera.updateMatrixWorld(true);
+  }
+
+  /** Crea un'istanza della via direttamente nella posa salvata, senza spawn ne validazione. */
+  function restoreInstance(placement: ParsedHoldPlacement, assets: LoadedHoldAssets): void {
+    let stagedObject: Group | undefined;
+    let stagedPhysics: KinematicPhysicsObject | undefined;
+    let stagedUnbind: (() => void) | undefined;
+    try {
+      const object = assets.model.createInstance();
+      stagedObject = object;
+      object.traverse((child) => { child.userData.holdModelId = placement.holdId; });
+      const physicsObject = physics.createKinematicObject(assets.collider, placement.position, placement.rotation);
+      stagedPhysics = physicsObject;
+      object.position.copy(placement.position);
+      object.quaternion.copy(placement.rotation);
+      object.updateMatrix();
+      scene.add(object);
+      stagedUnbind = physics.bindRenderingObject(physicsObject.body, object);
+      physics.synchronizeRendering();
+      const pickPointLocal = object.worldToLocal(findPickPointWorld(object, camera).clone());
+      holdInstances.set(placement.holdId, {
+        id: placement.holdId,
+        model: assets.model,
+        object,
+        physics: physicsObject,
+        unbind: stagedUnbind,
+        originalMaterials: captureMaterials(object),
+        highlightedMaterials: new Map(),
+        appearance: ORIGINAL_APPEARANCE,
+        physicalState: placement.physicalState,
+        attachmentNormal: placement.attachmentNormal?.clone() ?? null,
+        currentNormal: placement.currentNormal.clone(),
+        // Come in addHold: orientamento di nascita, ripristinato dallo sgancio.
+        initialRotation: new Quaternion(),
+        intersectsAtSpawn: false,
+        pickPointLocal,
+        spawnOffset: new Vector2(),
+        spawnCandidateIndex: -1,
+        contactPoint: placement.contactPoint?.clone() ?? null,
+        contactFeatureId: placement.contactFeatureId,
+        twistRadians: placement.twistRadians,
+        baseDiameterMeters: assets.baseDiameterMeters,
+        baseFootprint: assets.baseFootprint,
+      });
+    } catch (error) {
+      holdInstances.delete(placement.holdId);
+      for (const release of [
+        () => stagedUnbind?.(),
+        () => !disposed && stagedPhysics && physics.removeKinematicObject(stagedPhysics),
+        () => stagedObject?.removeFromParent(),
+        () => assets.model.dispose(),
+      ]) {
+        try { release(); } catch { /* Conserva l'errore originale e completa il rollback. */ }
+      }
+      throw error;
+    }
+  }
+
   const controller: WallSceneController = {
     dispose,
     /** Inserisce la presa con rollback di modello, binding e corpo fisico. */
     addHold: async (hold) => {
       if (disposed || failed) throw new Error('La scena non e disponibile.');
+      if (readOnly) throw new Error('La via e aperta in sola lettura.');
+      if (restoring) throw new Error('Ripristino della via in corso.');
       if (holdInstances.has(hold.id) || pendingHolds.has(hold.id)) {
         throw new Error('La presa e gia presente nella scena.');
       }
@@ -1546,27 +2091,15 @@ export async function createWallScene(
       let stagedUnbind: (() => void) | undefined;
       const previousSelection = selectedHoldId;
       try {
-        model = await loadHoldModel(hold);
-        if (disposed || failed) throw new Error('La scena non e disponibile.');
-        const colliderDocument = await loadCollider(hold.colliderUrl);
-        if (disposed || failed) throw new Error('La scena non e disponibile.');
-        // Nessuna correzione automatica: pivot fuori dal retro o scala non plausibile bloccano l'inserimento.
-        assertPlausibleHoldCollider(colliderDocument.vertices);
-        const baseFootprint = computeBaseFootprint(colliderDocument.vertices);
-        const baseDiameterMeters = computeBaseDiameter(baseFootprint);
-        const collider = RAPIER.ColliderDesc.convexMesh(
-          new Float32Array(colliderDocument.vertices),
-          new Uint32Array(colliderDocument.indices),
-        );
-        if (!collider) {
-          throw new Error('Il collider della presa non e valido.');
-        }
+        const assets = await loadHoldAssets(hold);
+        model = assets.model;
+        const { baseFootprint, baseDiameterMeters, collider } = assets;
 
         const object = model.createInstance();
         stagedObject = object;
         object.traverse((child) => { child.userData.holdModelId = hold.id; });
         const initialNormal = new Vector3(0, 0, 1);
-        const viewSpawn = computeViewSpawn(colliderDocument.vertices);
+        const viewSpawn = computeViewSpawn(assets.vertices);
         const physicsObject = physics.createKinematicObject(
           collider,
           viewSpawn.center,
@@ -1612,6 +2145,7 @@ export async function createWallScene(
           unbind,
           originalMaterials: captureMaterials(object),
           highlightedMaterials: new Map(),
+          appearance: ORIGINAL_APPEARANCE,
           physicalState: 'detached',
           attachmentNormal: null,
           currentNormal: initialNormal,
@@ -1634,12 +2168,12 @@ export async function createWallScene(
         holdInstances.delete(hold.id);
         if (selectedHoldId === hold.id) selectedHoldId = previousSelection && holdInstances.has(previousSelection) ? previousSelection : null;
         for (const release of [
-          () => staged && setHighlighted(staged, false),
+          () => staged && setHoldAppearance(staged, ORIGINAL_APPEARANCE),
           () => stagedUnbind?.(),
           () => !disposed && stagedPhysics && physics.removeKinematicObject(stagedPhysics),
           () => stagedObject?.removeFromParent(),
           () => model?.dispose(),
-          () => { const selected = selectedInstance(); if (selected && !exporting) setHighlighted(selected, true); },
+          () => { const selected = selectedInstance(); if (selected) refreshHoldAppearance(selected); },
         ]) {
           try { release(); } catch { /* Conserva l'errore originale e completa il rollback. */ }
         }
@@ -1647,10 +2181,12 @@ export async function createWallScene(
       } finally {
         pendingHolds.delete(hold.id);
       }
+      // Fuori dal rollback: un osservatore guasto non deve annullare un inserimento riuscito.
+      commitMutation();
     },
     removeHold: (id) => {
       const instance = holdInstances.get(id);
-      if (!instance) {
+      if (!instance || readOnly) {
         return false;
       }
       if (selectedHoldId === id) {
@@ -1659,11 +2195,12 @@ export async function createWallScene(
         setSelection(null);
       }
       instance.unbind();
-      setHighlighted(instance, false);
+      setHoldAppearance(instance, ORIGINAL_APPEARANCE);
       physics.removeKinematicObject(instance.physics);
       instance.object.removeFromParent();
       instance.model.dispose();
       holdInstances.delete(id);
+      commitMutation();
       render();
       return true;
     },
@@ -1731,11 +2268,15 @@ export async function createWallScene(
       if (disposed || failed) throw new Error('La scena non e disponibile.');
       if (exporting) throw new Error('Esportazione gia in corso.');
       if (dragSession) throw new Error('Termina il trascinamento prima di generare l’immagine.');
-      const selected = selectedHoldId ? holdInstances.get(selectedHoldId) : undefined;
-      if (selected) setHighlighted(selected, false);
       const previewVisible = previewGroup.visible;
+      const ghostsVisible = ghostGroup.visible;
       previewGroup.visible = false;
+      // Ombre delle altre vie e revisioni a confronto sono un riferimento di lavoro, mai parte della guida esportata.
+      ghostGroup.visible = false;
+      revisionGroup.visible = false;
       exporting = true;
+      // Selezione ed evidenza dei conflitti non entrano mai nell'immagine: aspetto originale.
+      refreshAllHoldAppearances();
       try {
         notifyInteraction();
         const result = await generateGuideImage(
@@ -1751,37 +2292,333 @@ export async function createWallScene(
       } finally {
         exporting = false;
         previewGroup.visible = previewVisible;
-        const current = selectedInstance();
-        if (!disposed && current) setHighlighted(current, true);
+        ghostGroup.visible = ghostsVisible;
+        revisionGroup.visible = true;
+        if (!disposed) refreshAllHoldAppearances();
         notifyInteraction();
         render();
       }
     },
+    exportState: () => {
+      if (disposed || failed) throw new Error('La scena non e disponibile.');
+      const cameraPlacement: CameraPlacement = {
+        position: [camera.position.x, camera.position.y, camera.position.z],
+        target: [controls.target.x, controls.target.y, controls.target.z],
+      };
+      // Pose dei corpi fisici: un drag in anteprima non modifica mai lo stato esportato.
+      const holds = [...holdInstances.values()].map((instance) => toHoldPlacement(instance.id, {
+        physicalState: instance.physicalState,
+        position: instance.physics.body.translation(),
+        rotation: instance.physics.body.rotation(),
+        attachmentNormal: instance.attachmentNormal,
+        contactPoint: instance.contactPoint,
+        contactFeatureId: instance.contactFeatureId,
+        twistRadians: instance.twistRadians,
+      }));
+      return { camera: cameraPlacement, holds };
+    },
+    restoreState: async (state, manifest) => {
+      if (disposed || failed) throw new Error('La scena non e disponibile.');
+      if (restoring) throw new Error('Ripristino della via gia in corso.');
+      if (holdInstances.size > 0 || pendingHolds.size > 0) {
+        throw new Error('Il ripristino richiede una scena senza prese.');
+      }
+      if (!state || !Array.isArray(state.holds)) throw new Error('Lo stato della via non e valido.');
+      restoring = true;
+      updateDebugState();
+      const definitions = new Map(manifest.map((definition) => [definition.id, definition]));
+      const restored: string[] = [];
+      const skipped: string[] = [];
+      try {
+        const cameraPlacement = parseCameraPlacement(state.camera);
+        if (cameraPlacement) applyCameraPlacement(cameraPlacement);
+        const seen = new Set<string>();
+        const entries = state.holds.map((placement) => {
+          const parsed = parseHoldPlacement(placement);
+          const definition = parsed ? definitions.get(parsed.holdId) : undefined;
+          const holdId = typeof placement?.holdId === 'string' ? placement.holdId : String(placement?.holdId);
+          // Una sola istanza per modello: i duplicati successivi non sono ripristinabili.
+          const usable = parsed && definition && !seen.has(parsed.holdId)
+            && definition.colliderUrl && definition.colliderStatus === 'Ready';
+          if (parsed) seen.add(parsed.holdId);
+          return { holdId, parsed: usable ? parsed : null, definition: usable ? definition : undefined };
+        });
+        // Caricamenti in parallelo; la creazione segue l'ordine salvato.
+        const loaded = await Promise.all(entries.map(async (entry) => {
+          if (!entry.parsed || !entry.definition) return null;
+          try { return await loadHoldAssets(entry.definition); }
+          catch (error) { reportSkippedAssetError(error); return null; }
+        }));
+        if (disposed || failed) {
+          loaded.forEach((assets) => assets?.model.dispose());
+          throw new Error('La scena non e disponibile.');
+        }
+        entries.forEach((entry, index) => {
+          const assets = loaded[index];
+          if (!entry.parsed || !assets) {
+            skipped.push(entry.holdId);
+            return;
+          }
+          try {
+            restoreInstance(entry.parsed, assets);
+            restored.push(entry.holdId);
+          } catch {
+            skipped.push(entry.holdId);
+          }
+        });
+        if (holdInstances.size > 0) physics.step();
+      } finally {
+        restoring = false;
+      }
+      // Il ripristino non e una modifica: changeCount resta invariato, i conflitti si aggiornano.
+      refreshGhostConflicts();
+      notifyInteraction();
+      render();
+      return { restored, skipped };
+    },
+    setReadOnly: (value) => {
+      readOnly = value;
+      if (readOnly) {
+        clearTarget();
+        cancelTransformDrag();
+        setSelection(null);
+        setMode('idle');
+        targetPreview = null;
+      }
+      notifyInteraction();
+      render();
+    },
+    changeCount: () => changeCounter,
+    onChange: (listener) => {
+      if (!failed && !disposed) changeListeners.add(listener);
+      listener(changeCounter);
+      return () => changeListeners.delete(listener);
+    },
+    generateRoutePreview: async () => {
+      if (disposed || failed) throw new Error('La scena non e disponibile.');
+      if (exporting) throw new Error('Esportazione gia in corso.');
+      const holdBounds = new Box3();
+      for (const instance of holdInstances.values()) holdBounds.expandByObject(instance.object);
+      const framing = computeRoutePreviewFraming(holdBounds.isEmpty() ? null : holdBounds, wall.bounds, camera.fov);
+      const previewCamera = new PerspectiveCamera(framing.fov, framing.aspect, framing.near, framing.far);
+      previewCamera.position.fromArray(framing.position);
+      previewCamera.up.set(0, 1, 0);
+      previewCamera.lookAt(new Vector3().fromArray(framing.target));
+      previewCamera.updateProjectionMatrix();
+      previewCamera.updateMatrixWorld(true);
+      const previewVisible = previewGroup.visible;
+      const ghostsVisible = ghostGroup.visible;
+      previewGroup.visible = false;
+      ghostGroup.visible = false;
+      revisionGroup.visible = false;
+      exporting = true;
+      refreshAllHoldAppearances();
+      try {
+        notifyInteraction();
+        const blob = await renderSceneToJpeg(
+          scene, previewCamera, renderer,
+          { width: ROUTE_PREVIEW_WIDTH, height: ROUTE_PREVIEW_HEIGHT },
+          ROUTE_PREVIEW_JPEG_QUALITY,
+        );
+        lastRoutePreviewCamera = { position: [...framing.position], target: [...framing.target] };
+        return blob;
+      } finally {
+        exporting = false;
+        previewGroup.visible = previewVisible;
+        ghostGroup.visible = ghostsVisible;
+        revisionGroup.visible = true;
+        if (!disposed) refreshAllHoldAppearances();
+        notifyInteraction();
+        render();
+      }
+    },
+    setGhostRoutes: async (routes, manifest) => {
+      if (disposed || failed) throw new Error('La scena non e disponibile.');
+      const generation = ++ghostGeneration;
+      const definitions = new Map(manifest.map((definition) => [definition.id, definition]));
+      const skipped: GhostSkippedHold[] = [];
+      const jobs: Array<{ route: GhostRoute; placement: ParsedHoldPlacement; definition: HoldManifest }> = [];
+      for (const route of routes) {
+        for (const placement of route.holds) {
+          const parsed = parseHoldPlacement(placement);
+          const definition = parsed ? definitions.get(parsed.holdId) : undefined;
+          if (!parsed || !definition || !definition.colliderUrl || definition.colliderStatus !== 'Ready') {
+            skipped.push({ routeId: route.routeId, routeName: route.routeName, holdId: String(placement?.holdId) });
+            continue;
+          }
+          jobs.push({ route, placement: parsed, definition });
+        }
+      }
+      const loaded = await Promise.all(jobs.map(async (job) => {
+        try { return await loadHoldAssets(job.definition); }
+        catch (error) { reportSkippedAssetError(error); return null; }
+      }));
+      // Una chiamata piu recente o il rilascio della scena rendono obsoleto questo caricamento.
+      if (disposed || failed || generation !== ghostGeneration) {
+        loaded.forEach((assets) => assets?.model.dispose());
+        if (disposed || failed) throw new Error('La scena non e disponibile.');
+        return;
+      }
+      const next: GhostSceneInstance[] = [];
+      jobs.forEach((job, index) => {
+        const assets = loaded[index];
+        const skip = { routeId: job.route.routeId, routeName: job.route.routeName, holdId: job.placement.holdId };
+        if (!assets) {
+          skipped.push(skip);
+          return;
+        }
+        try {
+          next.push(createGhost(job.route, job.placement, assets));
+        } catch {
+          assets.model.dispose();
+          skipped.push(skip);
+        }
+      });
+      // I nuovi modelli sono gia acquisiti: rilasciare i precedenti non svuota la cache condivisa.
+      const previous = ghosts;
+      ghosts = next;
+      ghostSkippedHolds = Object.freeze(skipped);
+      next.forEach((ghost) => ghostGroup.add(ghost.object));
+      releaseGhosts(previous);
+      refreshGhostConflicts();
+      updateDebugState();
+      render();
+    },
+    setGhostVisibility: (visible) => {
+      ghostGroup.visible = visible;
+      // L'evidenza rossa delle prese della via segue la visibilita delle ombre; nessun ricalcolo dei conflitti.
+      refreshAllHoldAppearances();
+      updateDebugState();
+      render();
+    },
+    ghostConflicts: () => currentGhostConflicts,
+    ghostSkipped: () => ghostSkippedHolds,
+    onGhostConflictsChange: (listener) => {
+      if (!failed && !disposed) ghostConflictListeners.add(listener);
+      listener(currentGhostConflicts);
+      return () => ghostConflictListeners.delete(listener);
+    },
+    setRevisionComparison: async (revisions, manifest, missing = []) => {
+      if (disposed || failed) throw new Error('La scena non e disponibile.');
+      const generation = ++comparisonGeneration;
+      const definitions = new Map(manifest.map((definition) => [definition.id, definition]));
+      const skipped: RevisionOverlaySkippedHold[] = [];
+      const jobs: Array<{ revision: RevisionOverlay; placement: ParsedHoldPlacement; definition: HoldManifest }> = [];
+      for (const revision of revisions) {
+        for (const placement of revision.holds) {
+          const parsed = parseHoldPlacement(placement);
+          const definition = parsed ? definitions.get(parsed.holdId) : undefined;
+          if (!parsed || !definition || !definition.colliderUrl || definition.colliderStatus !== 'Ready') {
+            skipped.push({ revision: revision.revision, holdId: String(placement?.holdId) });
+            continue;
+          }
+          jobs.push({ revision, placement: parsed, definition });
+        }
+      }
+      const loaded = await Promise.all(jobs.map(async (job) => {
+        try { return await loadHoldAssets(job.definition); }
+        catch (error) { reportSkippedAssetError(error); return null; }
+      }));
+      // Una chiamata piu recente, la chiusura del confronto o il rilascio della scena rendono obsoleto il caricamento.
+      if (disposed || failed || generation !== comparisonGeneration) {
+        loaded.forEach((assets) => assets?.model.dispose());
+        if (disposed || failed) throw new Error('La scena non e disponibile.');
+        return Object.freeze([]);
+      }
+      const materials = new Map<number, MeshStandardMaterial>();
+      const materialFor = (color: number): MeshStandardMaterial => {
+        let material = materials.get(color);
+        if (!material) {
+          material = createRevisionMaterial(color);
+          materials.set(color, material);
+        }
+        return material;
+      };
+      const next: RevisionOverlayInstance[] = [];
+      jobs.forEach((job, index) => {
+        const assets = loaded[index];
+        if (!assets) {
+          skipped.push({ revision: job.revision.revision, holdId: job.placement.holdId });
+          return;
+        }
+        try {
+          next.push(createRevisionOverlay(job.revision, job.placement, assets, materialFor(job.revision.color)));
+        } catch {
+          assets.model.dispose();
+          skipped.push({ revision: job.revision.revision, holdId: job.placement.holdId });
+        }
+      });
+      // I nuovi modelli sono gia acquisiti: rilasciare i precedenti non svuota la cache condivisa.
+      releaseRevisionOverlays();
+      revisionOverlays = next;
+      revisionMaterials = [...materials.values()];
+      next.forEach((overlay) => revisionGroup.add(overlay.object));
+      comparisonActive = true;
+      missingHoldIds = new Set(missing);
+      ghosts.forEach(applyGhostMaterial);
+      refreshAllHoldAppearances();
+      updateDebugState();
+      render();
+      return Object.freeze(skipped);
+    },
+    clearRevisionComparison: () => {
+      comparisonGeneration += 1;
+      releaseRevisionOverlays();
+      comparisonActive = false;
+      missingHoldIds = new Set();
+      ghosts.forEach(applyGhostMaterial);
+      refreshAllHoldAppearances();
+      updateDebugState();
+      render();
+    },
   };
+  /** Esito neutro dei comandi di modifica in sola lettura, senza aggiornare l'ultimo comando. */
+  const readOnlyAction = (): SceneActionResult => ({ status: 'not-available', message: 'La via e aperta in sola lettura.' });
+  /** Rifiuta i comandi di modifica in sola lettura con lo stesso esito neutro di activeCommand. */
+  function editableCommand<Args extends unknown[], Result>(
+    command: (...args: Args) => Result,
+    unavailable: () => Result,
+  ): (...args: Args) => Result {
+    return activeCommand((...args: Args) => readOnly ? unavailable() : command(...args), unavailable);
+  }
+  const unavailableScene = (): never => { throw new Error('La scena non e disponibile.'); };
   return {
     ...controller,
     addHold: activeCommand(controller.addHold, () => Promise.reject(new Error('La scena non e disponibile.'))),
-    removeHold: activeCommand(controller.removeHold, () => false),
+    removeHold: editableCommand(controller.removeHold, () => false),
     clearSelection: activeCommand(controller.clearSelection, () => undefined),
-    beginAttachTargeting: activeCommand(controller.beginAttachTargeting, unavailableAction),
-    updateAttachTarget: activeCommand(controller.updateAttachTarget, () => null),
-    commitAttachTarget: activeCommand(controller.commitAttachTarget, unavailableAction),
-    detachSelected: activeCommand(controller.detachSelected, unavailableAction),
-    beginMoving: activeCommand(controller.beginMoving, unavailableAction),
-    moveSelected: activeCommand(controller.moveSelected, unavailableAction),
-    beginMoveDrag: activeCommand(controller.beginMoveDrag, unavailableAction),
-    updateMoveDrag: activeCommand(controller.updateMoveDrag, () => undefined),
-    commitMoveDrag: activeCommand(controller.commitMoveDrag, unavailableAction),
-    beginRotating: activeCommand(controller.beginRotating, unavailableAction),
-    rotateSelected: activeCommand(controller.rotateSelected, unavailableAction),
-    beginRotationDrag: activeCommand(controller.beginRotationDrag, unavailableAction),
-    updateRotationDrag: activeCommand(controller.updateRotationDrag, () => undefined),
-    commitRotationDrag: activeCommand(controller.commitRotationDrag, unavailableAction),
+    beginAttachTargeting: editableCommand(controller.beginAttachTargeting, readOnlyOr(unavailableAction)),
+    updateAttachTarget: editableCommand(controller.updateAttachTarget, () => null),
+    commitAttachTarget: editableCommand(controller.commitAttachTarget, readOnlyOr(unavailableAction)),
+    detachSelected: editableCommand(controller.detachSelected, readOnlyOr(unavailableAction)),
+    beginMoving: editableCommand(controller.beginMoving, readOnlyOr(unavailableAction)),
+    moveSelected: editableCommand(controller.moveSelected, readOnlyOr(unavailableAction)),
+    beginMoveDrag: editableCommand(controller.beginMoveDrag, readOnlyOr(unavailableAction)),
+    updateMoveDrag: editableCommand(controller.updateMoveDrag, () => undefined),
+    commitMoveDrag: editableCommand(controller.commitMoveDrag, readOnlyOr(unavailableAction)),
+    beginRotating: editableCommand(controller.beginRotating, readOnlyOr(unavailableAction)),
+    rotateSelected: editableCommand(controller.rotateSelected, readOnlyOr(unavailableAction)),
+    beginRotationDrag: editableCommand(controller.beginRotationDrag, readOnlyOr(unavailableAction)),
+    updateRotationDrag: editableCommand(controller.updateRotationDrag, () => undefined),
+    commitRotationDrag: editableCommand(controller.commitRotationDrag, readOnlyOr(unavailableAction)),
     cancelTransformDrag: activeCommand(controller.cancelTransformDrag, () => undefined),
     cancelInteraction: activeCommand(controller.cancelInteraction, () => undefined),
     setOrbitEnabled: activeCommand(controller.setOrbitEnabled, () => undefined),
     generateGuideImage: activeCommand(controller.generateGuideImage, () => Promise.reject(new Error('La scena non e disponibile.'))),
+    exportState: activeCommand(controller.exportState, unavailableScene),
+    restoreState: activeCommand(controller.restoreState, () => Promise.reject(new Error('La scena non e disponibile.'))),
+    setReadOnly: activeCommand(controller.setReadOnly, () => undefined),
+    generateRoutePreview: activeCommand(controller.generateRoutePreview, () => Promise.reject(new Error('La scena non e disponibile.'))),
+    setGhostRoutes: activeCommand(controller.setGhostRoutes, () => Promise.reject(new Error('La scena non e disponibile.'))),
+    setGhostVisibility: activeCommand(controller.setGhostVisibility, () => undefined),
+    setRevisionComparison: activeCommand(controller.setRevisionComparison, () => Promise.reject(new Error('La scena non e disponibile.'))),
+    clearRevisionComparison: activeCommand(controller.clearRevisionComparison, () => undefined),
   };
+
+  /** Distingue l'esito di sola lettura da quello di scena non disponibile. */
+  function readOnlyOr(unavailable: () => SceneActionResult): () => SceneActionResult {
+    return () => (disposed || failed ? unavailable() : readOnlyAction());
+  }
   } catch (error) {
     dispose();
     throw error;
@@ -1802,6 +2639,65 @@ async function findFirstAvailableSpawnCooperatively<T>(
     }
   }
   return null;
+}
+
+/**
+ * Materiale condiviso delle ombre: tinta piatta semitrasparente, senza texture ne colori del modello.
+ * Con `overlay` (ombre in conflitto) ignora il depth buffer ed e luminoso, cosi resta visibile
+ * anche quando la presa della via lo copre o lo contiene interamente.
+ */
+function createGhostMaterial(color: number, opacity: number, overlay = false): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({
+    color,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    depthTest: !overlay,
+    roughness: 1,
+    metalness: 0,
+  });
+  if (overlay) material.emissive.setHex(0x7a120c);
+  material.name = overlay ? 'RouteGhostConflictMaterial' : 'RouteGhostMaterial';
+  return material;
+}
+
+/** Materiale di una revisione a confronto: tinta piena della revisione, leggermente emissiva e quasi opaca. */
+function createRevisionMaterial(color: number): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({
+    color,
+    transparent: true,
+    opacity: REVISION_OVERLAY_OPACITY,
+    roughness: 0.7,
+    metalness: 0,
+  });
+  material.emissive.setHex(color);
+  material.emissiveIntensity = 0.25;
+  material.name = 'RevisionComparisonMaterial';
+  return material;
+}
+
+/**
+ * Trama delle prese non presenti nella revisione a confronto: strisce diagonali in coordinate di schermo,
+ * leggibili da qualunque punto di vista e senza dipendere dalle UV del modello. Se il materiale non ha il
+ * punto d'innesto atteso resta il rosso pieno, che la legenda descrive comunque.
+ */
+function addMissingStripes(material: Material): void {
+  // Il punto d'innesto e dopo la conversione di spazio colore: le componenti restano in sRGB.
+  const stripe = [16, 8, 0].map((shift) => (((MISSING_STRIPE_COLOR >> shift) & 0xff) / 255).toFixed(4)).join(', ');
+  material.onBeforeCompile = (shader) => {
+    const anchor = '#include <dithering_fragment>';
+    if (!shader.fragmentShader.includes(anchor)) return;
+    shader.fragmentShader = shader.fragmentShader.replace(anchor, `${anchor}
+      if (mod(gl_FragCoord.x + gl_FragCoord.y, ${MISSING_STRIPE_PERIOD_PX.toFixed(1)}) < ${(MISSING_STRIPE_PERIOD_PX / 2.5).toFixed(1)}) {
+        gl_FragColor.rgb = vec3(${stripe});
+      }`);
+  };
+  material.customProgramCacheKey = () => 'missing-hold-stripes';
+}
+
+/** Chiave stabile di un'ombra: una presa compare al massimo una volta per via. */
+function ghostKey(routeId: string, holdId: string): string {
+  return `${routeId}/${holdId}`;
 }
 
 /** Crea una copia grafica trasparente condividendo geometrie e texture. */
@@ -1989,35 +2885,83 @@ function captureMaterials(root: Group): ReadonlyMap<Mesh, Material | Material[]>
   return materials;
 }
 
-/** Evidenzia la presa clonando temporaneamente i materiali senza modificare il modello catalogo. */
-function setHighlighted(instance: HoldSceneInstance, highlighted: boolean): void {
+/**
+ * Applica alla presa l'aspetto richiesto clonando i materiali originali senza modificare il modello catalogo.
+ * I cloni derivati precedenti sono rilasciati a ogni cambio; un aspetto invariato non crea nuovi materiali.
+ */
+function setHoldAppearance(instance: HoldSceneInstance, appearance: HoldAppearance): void {
+  const current = instance.appearance;
+  if (current.selected === appearance.selected && current.conflict === appearance.conflict
+    && current.muted === appearance.muted && current.missing === appearance.missing) return;
+  instance.appearance = appearance.selected || appearance.conflict || appearance.muted || appearance.missing
+    ? appearance : ORIGINAL_APPEARANCE;
   for (const [mesh, original] of instance.originalMaterials) {
-    if (highlighted && instance.highlightedMaterials.has(mesh)) continue;
-    if (!highlighted) {
-      const highlightedMaterial = instance.highlightedMaterials.get(mesh);
-      const highlightedList = Array.isArray(highlightedMaterial) ? highlightedMaterial : [highlightedMaterial];
-      highlightedList.forEach((material) => material?.dispose());
-      instance.highlightedMaterials.delete(mesh);
+    const previous = instance.highlightedMaterials.get(mesh);
+    (Array.isArray(previous) ? previous : previous ? [previous] : []).forEach((material) => material.dispose());
+    instance.highlightedMaterials.delete(mesh);
+    if (instance.appearance === ORIGINAL_APPEARANCE) {
       mesh.material = original;
       continue;
     }
-
-    const source = Array.isArray(original) ? original : [original];
-    const selected = source.map((material) => {
-      const clone = material.clone();
-      if ('emissive' in clone && clone.emissive instanceof Color) {
-        clone.emissive.setHex(0xe6a25c);
-        if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.45;
-      } else if ('color' in clone && clone.color instanceof Color) {
-        // Materiali unlit (senza emissive): l'evidenziazione schiarisce il colore verso la tinta di selezione.
-        clone.color.lerp(new Color(0xffd9a8), 0.45);
-      }
-      return clone;
-    });
-    const selectionMaterial = Array.isArray(original) ? selected : selected[0];
-    instance.highlightedMaterials.set(mesh, selectionMaterial);
-    mesh.material = selectionMaterial;
+    const derived = (Array.isArray(original) ? original : [original])
+      .map((material) => decorateHoldMaterial(material, appearance));
+    const value = Array.isArray(original) ? derived : derived[0];
+    instance.highlightedMaterials.set(mesh, value);
+    mesh.material = value;
   }
+}
+
+/**
+ * Clona un materiale della presa applicando le evidenziazioni su canali distinti:
+ * il conflitto rende la presa traslucida e virata al rosso (con bagliore rosso se non selezionata),
+ * cosi l'ombra rossa piena che compenetra resta leggibile al suo interno;
+ * la selezione usa il bagliore arancio o, per i materiali unlit, schiarisce il colore.
+ */
+function decorateHoldMaterial(material: Material, appearance: HoldAppearance): Material {
+  const clone = material.clone();
+  const color = 'color' in clone && clone.color instanceof Color ? clone.color : null;
+  const emissive = 'emissive' in clone && clone.emissive instanceof Color ? clone.emissive : null;
+  if (appearance.missing) {
+    // Rosso pieno senza texture, attraversato da strisce diagonali chiare: la presa non e nella revisione.
+    if ('map' in clone) (clone as { map: unknown }).map = null;
+    color?.setHex(MISSING_HOLD_COLOR);
+    emissive?.setHex(MISSING_HOLD_COLOR);
+    if (emissive && 'emissiveIntensity' in clone) clone.emissiveIntensity = 0.35;
+    addMissingStripes(clone);
+    clone.needsUpdate = true;
+    return clone;
+  }
+  if (appearance.muted) {
+    // Grigio piatto semitrasparente come le ombre: niente texture, colori o bagliori del modello.
+    clone.transparent = true;
+    clone.opacity = Math.min(clone.opacity, MUTED_HOLD_OPACITY);
+    clone.depthWrite = false;
+    if ('map' in clone) (clone as { map: unknown }).map = null;
+    color?.setHex(MUTED_HOLD_COLOR);
+    emissive?.setHex(0x000000);
+    clone.needsUpdate = true;
+    return clone;
+  }
+  if (appearance.conflict) {
+    clone.transparent = true;
+    clone.opacity = Math.min(clone.opacity, CONFLICT_HOLD_OPACITY);
+    clone.depthWrite = false;
+    color?.lerp(new Color(CONFLICT_COLOR), 0.55);
+    if (emissive && !appearance.selected) {
+      emissive.setHex(CONFLICT_COLOR);
+      if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.5;
+    }
+  }
+  if (appearance.selected) {
+    if (emissive) {
+      emissive.setHex(0xe6a25c);
+      if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.45;
+    } else if (color) {
+      // Materiali unlit (senza emissive): l'evidenziazione schiarisce il colore verso la tinta di selezione.
+      color.lerp(new Color(0xffd9a8), 0.45);
+    }
+  }
+  return clone;
 }
 
 /** Posiziona camera e target in funzione del bounding box reale della parete. */

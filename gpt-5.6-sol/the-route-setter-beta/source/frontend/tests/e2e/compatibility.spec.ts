@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { classifyRenderer, readBrowserTelemetry } from '../../scripts/con07-tooling';
+import { holdName, workspaceUrl } from './support/holdSets';
 
 test('CON07 compatibility: WebGL, real selection, move/rotation input and camera freeze', async ({ page, browser }, testInfo) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/?performance=1');
+  await page.goto(workspaceUrl(undefined, '?performance=1'));
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   const runtime = await page.evaluate(readBrowserTelemetry);
   await testInfo.attach('con07-compatibility-runtime.json', {
@@ -17,7 +18,7 @@ test('CON07 compatibility: WebGL, real selection, move/rotation input and camera
   expect(runtime.webgl).not.toBeNull();
   expect(runtime.webgl?.contextLost).toBe(false);
   await page.locator('[data-hold-id="Hold1"]').getByRole('button', { name: 'Utilizza' }).click();
-  await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });
+  await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold1')} aggiunta alla scena.`, { timeout: 120_000 });
   await page.getByRole('button', { name: 'Aggancia', exact: true }).click();
   const canvas = (await page.locator('[data-scene-canvas]').boundingBox())!;
   await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);

@@ -75,4 +75,24 @@ public interface IColliderJobStore
     /// Estrae il prossimo lavoro disponibile.
     /// </summary>
     bool TryDequeue(out ColliderJob? job);
+
+    /// <summary>
+    /// Attende senza polling che la coda contenga almeno un lavoro; termina con eccezione alla cancellazione.
+    /// </summary>
+    Task WaitForJobAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Indica se il lavoro e ancora quello in attesa per la presa, cioe non sostituito da un nuovo accodamento ne rimosso.
+    /// </summary>
+    bool IsCurrent(ColliderJob job);
+
+    /// <summary>
+    /// Registra l'esito del lavoro soltanto se e ancora corrente; restituisce false per lavori obsoleti.
+    /// </summary>
+    bool TryComplete(ColliderJob job, ColliderProcessingStatus status, string? failureReason = null);
+
+    /// <summary>
+    /// Dimentica lo stato di una presa eliminata; i lavori gia accodati diventano obsoleti.
+    /// </summary>
+    void Remove(string holdId);
 }

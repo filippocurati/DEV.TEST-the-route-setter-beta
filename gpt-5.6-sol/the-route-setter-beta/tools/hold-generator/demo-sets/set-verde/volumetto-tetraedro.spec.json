@@ -1,0 +1,21 @@
+{
+  "description": "Volume a tetraedro su base triangolare, alto e appuntito.",
+  "holdType": "volume sfaccettato",
+  "size": {
+    "x": 220,
+    "y": 200,
+    "z": 120
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -1], [1, -1], [0, 1]],
+    "top": [[0.05, -0.3, 1]]
+  },
+  "holes": [
+    {"type": "blindScrew", "onEdge": [0, 1], "t": 0.5, "inset": 22},
+    {"type": "blindScrew", "onEdge": [1, 2], "t": 0.4, "inset": 22},
+    {"type": "blindScrew", "onEdge": [2, 0], "t": 0.6, "inset": 22}
+  ]
+}

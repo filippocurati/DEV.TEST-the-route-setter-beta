@@ -1,0 +1,34 @@
+{
+  "description": "Tacca verticale con incavo sul fianco destro, da usare in laterale.",
+  "holdType": "tacca laterale",
+  "size": {
+    "x": 85,
+    "y": 125,
+    "z": 32
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0.35, 0],
+    "profile": {
+      "a": 2.6,
+      "b": 2
+    },
+    "edgeHeight": 4,
+    "tilt": [0.45, 0],
+    "features": [
+      {
+        "type": "dent",
+        "center": [0.8, 0],
+        "radius": [0.32, 0.7],
+        "amount": 0.35,
+        "profile": "dish"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [-0.3, 0]}
+  ]
+}

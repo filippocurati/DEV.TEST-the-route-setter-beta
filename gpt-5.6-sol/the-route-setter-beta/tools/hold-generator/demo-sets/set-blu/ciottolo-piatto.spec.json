@@ -1,0 +1,25 @@
+{
+  "description": "Ciottolo basso e liscio, quasi piatto.",
+  "holdType": "svaso (ciottolo)",
+  "size": {
+    "x": 180,
+    "y": 120,
+    "z": 40
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0.1, 0.1],
+    "profile": {
+      "a": 2.6,
+      "b": 3
+    },
+    "edgeHeight": 5,
+    "tilt": [0.1, 0]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, 0]}
+  ]
+}

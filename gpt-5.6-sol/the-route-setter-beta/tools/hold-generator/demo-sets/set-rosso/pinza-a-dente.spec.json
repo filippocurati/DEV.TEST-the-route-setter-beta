@@ -1,0 +1,41 @@
+{
+  "description": "Pinza conica a dente, alta e appuntita.",
+  "holdType": "pinza (dente)",
+  "size": {
+    "x": 100,
+    "y": 150,
+    "z": 105
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0.15],
+    "profile": {
+      "a": 1.6,
+      "b": 1.2
+    },
+    "edgeHeight": 5,
+    "tilt": [0, 0.2],
+    "features": [
+      {
+        "type": "groove",
+        "path": [[-0.5, -0.6], [-0.3, 0.5]],
+        "width": 0.1,
+        "amount": 0.06,
+        "profile": "smooth"
+      },
+      {
+        "type": "groove",
+        "path": [[0.5, -0.6], [0.3, 0.5]],
+        "width": 0.1,
+        "amount": 0.06,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.5]}
+  ]
+}

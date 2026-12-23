@@ -1,0 +1,37 @@
+{
+  "description": "Mensola squadrata con piano superiore piatto e gradino netto.",
+  "holdType": "maniglione (mensola)",
+  "size": {
+    "x": 220,
+    "y": 120,
+    "z": 72
+  },
+  "scale": 1,
+  "color": "#D92B2B",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 3
+    },
+    "apex": [0, 0.2],
+    "profile": {
+      "a": 3,
+      "b": 2
+    },
+    "edgeHeight": 6,
+    "tilt": [0, 0.25],
+    "features": [
+      {
+        "type": "bump",
+        "center": [0, 0.05],
+        "radius": [0.82, 0.72],
+        "amount": 0.3,
+        "profile": "mesa"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.3]}
+  ]
+}

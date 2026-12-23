@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { workspaceUrl } from './support/holdSets';
 
 test('carica automaticamente parete e TriMesh', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.goto('/');
+  await page.goto(workspaceUrl());
 
   await expect(page.getByRole('heading', { name: 'The Route Setter' })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
@@ -28,7 +29,7 @@ test('orbit zoom e pan mantengono un target valido sulla parete', async ({ page 
       apiRequests.push(new URL(request.url()).pathname);
     }
   });
-  await page.goto('/');
+  await page.goto(workspaceUrl());
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   await expect(page.locator('.hold-card')).toHaveCount(2);
   const requestsAfterInitialization = [...apiRequests];
@@ -62,7 +63,7 @@ test('orbit zoom e pan mantengono un target valido sulla parete', async ({ page 
 test('mantiene la scena utilizzabile su viewport mobile', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto(workspaceUrl());
 
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   const canvas = page.locator('[data-scene-canvas]');

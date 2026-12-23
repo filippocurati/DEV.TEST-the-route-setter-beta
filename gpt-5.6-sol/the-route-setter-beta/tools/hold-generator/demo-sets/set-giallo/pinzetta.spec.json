@@ -1,0 +1,33 @@
+{
+  "description": "Piccola pinza verticale a fianchi ripidi con dorso arrotondato.",
+  "holdType": "pinza piccola",
+  "size": {
+    "x": 68,
+    "y": 130,
+    "z": 40
+  },
+  "scale": 1,
+  "color": "#F2C200",
+  "shape": {
+    "kind": "organic",
+    "outline": {"type": "ellipse"},
+    "apex": [0, 0],
+    "profile": {
+      "a": 3,
+      "b": 1.8
+    },
+    "edgeHeight": 4,
+    "features": [
+      {
+        "type": "ridge",
+        "path": [[0, -0.7], [0, 0.7]],
+        "width": 0.35,
+        "amount": 0.15,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.1]}
+  ]
+}

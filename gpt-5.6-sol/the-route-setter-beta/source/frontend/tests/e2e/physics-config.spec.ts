@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { workspaceUrl } from './support/holdSets';
 
 const configRoute = '**/physics-config.json';
 const pageErrors = new WeakMap<Page, string[]>();
@@ -22,7 +23,7 @@ test('carica il file reale a 5 mm una volta e non lo richiede durante le interaz
   const configResponse = page.waitForResponse((response) =>
     new URL(response.url()).pathname.endsWith('/physics-config.json'));
 
-  await page.goto('/');
+  await page.goto(workspaceUrl());
   const response = await configResponse;
   expect(response.ok()).toBe(true);
   expect(await response.json()).toEqual({ wallPenetrationToleranceMm: 5 });
@@ -41,7 +42,7 @@ for (const wallTolerance of [3, 10]) {
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/physics-config.json')) configRequests += 1;
     });
-    await page.goto('/');
+    await page.goto(workspaceUrl());
     await expectReady(page, 5);
     expect(configRequests).toBe(1);
 
@@ -82,7 +83,7 @@ for (const { name, status, body, message } of [
       return route.fulfill({ status, contentType: 'application/json', body });
     });
 
-    await page.goto('/');
+    await page.goto(workspaceUrl());
     await expectSafeFailure(page, message);
     expect(configRequests).toBe(1);
   });
@@ -91,7 +92,7 @@ for (const { name, status, body, message } of [
 test('fallisce in sicurezza se la richiesta di configurazione viene interrotta', async ({ page }) => {
   await page.route(configRoute, (route) => route.abort('failed'));
 
-  await page.goto('/');
+  await page.goto(workspaceUrl());
   await expectSafeFailure(page, /physics-config\.json.*ricaricare la pagina/i);
 });
 

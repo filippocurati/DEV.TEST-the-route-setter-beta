@@ -1,0 +1,21 @@
+{
+  "description": "Scheggia irregolare con due punte a quote diverse.",
+  "holdType": "volume sfaccettato",
+  "size": {
+    "x": 230,
+    "y": 140,
+    "z": 75
+  },
+  "scale": 1,
+  "color": "#2FA84F",
+  "shape": {
+    "kind": "faceted",
+    "base": [[-1, -0.4], [-0.2, -1], [1, -0.6], [0.6, 1], [-0.6, 0.8]],
+    "top": [[0.25, -0.1, 1], [-0.35, 0.3, 0.75]]
+  },
+  "holes": [
+    {"type": "blindScrew", "onEdge": [0, 1], "t": 0.5, "inset": 18},
+    {"type": "blindScrew", "onEdge": [2, 3], "t": 0.5, "inset": 18},
+    {"type": "blindScrew", "onEdge": [3, 4], "t": 0.5, "inset": 18}
+  ]
+}

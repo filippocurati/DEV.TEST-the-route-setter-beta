@@ -1,0 +1,45 @@
+{
+  "description": "Macro ovale con flangia, dorso diagonale appena accennato e otto viti perimetrali.",
+  "holdType": "macro",
+  "size": {
+    "x": 350,
+    "y": 240,
+    "z": 110
+  },
+  "scale": 1,
+  "color": "#2D6FD6",
+  "shape": {
+    "kind": "organic",
+    "outline": {
+      "type": "superellipse",
+      "exponent": 2.3
+    },
+    "apex": [0, 0.15],
+    "profile": {
+      "a": 2.2,
+      "b": 1.5
+    },
+    "edgeHeight": 10,
+    "flangeWidth": 14,
+    "features": [
+      {
+        "type": "ridge",
+        "path": [[-0.6, -0.2], [0.6, 0.35]],
+        "width": 0.25,
+        "amount": 0.08,
+        "profile": "smooth"
+      }
+    ]
+  },
+  "holes": [
+    {"type": "bolt", "at": [0, -0.1]},
+    {"type": "blindScrew", "at": [0.868, 0.403]},
+    {"type": "blindScrew", "at": [0.403, 0.868]},
+    {"type": "blindScrew", "at": [-0.403, 0.868]},
+    {"type": "blindScrew", "at": [-0.868, 0.403]},
+    {"type": "blindScrew", "at": [-0.868, -0.403]},
+    {"type": "blindScrew", "at": [-0.403, -0.868]},
+    {"type": "blindScrew", "at": [0.403, -0.868]},
+    {"type": "blindScrew", "at": [0.868, -0.403]}
+  ]
+}

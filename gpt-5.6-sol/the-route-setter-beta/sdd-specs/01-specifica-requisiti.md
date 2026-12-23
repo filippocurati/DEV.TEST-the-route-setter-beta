@@ -3,7 +3,7 @@
 
 Ogni requisito usa ID `REQ-<DOMINIO>-<NUMERO>` e include criteri di accettazione verificabili.
 
-Domini: ARC, MOD, CAT, SCN, FIS, HUL, UI, UX, IMG, PRF, ERR, LOG, TST, DOC, DEP.
+Domini: ARC, MOD, CAT, SCN, FIS, HUL, UI, UX, IMG, VIE, PRF, ERR, LOG, TST, DOC, DEP.
 
 ## Baseline v0.0.1 e prevalenza
 
@@ -11,13 +11,15 @@ Le fasi 0-9 e i relativi report restano congelati come baseline storica. Dalla f
 
 ### Requisiti e accettazione di versione
 
-I criteri restano normativi entro costituzione e decisioni esplicite; design, codice e report non li riducono implicitamente. La matrice `04` collega requisiti e test ma non certifica da sola il loro soddisfacimento. Restano tutti i `101` requisiti attivi e l'ID storico `REQ-TST-008`.
+I criteri restano normativi entro costituzione e decisioni esplicite; design, codice e report non li riducono implicitamente. La matrice `04` collega requisiti e test ma non certifica da sola il loro soddisfacimento. Restano tutti i `101` requisiti attivi della v0.0.1 e l'ID storico `REQ-TST-008`; i `15` requisiti `REQ-VIE-*` di `DEC-033` portano i requisiti attivi a `116`.
 
 Lo sviluppo di **v0.0.1 e CHIUSO e ACCETTATO dall'utente con limiti noti** (`DEC-029`). `REQ-ARC-007` e aggiornato al supporto ufficiale solo Chrome; `DEC-028` mantiene prefisso dei click senza sliding e indici hull obbligatori. Le limitazioni accettate sono eccezioni di release, non eliminazioni di funzionalita, test implicitamente superati o correzioni dei limiti. [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md) e l'unica fonte di stato, rischi, eccezioni ed esiti con provenienza; le attenzioni residue non bloccano questa chiusura.
 
 ### Aggiornamenti successivi alla v0.0.1
 
 Dopo la chiusura, `DEC-030` (robustezza e usabilita su prese e pareti eterogenee, rimozione del codice legacy) e `DEC-031` (istanza unica confermata, asset non conformi solo segnalati) aggiornano il testo dei requisiti esistenti senza introdurre nuovi ID: discovery e formati asset (`REQ-MOD-*`, `REQ-HUL-*`), inserimento nel campo visivo (`REQ-SCN-005`), orientamento di aggancio (`REQ-FIS-006`), drag libero con offset (`REQ-UX-007`), camera (`REQ-UI-003`, `REQ-UX-008`), feedback (`REQ-UX-010`) e baseline dipendenze (`REQ-DEP-004`). Effetti sui punti di attenzione e nuovi limiti noti in [06-stato-versione-v0.0.1.md](06-stato-versione-v0.0.1.md).
+
+`DEC-033` (2026-12-16) introduce l'anagrafica vie con persistenza server: nuovo dominio `VIE` (`REQ-VIE-001..015`) e revisione di `REQ-ARC-005` coerente con `C4`.
 
 ## ARC - Architettura
 
@@ -35,8 +37,8 @@ OpenAPI/Swagger + separazione Controller/Service.
 **REQ-ARC-004 - Rapier solo client-side.**
 - Criteri: backend senza dipendenze Rapier; interazioni continue senza chiamate REST.
 
-**REQ-ARC-005 - Nessuna persistenza tracciature.**
-- Criteri: nessun endpoint di salvataggio tracciatura; reload pagina riparte da stato iniziale.
+**REQ-ARC-005 - Persistenza tracciature solo server ed esplicita.**
+- Criteri: revisione approvata dall'utente in `DEC-033` (`C4`), che sostituisce il precedente criterio "nessun endpoint di salvataggio; il reload riparte dallo stato iniziale". Le tracciature si salvano solo tramite le API dell'anagrafica (`REQ-VIE-*`) su richiesta esplicita dell'utente; nessun salvataggio automatico ne persistenza della tracciatura nel browser. Un reload riapre la revisione nello stato salvato e perde soltanto le modifiche non salvate, dopo l'avviso del browser.
 
 **REQ-ARC-006 - Nessuna autenticazione/autorizzazione.**
 - Criteri: nessun login/token/ruoli richiesti per l'uso.
@@ -257,6 +259,7 @@ Uso SharpGLTF.
 
 **REQ-HUL-006 - Consumo collider dal frontend.**
 - Criteri: nessun calcolo hull nel frontend.
+- Coerenza modello/collider: il frontend richiede GLB di parete e prese, collider e anteprime con `cache: 'no-cache'` (richiesta condizionale: il browser rivalida anche una copia ritenuta fresca e riusa il `304`; mai `no-store` sui GLB). Prima di mettere in scena una presa (aggiunta dal catalogo, ripristino di una via, ombra di un'altra via) confronta lo SHA-256 dei byte del GLB ricevuto, calcolato una sola volta per download, con il `sourceHash` del collider (`REQ-HUL-003`). Se differiscono la presa non entra in scena: dall'aggiunta torna nel catalogo, nel ripristino e nelle ombre finisce fra le prese saltate; in entrambi i casi compare il messaggio "Il modello grafico della presa <id> non corrisponde alla sua geometria fisica (collider): la presa non viene usata. Ricarica la pagina; se il problema persiste riavvia il server." e il modello rifiutato esce dalla cache dei modelli. Dove `crypto.subtle` non esiste (contesto non sicuro, es. `http` su indirizzo di rete) la verifica e saltata senza bloccare l'uso e la mancanza e segnalata una sola volta per pagina al reporter errori. Il viewer `Dettagli` carica solo il modello e non applica la verifica.
 
 **REQ-HUL-007 - Guardrail CI behavior-driven.**
 La pipeline deve fallire se non e rispettato il comportamento hull richiesto.
@@ -378,6 +381,55 @@ La pipeline deve fallire se non e rispettato il comportamento hull richiesto.
 
 **REQ-IMG-004 - Specifica concreta export.**
 - Criteri: il lato lungo e 2560 px e il lato corto e proporzionale al rapporto d'aspetto della viewport corrente; qualita JPEG 0.90.
+
+## VIE - Anagrafica vie
+
+Requisiti introdotti da `DEC-033` (approvata dall'utente il 2026-12-16). La regola sulle prese condivise fra vie (`REQ-VIE-012`) e provvisoria.
+
+**REQ-VIE-001 - Archivio su file configurabile.**
+- Criteri: zone, vie, revisioni, foto e anteprime sono salvate dal backend come file JSON e immagini nella cartella `RouteStorage.RootPath` (variabile `RouteStorage__RootPath`, default `routes-data` nella radice asset, esclusa da git); nessun database ne nuova dipendenza. ID generati dal server (32 cifre esadecimali minuscole) e validati prima di ogni accesso al disco; ID non valido o inesistente -> 404. Scritture atomiche serializzate da un lock per processo.
+
+**REQ-VIE-002 - Zone.**
+- Criteri: una zona ha nome (1..80 caratteri dopo trim), descrizione (0..2000) e foto opzionale; tutte le zone usano la stessa parete. La foto e caricata come corpo binario JPEG/PNG/WebP fino a 10 MB, con tipo verificato dai primi byte: 400 per tipo non riconosciuto, 413 oltre il limite, entrambi mostrati all'utente con un messaggio chiaro. Una zona con vie non si elimina (409).
+
+**REQ-VIE-003 - Vie e revisioni.**
+- Criteri: una via ha nome, descrizione e numero catena modificabili e revisioni numerate da 1; il numero catena e facoltativo (testo, al massimo 20 caratteri dopo trim, 400 oltre) e vale stringa vuota per le vie salvate prima della sua introduzione (revisione utente del 2026-12-21); la creazione produce la revisione 1 `InCorso` vuota. Lo stato appartiene alla revisione: `InCorso`, `Completata`, `Montata`, `Smontata`. Lo stato mostrato della via e quello della revisione montata se esiste, altrimenti dell'ultima.
+
+**REQ-VIE-004 - Transizioni di stato.**
+- Criteri: il backend ammette soltanto `InCorso -> Completata`, `Completata -> InCorso`, `Completata -> Montata`, `Montata -> Smontata` e rifiuta ogni altra con 409; ogni cambio richiede `expectedVersion` e registra data e stato nello storico della revisione. La UI propone solo le azioni ammesse dallo stato, con conferma per quelle irreversibili.
+
+**REQ-VIE-005 - Via montata e nuove revisioni.**
+- Criteri: solo una revisione `InCorso` accetta contenuto e anteprima (409 negli altri stati). Una via montata senza revisioni aperte puo creare una nuova revisione `InCorso` copia del contenuto e dell'anteprima della montata; al suo montaggio la precedente diventa `Smontata` con `supersededBy`. Con una revisione aperta lo smontaggio manuale e rifiutato.
+
+**REQ-VIE-006 - Storico ed eliminazioni.**
+- Criteri: dopo lo smontaggio la via resta solo come storico, consultabile, senza nuove revisioni. Si eliminano soltanto vie mai montate o smontate e revisioni aperte con numero maggiore di 1; il resto risponde 409 e la UI non offre l'azione o ne spiega il motivo.
+
+**REQ-VIE-007 - Navigazione e viste dell'anagrafica.**
+- Criteri: la pagina iniziale offre `Traccia una nuova via` e `Apri l'anagrafica`; la navigazione usa l'hash dell'URL e supporta indietro/avanti del browser. Zone in schede grandi affiancate (foto, nome, descrizione, numero vie) con i comandi `Modifica` ed `Elimina` della zona sulla scheda stessa, piu la creazione di una zona; la pagina della zona mostra solo il nome come titolo e le vie (niente foto, descrizione o comandi della zona); vie della zona in schede con anteprima automatica, numero catena se indicato, nome, descrizione e stato, le smontate nella sezione `Storico`; il clic sulla scheda di una via apre direttamente l'editor (revisione aperta se esiste, altrimenti quella che determina lo stato), anche dall'indirizzo `#/vie/{id}`; la scheda offre `Lista revisioni`, un modale con le sole anteprime delle revisioni precedenti, ingrandibili con `Dettagli` (immagine intera, senza parti tagliate), senza accesso all'editor (disabilitato se non ce ne sono), e `Nuova revisione`, ammesso solo per una via `Montata` senza revisioni aperte, che crea la revisione copiata dalla montata e apre l'editor su di essa (revisioni utente del 2026-12-22, che sostituiscono la pagina di dettaglio della via). Lo stato `Smontata` e mostrato come `Storica`: la revisione sostituita al montaggio della nuova, o la via smontata, resta solo visualizzabile. Foto e miniature sono mostrate intere e centrate nella scheda. La nuova via chiede zona esistente o nuova, nome, numero catena e descrizione. Griglia di schede responsive coerente con lo stile esistente.
+
+**REQ-VIE-008 - Editor di una revisione.**
+- Criteri: l'editor si apre su una revisione e ripristina camera e prese nella posa salvata, senza ricerca di spawn ne validazione. Revisioni non `InCorso` si aprono in sola lettura (nessuna selezione, trasformazione o aggiunta). Le prese salvate non ripristinabili (assenti dal catalogo o collider non pronto) sono elencate; un salvataggio che le perderebbe richiede conferma esplicita. `Genera immagine` resta disponibile. Un pannello laterale, espanso all'apertura, comprimibile ed espandibile ma mai chiuso, modifica nome (obbligatorio), numero catena e descrizione della via senza toccare la scena e offre `Completa la via` e le azioni di stato ammesse per la revisione (`Monta`, `Smonta`, `Crea nuova revisione`, `Elimina revisione`, `Elimina via`); `Torna alla zona` riporta alle schede della zona. `Revisioni`, pulsante a due stati, confronta la via con una sola altra revisione alla volta, scelta dalla legenda (all'inizio la piu recente): le prese della via nella stessa posizione diventano grigie come ombre, compaiono solo le prese della revisione scelta in posizione diversa (stessa presa entro 1 mm e circa 0,5 gradi) con il colore della revisione, e le prese della via assenti o spostate nella revisione scelta sono rosse a strisce, voce riportata in legenda (revisione utente del 2026-12-23); il confronto e solo da guardare e un secondo clic lo chiude ripristinando colori e modificabilita. Su una revisione `Completata` l'editor offre `Riapri` (`Completata -> InCorso`) e la ricarica modificabile; dopo un completamento riuscito l'editor resta sulla revisione, in sola lettura.
+
+**REQ-VIE-009 - Salvataggio manuale.**
+- Criteri: il pulsante `Salva struttura via` invia contenuto e `expectedVersion`, poi genera un'anteprima JPG 640x480 e la invia; un errore della sola anteprima non fa apparire il contenuto come non salvato. Indicatore di modifiche non salvate; conferma all'uscita dall'editor (anche con indietro del browser) e avviso `beforeunload` quando ci sono modifiche non salvate.
+
+**REQ-VIE-010 - Concorrenza ottimistica.**
+- Criteri: ogni scrittura del contenuto e ogni cambio di stato incrementano `version`; se `expectedVersion` non coincide il backend risponde 409 senza modificare nulla. Il client mostra un messaggio chiaro, conserva le modifiche nella pagina e non sovrascrive mai in silenzio.
+
+**REQ-VIE-011 - Ombre delle altre vie.**
+- Criteri: un unico pulsante a due stati `Mostra altre vie` (`aria-pressed`) mostra o nasconde le prese delle revisioni `Completata` e `Montata` delle altre vie della stessa zona; l'ultima scelta e ricordata in `localStorage`. Le ombre hanno un materiale neutro, non sono selezionabili, non entrano nelle query fisiche dell'editor, nell'export ne nell'anteprima e diventano rosse se compenetrano una presa della via (tolleranza fra prese `1 mm`). L'ombra in conflitto resta visibile anche quando la presa della via la copre o la contiene (disegnata sopra la geometria) e, a ombre visibili, anche la presa della via coinvolta e evidenziata in rosso con un segnale distinto dalla selezione, compatibile con essa e rimosso quando il conflitto cessa, la presa e rimossa o le ombre sono nascoste; nessuna evidenza entra nell'immagine guida o nella miniatura. Il numero di compenetrazioni e visibile anche a ombre nascoste, come avviso evidente quando e maggiore di zero (con l'invito ad attivare `Mostra altre vie` se le ombre sono nascoste), e si ricalcola solo dopo mutazioni confermate, mai durante pointermove. Il salvataggio di una via in corso con compenetrazioni e permesso, ma il suo esito indica quante sono e che la via non potra essere completata finche restano.
+
+**REQ-VIE-012 - Completamento bloccato e prese condivise.**
+- Criteri: `Completa la via` salva, ricarica le prese delle altre vie e blocca il passaggio a `Completata` se esistono compenetrazioni con le ombre o prese non agganciate, elencando prese e vie coinvolte e attivando le ombre; il backend rifiuta comunque prese `detached`. Regola provvisoria (`DEC-033`): lo stesso modello `HoldN` puo comparire in piu vie, con una sola istanza per modello dentro la revisione; da rivalutare, senza irrigidire il modello dati.
+
+**REQ-VIE-013 - Sicurezza dei contenuti e del traffico.**
+- Criteri: nomi, descrizioni, messaggi e URL ricevuti dal server entrano nel DOM solo come testo o attributi, mai come HTML; URL di immagini accettati solo se percorsi `/api/` relativi. Il messaggio di errore del server e mostrato solo per gli status previsti e se e testo semplice. Nessuna chiamata di rete durante drag o pointermove (`C3`).
+
+**REQ-VIE-014 - Ciclo di vita delle viste.**
+- Criteri: l'editor e una vista montata e smontata dal router; lo smontaggio rilascia scena, catalogo, overlay, listener globali (`keydown`, `blur`, `beforeunload`) e object URL, e il rientro ripetuto nell'editor funziona senza errori ne risorse residue.
+
+**REQ-VIE-015 - Test isolati dai dati reali.**
+- Criteri: i test backend e gli E2E usano una cartella dati temporanea e vuota (`RouteStorage__RootPath`) rimossa a fine esecuzione, mai la `routes-data` reale; le spec dell'editor preesistenti creano zona e via via API senza perdere asserzioni o casi.
 
 ## PRF - Prestazioni
 

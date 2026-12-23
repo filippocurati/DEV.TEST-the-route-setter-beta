@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { FrontendLogDto } from '../../src/errors/ErrorReporter';
+import { holdApi, holdName, holdsApi, workspaceUrl } from './support/holdSets';
 
 const errorId = '12345678-1234-1234-1234-123456789abc';
 const requestId = 'original-request:01';
@@ -27,7 +28,7 @@ test.afterEach(({ page }, testInfo) => {
 
 test('errore HTTP del modello: UI sicura, correlazione preservata e recupero locale', async ({ page }) => {
   await ready(page);
-  await page.route('**/api/holds/Hold1/model', route => route.fulfill({
+  await page.route(`**${holdApi('Hold1')}/model`, route => route.fulfill({
     status: 500, contentType: 'application/json', body: JSON.stringify({
       errorId, requestId, message: 'RAW_BACKEND https://private.invalid/?token=secret-value',
     }),
@@ -38,20 +39,20 @@ test('errore HTTP del modello: UI sicura, correlazione preservata e recupero loc
   expect(logs.get(page)![0]).toMatchObject({ errorId, requestId, category: 'Http', component: 'HoldPlacement' });
   await expect(page.locator('[data-hold-id="Hold1"]')).toBeVisible();
   await expectSceneAlive(page);
-  await page.unroute('**/api/holds/Hold1/model');
+  await page.unroute(`**${holdApi('Hold1')}/model`);
   await page.locator('[data-hold-id="Hold1"] [data-use]').click();
-  await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });
+  await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold1')} aggiunta alla scena.`, { timeout: 120_000 });
   expect((await page.evaluate(() => window.__ROUTE_SETTER_SCENE__))?.holdInstanceIds).toEqual(['Hold1']);
   expect(logs.get(page)).toHaveLength(1);
 });
 
 test('catalogo non disponibile: la parete viene caricata comunque', async ({ page }) => {
-  await page.route('**/api/holds', route => route.fulfill({
+  await page.route(`**${holdsApi()}`, route => route.fulfill({
     status: 500, contentType: 'application/json', body: JSON.stringify({
       errorId, requestId, message: 'RAW_BACKEND secret-value',
     }),
   }));
-  await page.goto('/');
+  await page.goto(workspaceUrl());
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   await expect(page.locator('[data-catalog-list]')).toHaveText('Catalogo non disponibile: ricarica la pagina per riprovare.');
   await expect(page.locator('[data-catalog-feedback]')).toContainText('Impossibile caricare');
@@ -66,7 +67,7 @@ test('catalogo non disponibile: la parete viene caricata comunque', async ({ pag
 for (const fault of ['rete', 'GLB malformato', 'risorsa secondaria']) {
   test(`contiene ${fault}, deduplica i log e conserva la scena`, async ({ page }) => {
     await ready(page);
-    await page.route('**/api/holds/Hold1/model', route => {
+    await page.route(`**${holdApi('Hold1')}/model`, route => {
       if (fault === 'rete') return route.abort('failed');
       const body = fault === 'GLB malformato' ? 'RAW_GLB secret-value' : JSON.stringify({
         asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
@@ -76,7 +77,7 @@ for (const fault of ['rete', 'GLB malformato', 'risorsa secondaria']) {
       });
       return route.fulfill({ status: 200, contentType: 'model/gltf-binary', body });
     });
-    await page.route('**/api/holds/Hold1/assets/missing.bin', route => route.abort('failed'));
+    await page.route(`**${holdApi('Hold1')}/assets/missing.bin`, route => route.abort('failed'));
     for (let i = 0; i < 3; i += 1) {
       await page.locator('[data-hold-id="Hold1"] [data-details]').click();
       await expect(page.locator('[data-catalog-feedback]')).toContainText(/Impossibile (caricare|leggere)/);
@@ -106,7 +107,7 @@ test('guasti globali: notifica sicura senza sopprimere gli errori nativi attesi'
 test('un errore di posa previsto non invia log nemmeno durante il targeting', async ({ page }) => {
   await ready(page);
   await page.locator('[data-hold-id="Hold1"] [data-use]').click();
-  await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold1 aggiunta alla scena.', { timeout: 120_000 });
+  await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold1')} aggiunta alla scena.`, { timeout: 120_000 });
   const canvas = page.locator('[data-scene-canvas]');
   const box = (await canvas.boundingBox())!;
   const x = box.x + box.width / 2;
@@ -117,7 +118,7 @@ test('un errore di posa previsto non invia log nemmeno durante il targeting', as
   await page.mouse.click(x, y);
   await expect.poll(() => page.evaluate(() => window.__ROUTE_SETTER_SCENE__?.holdStates.Hold1.physicalState)).toBe('attached');
   await page.locator('[data-hold-id="Hold2"] [data-use]').click();
-  await expect(page.locator('[data-catalog-feedback]')).toHaveText('Hold2 aggiunta alla scena.', { timeout: 120_000 });
+  await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdName('Hold2')} aggiunta alla scena.`, { timeout: 120_000 });
   await page.getByRole('button', { name: 'Aggancia', exact: true }).click();
   await page.mouse.move(x, y);
   const before = await page.evaluate(() => window.__ROUTE_SETTER_SCENE__?.selectedHoldPosition);
@@ -130,7 +131,7 @@ test('un errore di posa previsto non invia log nemmeno durante il targeting', as
 });
 
 async function ready(page: Page): Promise<void> {
-  await page.goto('/');
+  await page.goto(workspaceUrl());
   await expect(page.getByRole('status')).toHaveText('Parete pronta', { timeout: 60_000 });
   await expect(page.locator('.hold-card')).toHaveCount(2);
 }
