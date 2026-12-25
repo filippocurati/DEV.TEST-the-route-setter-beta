@@ -1,6 +1,7 @@
+import { fetchHoldSets, type HoldSet } from '../api/holdSetApi';
 import { createRevision, fetchZone, fetchZoneRoutes, type RouteSummary, type Zone } from '../api/routeApi';
 import { httpStatusOf } from '../api/http';
-import { button, el, plural } from '../app/dom';
+import { button, createColorSwatch, el, plural } from '../app/dom';
 import { formatRoute } from '../app/router';
 import { cardNewRevisionRule, chainLabel, editorRevisionOf, isHistorical, STATUS_LABELS } from '../app/statusRules';
 import type { AppView, ViewContext } from '../app/view';
@@ -16,7 +17,7 @@ export function mountZoneView(container: HTMLElement, zoneId: string, context: V
   const page = createRegistryPage(container, {
     view: 'zone',
     title: 'Zona',
-    breadcrumbs: [{ label: 'Zone', route: { view: 'zones' } }, { label: 'Zona' }],
+    breadcrumbs: [{ label: 'Tracciatura', route: { view: 'zones' } }, { label: 'Zona' }],
   });
   const controller = new AbortController();
   let disposed = false;
@@ -25,11 +26,16 @@ export function mountZoneView(container: HTMLElement, zoneId: string, context: V
   async function load(): Promise<void> {
     page.content.replaceChildren(placeholderText('Caricamento vie...'));
     try {
-      const [zone, routes] = await Promise.all([
+      const [zone, routes, sets] = await Promise.all([
         fetchZone(zoneId, controller.signal),
         fetchZoneRoutes(zoneId, controller.signal),
+        // Il nome del set e un'informazione in piu: se manca, le vie restano consultabili.
+        fetchHoldSets(controller.signal).catch((error: unknown): readonly HoldSet[] => {
+          if (!disposed) context.reporter.report(error, 'Zone', 'Impossibile caricare i set di prese.');
+          return [];
+        }),
       ]);
-      if (!disposed) render(zone, routes);
+      if (!disposed) render(zone, routes, new Map(sets.map((set) => [set.id, set])));
     } catch (error) {
       if (disposed) return;
       page.title.textContent = 'Zona non disponibile';
@@ -39,18 +45,18 @@ export function mountZoneView(container: HTMLElement, zoneId: string, context: V
   }
 
   /** Disegna il titolo e le schede delle vie. */
-  function render(zone: Zone, routes: readonly RouteSummary[]): void {
+  function render(zone: Zone, routes: readonly RouteSummary[], sets: ReadonlyMap<string, HoldSet>): void {
     page.title.textContent = zone.name;
     page.root.querySelector('.breadcrumb > span:last-child')!.textContent = zone.name;
 
     const active = routes.filter((route) => !isHistorical(route));
     const historical = routes.filter(isHistorical);
     const { section, grid } = cardSection('Vie', { routeList: '' });
-    grid.append(...active.map((route) => routeCard(route, newRevision)));
+    grid.append(...active.map((route) => routeCard(route, sets, newRevision)));
     const create = el('a', { className: 'card card-create', dataset: { newRoute: '' } }, [
       el('span', { className: 'card-create-icon', text: '+', attrs: { 'aria-hidden': 'true' } }),
       el('span', { className: 'card-title', text: 'Nuova via' }),
-      el('span', { className: 'card-text', text: 'Crea una via in questa zona e inizia a tracciarla.' }),
+      el('span', { className: 'card-text', text: 'Scegli il set di prese e traccia una via in questa zona.' }),
     ]);
     create.href = formatRoute({ view: 'new-route', zoneId: zone.id });
     grid.append(create);
@@ -58,7 +64,7 @@ export function mountZoneView(container: HTMLElement, zoneId: string, context: V
     if (historical.length > 0) {
       const history = cardSection('Storico', { routeHistory: '' });
       history.section.append(el('p', { className: 'card-meta', text: 'Vie smontate: restano consultabili ma non si modificano piu.' }));
-      history.grid.append(...historical.map((route) => routeCard(route, newRevision)));
+      history.grid.append(...historical.map((route) => routeCard(route, sets, newRevision)));
       sections.push(history.section);
     }
     page.content.replaceChildren(...sections);
@@ -97,11 +103,16 @@ export function mountZoneView(container: HTMLElement, zoneId: string, context: V
 }
 
 /**
- * Scheda di una via: miniatura, catena, nome, descrizione e stato; apre direttamente l'editor.
+ * Scheda di una via: miniatura, catena, nome, descrizione, set di prese e stato; apre direttamente l'editor.
  * "Nuova revisione" (solo via montata) la crea e apre l'editor; "Lista revisioni" mostra
  * le anteprime delle revisioni precedenti in un modale.
  */
-function routeCard(route: RouteSummary, onNewRevision: (route: RouteSummary, trigger: HTMLButtonElement) => Promise<void>): HTMLElement {
+function routeCard(
+  route: RouteSummary,
+  sets: ReadonlyMap<string, HoldSet>,
+  onNewRevision: (route: RouteSummary, trigger: HTMLButtonElement) => Promise<void>,
+): HTMLElement {
+  const set = route.holdSetId === null ? undefined : sets.get(route.holdSetId);
   const meta = [plural(route.holdCount, 'presa', 'prese')];
   if (route.openRevision) {
     meta.push(`revisione ${route.openRevision.number} ${STATUS_LABELS[route.openRevision.status].toLowerCase()}`);
@@ -116,6 +127,7 @@ function routeCard(route: RouteSummary, onNewRevision: (route: RouteSummary, tri
         statusBadge(route.status),
       ]),
       route.description ? el('p', { className: 'card-text', text: route.description }) : null,
+      set ? el('p', { className: 'route-set', dataset: { routeSet: set.id } }, [createColorSwatch(set.color), el('span', { text: set.name })]) : null,
       el('p', { className: 'card-meta', text: meta.join(' · ') }),
     ]),
   ]);

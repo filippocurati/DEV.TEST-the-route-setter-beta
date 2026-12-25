@@ -129,7 +129,7 @@ test('aggiunge prese con anagrafica obbligatoria e avviso non bloccante sul colo
   for (const id of ['Hold1', 'Hold2']) {
     await expect(detail.locator(`[data-hold-id="${id}"] [data-collider-state]`)).toHaveAttribute('data-state', 'ready', { timeout: 120_000 });
   }
-  await expect(detail.locator('[data-set-meta] .meta-pill')).toHaveText(['2 prese', 'Colore #F2C200']);
+  await expect(detail.locator('[data-set-meta] .meta-pill')).toHaveText(['2 di 2 disponibili', 'Colore #F2C200']);
 
   // Manifest e hold.json su disco riflettono anagrafica e colore rilevato; anteprime PNG salvate.
   const holds = await setHolds(request, set.id);
@@ -157,7 +157,7 @@ test('aggiunge prese con anagrafica obbligatoria e avviso non bloccante sul colo
   await expect(detail.locator('[data-hold-id="Hold1"]')).toHaveCount(0);
   await expect(tiles).toHaveCount(1);
   await expect(detail.locator('[data-page-notice]')).toHaveText('Presa "presa-gialla" eliminata.');
-  await expect(detail.locator('[data-set-meta] .meta-pill').first()).toHaveText('1 presa');
+  await expect(detail.locator('[data-set-meta] .meta-pill').first()).toHaveText('1 di 1 disponibile');
   expect((await setHolds(request, set.id)).map(hold => hold.id)).toEqual(['Hold2']);
   expect((await request.get(`/api/hold-sets/${set.id}/holds/Hold1/preview`)).status()).toBe(404);
   expect(holdFiles(set.id, 'Hold1')).toEqual([]);
@@ -181,7 +181,7 @@ test('un numero di presa riusato non mostra la miniatura della presa eliminata',
   expect(newBlue).toBeGreaterThan(newRed + 40);
 
   // Anche il carosello dell'anagrafica, nello stesso documento, mostra la miniatura nuova.
-  await page.locator('.breadcrumbs').getByRole('link', { name: 'Anagrafica set prese' }).click();
+  await page.locator('.breadcrumbs').getByRole('link', { name: 'Magazzino prese' }).click();
   await page.locator('[data-set-search]').fill(set.name);
   const card = page.locator(`[data-set-id="${set.id}"] [data-carousel-hold="Hold1"] img`);
   await expect(card).toBeVisible();
@@ -211,7 +211,7 @@ test('il cambio colore del set non modifica anteprime né materiali delle prese'
   await expect(form).toHaveCount(0);
   await expect(detail.locator('[data-page-notice]')).toHaveText('Set aggiornato.');
   await expect(detail.locator('[data-page-notice]')).toHaveAttribute('data-tone', 'success');
-  await expect(detail.locator('[data-set-meta] .meta-pill')).toHaveText(['2 prese', 'Colore #2D6FD6']);
+  await expect(detail.locator('[data-set-meta] .meta-pill')).toHaveText(['2 di 2 disponibili', 'Colore #2D6FD6']);
   await expect(detail.locator('#page-title [data-swatch-color]')).toHaveAttribute('data-swatch-color', '#2D6FD6');
 
   // Solo il set e stato aggiornato: nessuna anteprima riscritta, nessun colore di presa cambiato.

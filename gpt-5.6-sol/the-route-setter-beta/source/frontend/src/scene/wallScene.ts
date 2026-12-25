@@ -289,7 +289,7 @@ export interface WallSceneController {
   onChange(listener: (changeCount: number) => void): () => void;
   /** Genera la miniatura JPG 640x480 frontale sulle prese della via, senza ombre, overlay ed evidenziazioni. */
   generateRoutePreview(): Promise<Blob>;
-  /** Sostituisce le ombre delle altre vie; le prese non caricabili sono saltate (vedi ghostSkipped). */
+  /** Sostituisce le ombre delle altre vie, risolte nel catalogo della via o in `manifest`; le prese non caricabili sono saltate (vedi ghostSkipped). */
   setGhostRoutes(routes: readonly GhostRoute[], manifest: readonly HoldManifest[]): Promise<void>;
   /** Mostra o nasconde le ombre; i conflitti restano calcolati anche a ombre nascoste. */
   setGhostVisibility(visible: boolean): void;
@@ -2435,10 +2435,10 @@ export async function createWallScene(
     setGhostRoutes: async (routes, manifest) => {
       if (disposed || failed) throw new Error('La scena non e disponibile.');
       const generation = ++ghostGeneration;
-      const definitions = new Map(manifest.map((definition) => [definition.id, definition]));
       const skipped: GhostSkippedHold[] = [];
       const jobs: Array<{ route: GhostRoute; placement: ParsedHoldPlacement; definition: HoldManifest }> = [];
       for (const route of routes) {
+        const definitions = new Map((route.manifest ?? manifest).map((definition) => [definition.id, definition]));
         for (const placement of route.holds) {
           const parsed = parseHoldPlacement(placement);
           const definition = parsed ? definitions.get(parsed.holdId) : undefined;

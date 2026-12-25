@@ -50,7 +50,11 @@ public sealed record ZoneResponse(
 /// <param name="Name">Nome obbligatorio, da 1 a 80 caratteri dopo il trim.</param>
 /// <param name="Description">Descrizione facoltativa, fino a 2000 caratteri.</param>
 /// <param name="ChainNumber">Numero della catena facoltativo, fino a 20 caratteri (ad esempio "12" o "12A").</param>
-public sealed record RouteWriteRequest(string? Name, string? Description, string? ChainNumber = null);
+/// <param name="HoldSetId">
+/// Set di prese della via, scelto alla creazione; null usa il catalogo legacy. Gli id Hold&lt;n&gt; delle revisioni valgono
+/// solo dentro il set: in modifica e ammesso solo se assente o uguale a quello della via.
+/// </param>
+public sealed record RouteWriteRequest(string? Name, string? Description, string? ChainNumber = null, string? HoldSetId = null);
 
 /// <summary>
 /// Revisione aperta diversa da quella che determina lo stato della via.
@@ -81,6 +85,7 @@ public sealed record StatusChange(RevisionStatus Status, DateTimeOffset At);
 /// <param name="CreatedAt">Istante di creazione (UTC).</param>
 /// <param name="UpdatedAt">Ultima modifica della via o di una sua revisione (UTC).</param>
 /// <param name="ChainNumber">Numero della catena, stringa vuota se non indicato.</param>
+/// <param name="HoldSetId">Set di prese della via, null per le vie sul catalogo legacy.</param>
 public sealed record RouteSummary(
     string Id,
     string ZoneId,
@@ -93,7 +98,8 @@ public sealed record RouteSummary(
     int HoldCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string ChainNumber = "");
+    string ChainNumber = "",
+    string? HoldSetId = null);
 
 /// <summary>
 /// Riepilogo di una revisione nel dettaglio via.
@@ -134,6 +140,7 @@ public sealed record RevisionSummary(
 /// <param name="UpdatedAt">Ultima modifica della via o di una sua revisione (UTC).</param>
 /// <param name="Revisions">Revisioni in ordine di numero.</param>
 /// <param name="ChainNumber">Numero della catena, stringa vuota se non indicato.</param>
+/// <param name="HoldSetId">Set di prese della via, null per le vie sul catalogo legacy.</param>
 public sealed record RouteDetail(
     string Id,
     string ZoneId,
@@ -147,7 +154,8 @@ public sealed record RouteDetail(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<RevisionSummary> Revisions,
-    string ChainNumber = "");
+    string ChainNumber = "",
+    string? HoldSetId = null);
 
 /// <summary>
 /// Posizione della camera salvata con la revisione.
@@ -256,12 +264,35 @@ public sealed record StatusChangeRequest(RevisionStatus? Target, int? ExpectedVe
 /// <param name="Revision">Numero della revisione.</param>
 /// <param name="Status">Stato della revisione (Completata o Montata).</param>
 /// <param name="Holds">Prese posizionate.</param>
+/// <param name="HoldSetId">Set in cui risolvere gli id delle prese, null per il catalogo legacy.</param>
 public sealed record PlacedHoldsEntry(
     string RouteId,
     string RouteName,
     int Revision,
     RevisionStatus Status,
-    IReadOnlyList<HoldPlacement> Holds);
+    IReadOnlyList<HoldPlacement> Holds,
+    string? HoldSetId = null);
+
+/// <summary>
+/// Presenza di una presa di un set in una revisione InCorso, Completata o Montata.
+/// </summary>
+/// <param name="SetId">Set della presa.</param>
+/// <param name="HoldId">Presa nel set.</param>
+/// <param name="RouteId">Via.</param>
+/// <param name="RouteName">Nome della via.</param>
+/// <param name="ZoneId">Zona della via.</param>
+/// <param name="ZoneName">Nome della zona.</param>
+/// <param name="Revision">Numero della revisione.</param>
+/// <param name="Status">Stato della revisione: con Completata o Montata la presa e usata.</param>
+public sealed record HoldUsageEntry(
+    string SetId,
+    string HoldId,
+    string RouteId,
+    string RouteName,
+    string ZoneId,
+    string ZoneName,
+    int Revision,
+    RevisionStatus Status);
 
 /// <summary>
 /// Immagine salvata (foto di zona o anteprima di revisione).

@@ -66,4 +66,14 @@ public interface IRouteStore
 
     /// <summary>Applica una transizione di stato e restituisce il dettaglio aggiornato.</summary>
     Task<RouteDetail> ChangeStatusAsync(string routeId, int number, StatusChangeRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Nome di una via che usa il set (o, se indicata, quella presa del set in una qualunque revisione), null se nessuna.
+    /// </summary>
+    Task<string?> FindRouteUsingHoldSetAsync(string setId, string? holdId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Prese dei set presenti nelle revisioni non smontate di tutte le zone, eventualmente di un solo set.
+    /// </summary>
+    Task<IReadOnlyList<HoldUsageEntry>> ListHoldUsageAsync(string? setId, CancellationToken cancellationToken);
 }

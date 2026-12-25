@@ -9,6 +9,7 @@ import {
   writeGhostPreference,
   type PreferenceStorage,
 } from '../../src/editor/ghostPreference';
+import type { HoldManifest } from '../../src/api/holdApi';
 import type { PlacedHoldsEntry } from '../../src/api/routeApi';
 import type { HoldPlacement } from '../../src/routes/routeTypes';
 
@@ -52,11 +53,29 @@ describe('preferenza "Mostra altre vie"', () => {
 describe('ombre e blocco del completamento', () => {
   it('esclude la via corrente e le vie senza prese', () => {
     const entries: PlacedHoldsEntry[] = [
-      { routeId: 'a'.repeat(32), routeName: 'Corrente', revision: 1, status: 'Montata', holds: [hold] },
-      { routeId: 'b'.repeat(32), routeName: 'Vuota', revision: 1, status: 'Completata', holds: [] },
-      { routeId: 'c'.repeat(32), routeName: 'Altra', revision: 2, status: 'Montata', holds: [hold] },
+      { routeId: 'a'.repeat(32), routeName: 'Corrente', revision: 1, status: 'Montata', holdSetId: null, holds: [hold] },
+      { routeId: 'b'.repeat(32), routeName: 'Vuota', revision: 1, status: 'Completata', holdSetId: null, holds: [] },
+      { routeId: 'c'.repeat(32), routeName: 'Altra', revision: 2, status: 'Montata', holdSetId: null, holds: [hold] },
     ];
     expect(toGhostRoutes(entries, 'a'.repeat(32))).toEqual([{ routeId: 'c'.repeat(32), routeName: 'Altra', holds: [hold] }]);
+  });
+
+  it('assegna a ogni via il catalogo del proprio set', () => {
+    const blue = [{ id: 'Hold1', name: 'blu' }] as unknown as HoldManifest[];
+    const base = { revision: 1, status: 'Montata' as const, holds: [hold] };
+    const ghosts = toGhostRoutes([
+      { ...base, routeId: 'b'.repeat(32), routeName: 'Blu', holdSetId: 'set-blu' },
+      { ...base, routeId: 'c'.repeat(32), routeName: 'Stesso set', holdSetId: 'set-rosso' },
+    ], 'a'.repeat(32), new Map([['set-blu', blue]]));
+    expect(ghosts.map((ghost) => ghost.manifest)).toEqual([blue, undefined]);
+  });
+
+  it('usa i nomi delle prese distinguendo la via corrente dalle altre', () => {
+    const conflict = { holdId: 'Hold1', ghostRouteId: 'altra', ghostRouteName: 'Altra', ghostHoldId: 'Hold1' };
+    expect(completionProblems(['Hold2'], [conflict], (id, routeId) => `${routeId ?? 'mia'}-${id}`)).toEqual([
+      'mia-Hold2: non agganciata alla parete.',
+      'mia-Hold1: compenetra altra-Hold1 della via "Altra".',
+    ]);
   });
 
   it('elenca prese non agganciate e compenetrazioni con le vie coinvolte', () => {

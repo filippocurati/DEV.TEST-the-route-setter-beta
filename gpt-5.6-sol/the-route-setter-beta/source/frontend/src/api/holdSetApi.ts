@@ -89,6 +89,9 @@ async function mapStatus<T>(operation: () => Promise<T>, messages: Readonly<Reco
   }
 }
 
+/** Il 409 di eliminazione porta il testo del backend con il nome della via che usa il set o la presa. */
+const IN_USE_POLICY = { publicStatuses: [409] };
+
 const SET_NOT_FOUND = 'Il set di prese richiesto non esiste piu.';
 
 /** Indica se un errore corrisponde a una risorsa inesistente (HTTP 404). */
@@ -152,7 +155,7 @@ export async function updateHoldSet(setId: string, input: HoldSetInput): Promise
 /** Elimina un set e tutte le sue prese. */
 export async function deleteHoldSet(setId: string): Promise<void> {
   await mapStatus(
-    () => fetchNoContent(setPath(setId), 'Impossibile eliminare il set di prese.', { method: 'DELETE' }),
+    () => fetchNoContent(setPath(setId), 'Impossibile eliminare il set di prese.', { method: 'DELETE' }, IN_USE_POLICY),
     { 404: SET_NOT_FOUND },
   );
 }
@@ -276,7 +279,7 @@ export async function updateHold(setId: string, holdId: string, input: HoldUpdat
 /** Elimina una presa dal set. */
 export async function deleteHold(setId: string, holdId: string): Promise<void> {
   await mapStatus(
-    () => fetchNoContent(holdPath(setId, holdId), 'Impossibile eliminare la presa.', { method: 'DELETE' }),
+    () => fetchNoContent(holdPath(setId, holdId), 'Impossibile eliminare la presa.', { method: 'DELETE' }, IN_USE_POLICY),
     { 404: 'La presa non esiste piu.' },
   );
   invalidateHoldPreview(setId, holdId);

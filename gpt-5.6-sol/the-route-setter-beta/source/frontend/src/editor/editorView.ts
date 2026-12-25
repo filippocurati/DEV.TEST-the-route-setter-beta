@@ -1,4 +1,6 @@
-import { LEGACY_HOLD_ENDPOINTS, type HoldManifest } from '../api/holdApi';
+import { fetchHoldManifest, holdDisplayName, routeHoldEndpoints, type HoldManifest } from '../api/holdApi';
+import { fetchHoldSet, type HoldSet } from '../api/holdSetApi';
+import { fetchHoldUsage, isPlaced, type HoldUsage } from '../api/holdUsageApi';
 import { httpStatusOf } from '../api/http';
 import {
   changeRevisionStatus,
@@ -18,11 +20,11 @@ import {
   type RouteDetail,
 } from '../api/routeApi';
 import { choiceDialog, confirmDialog } from '../app/dialogs';
-import { button, el, plural, requiredElement } from '../app/dom';
+import { button, createColorSwatch, el, plural, requiredElement } from '../app/dom';
 import { chainLabel, editorRevisionOf, revisionActions, routeActions, STATUS_LABELS, type ActionRule } from '../app/statusRules';
 import { UnsavedTracker } from '../app/unsavedTracker';
 import type { AppView, ViewContext } from '../app/view';
-import { HoldDetailsModal } from '../catalog/holdDetailsModal';
+import { createHoldDetailsDialog, HoldDetailsModal } from '../catalog/holdDetailsModal';
 import { SessionCatalog } from '../catalog/sessionCatalog';
 import { loadPhysicsConfig } from '../config/physicsConfig';
 import { toAppError } from '../errors/AppError';
@@ -102,8 +104,12 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   const conflictCounter = requiredElement<HTMLElement>(root, '[data-ghost-conflicts]');
   const conflictHint = requiredElement<HTMLElement>(root, '[data-ghost-conflicts-hint]');
   const notice = requiredElement<HTMLElement>(root, '[data-route-notice]');
-  const details = new HoldDetailsModal(requiredElement<HTMLDialogElement>(root, '[data-details-dialog]'));
-  const catalog = new SessionCatalog(LEGACY_HOLD_ENDPOINTS, error => { feedback.textContent = reporter.report(error, 'Catalog'); });
+  const sharedHoldNotice = requiredElement<HTMLElement>(root, '[data-shared-hold-notice]');
+  const routeSet = requiredElement<HTMLElement>(root, '[data-route-set]');
+  const routePanelSet = requiredElement<HTMLElement>(root, '[data-route-panel-set]');
+  const detailsDialog = createHoldDetailsDialog();
+  root.append(detailsDialog);
+  const details = new HoldDetailsModal(detailsDialog);
   const preferences = browserPreferenceStorage();
 
   let disposed = false;
@@ -114,7 +120,14 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   let version = 0;
   let editable = false;
   let tracker: UnsavedTracker | null = null;
+  /** Catalogo del set della via: creato quando la via e stata letta. */
+  let catalog: SessionCatalog | null = null;
+  let holdSet: HoldSet | null = null;
   let manifest: readonly HoldManifest[] = [];
+  /** Prese del set presenti in altre vie: usate se completate o montate, altrimenti solo in lavorazione. */
+  let otherUsages: readonly HoldUsage[] = [];
+  /** Cataloghi delle altre vie, per mostrare i nomi delle loro prese. */
+  let ghostManifests = new Map<string, readonly HoldManifest[]>();
   let catalogError: string | null = null;
   let skippedHolds: string[] = [];
   let ghostsVisible = false;
@@ -178,6 +191,85 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   function clearNotice(): void {
     notice.hidden = true;
     notice.dataset.noticeKey = '';
+  }
+
+  /** Nome leggibile di una presa della via o, con `ghostRouteId`, di un'altra via: gli id si ripetono fra i set. */
+  function nameOf(holdId: string, ghostRouteId?: string): string {
+    const holds = ghostRouteId === undefined ? manifest : ghostManifests.get(ghostRouteId) ?? manifest;
+    const hold = holds.find((candidate) => candidate.id === holdId);
+    return hold ? holdDisplayName(hold) : holdId;
+  }
+
+  /** Mostra il set della via nella barra superiore, nel pannello e come intestazione del catalogo. */
+  function renderHoldSet(current: RouteDetail): void {
+    const label = current.holdSetId === null ? 'Catalogo storico' : holdSet?.name ?? 'Set non disponibile';
+    for (const target of [routeSet, routePanelSet]) {
+      target.replaceChildren(...(holdSet ? [createColorSwatch(holdSet.color)] : []), el('span', { text: label }));
+      target.hidden = false;
+    }
+    catalogEyebrow.textContent = label;
+  }
+
+  /** Rilegge le prese del set presenti in altre vie; un errore conserva l'ultimo elenco noto (il backend verifica comunque). */
+  async function loadUsage(current: RouteDetail): Promise<void> {
+    if (current.holdSetId === null) return;
+    try {
+      otherUsages = (await fetchHoldUsage(current.holdSetId)).filter((usage) => usage.routeId !== current.id);
+    } catch (error) {
+      const message = reporter.report(error, 'HoldUsage', 'Impossibile verificare le prese gia usate.');
+      if (!disposed) feedback.textContent = message;
+    }
+  }
+
+  /** Altra via, completata o montata, in cui la presa e gia usata. */
+  function placedElsewhere(holdId: string): HoldUsage | undefined {
+    return otherUsages.find((usage) => usage.holdId === holdId && isPlaced(usage));
+  }
+
+  /** Righe per le prese della via gia usate altrove. */
+  function usedHoldProblems(holdIds: readonly string[]): string[] {
+    return holdIds.flatMap((holdId) => {
+      const usage = placedElsewhere(holdId);
+      return usage ? [`${nameOf(holdId)}: gia usata nella via "${usage.routeName}" (${STATUS_LABELS[usage.status].toLowerCase()}).`] : [];
+    });
+  }
+
+  /**
+   * Avvisa, senza bloccare, se la presa selezionata e presente anche in altre vie.
+   * Il riquadro e separato dagli avvisi di salvataggio e completamento, che restano visibili.
+   */
+  function warnSharedHold(holdId: string | null): void {
+    const shared = holdId === null || !editable ? [] : otherUsages.filter((usage) => usage.holdId === holdId);
+    sharedHoldNotice.hidden = shared.length === 0;
+    if (holdId === null || shared.length === 0) return;
+    const placed = shared.some(isPlaced);
+    sharedHoldNotice.dataset.kind = placed ? 'error' : 'warning';
+    requiredElement<HTMLElement>(sharedHoldNotice, '[data-shared-hold-title]').textContent =
+      placed ? 'Presa gia usata in un\'altra via' : 'Possibile sovrapposizione con un\'altra via';
+    requiredElement<HTMLElement>(sharedHoldNotice, '[data-shared-hold-message]').textContent = placed
+      ? `${nameOf(holdId)} non e piu disponibile: finche resta in questa via non potrai completarla.`
+      : `${nameOf(holdId)} e gia inserita in un'altra via in lavorazione. Puoi usarla, ma restera alla prima via completata.`;
+    const places = new Set(shared.map((usage) =>
+      `Via "${usage.routeName}", zona "${usage.zoneName}" (${STATUS_LABELS[usage.status].toLowerCase()})`));
+    requiredElement<HTMLElement>(sharedHoldNotice, '[data-shared-hold-items]').replaceChildren(...[...places].map((text) => el('li', { text })));
+  }
+
+  /**
+   * Cataloghi dei set usati dalle altre vie. Un catalogo non leggibile resta vuoto: le sue prese risultano
+   * saltate e la verifica delle compenetrazioni non e considerata affidabile.
+   */
+  async function loadGhostManifests(entries: readonly PlacedHoldsEntry[]): Promise<Map<string | null, readonly HoldManifest[]>> {
+    const own = route?.holdSetId ?? null;
+    const others = [...new Set(entries.map((entry) => entry.holdSetId))].filter((setId) => setId !== own);
+    const loaded = await Promise.all(others.map(async (setId): Promise<[string | null, readonly HoldManifest[]]> => {
+      try {
+        return [setId, await fetchHoldManifest(routeHoldEndpoints(setId))];
+      } catch (error) {
+        reporter.report(error, 'RouteGhosts', 'Impossibile caricare le prese delle altre vie.');
+        return [setId, []];
+      }
+    }));
+    return new Map(loaded);
   }
 
   /** Allinea indicatore di salvataggio e pulsanti allo stato corrente. */
@@ -263,7 +355,9 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   /** Carica le ombre delle vie Completate e Montate della zona; restituisce false se non verificabili. */
   async function loadGhosts(entries: readonly PlacedHoldsEntry[]): Promise<boolean> {
     if (!scene || !route) return false;
-    const ghosts = toGhostRoutes(entries, route.id);
+    const ghosts = toGhostRoutes(entries, route.id, await loadGhostManifests(entries));
+    if (disposed || !scene) return false;
+    ghostManifests = new Map(ghosts.map((ghost) => [ghost.routeId, ghost.manifest ?? manifest]));
     if (ghosts.length > 0 && catalogError !== null) {
       ghostButton.title = 'Ombre non disponibili: catalogo delle prese non caricato.';
       return false;
@@ -275,7 +369,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     const skipped = scene.ghostSkipped();
     if (skipped.length > 0) {
       showNotice('warning', 'Ombre incomplete', 'Alcune prese delle altre vie non sono disponibili e non sono mostrate:',
-        skipped.map((hold) => `${hold.holdId} (via "${hold.routeName}")`), 'ghost-skipped');
+        skipped.map((hold) => `${nameOf(hold.holdId, hold.routeId)} (via "${hold.routeName}")`), 'ghost-skipped');
       return false;
     }
     return true;
@@ -288,7 +382,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       const confirmed = await confirmDialog({
         title: 'Prese non caricate',
         message: 'Queste prese della via non sono state caricate. Salvando ora verranno tolte definitivamente dalla via.',
-        details: skippedHolds,
+        details: skippedHolds.map((id) => nameOf(id)),
         confirmLabel: 'Salva comunque',
         cancelLabel: 'Non salvare',
         danger: true,
@@ -339,7 +433,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
         feedback.textContent = conflicts.length > 0 ? `Via salvata. ${conflictWarning}` : 'Via salvata.';
         if (conflicts.length > 0) {
           showNotice('warning', 'Via salvata con compenetrazioni', conflictWarning,
-            completionProblems([], conflicts), 'save-conflicts');
+            completionProblems([], conflicts, nameOf), 'save-conflicts');
         }
       }
     } catch (error) {
@@ -348,7 +442,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
         showNotice('warning', 'Via salvata',
           'Le prese sono state salvate, ma la miniatura non e stata aggiornata. Verra rigenerata al prossimo salvataggio.'
             + (conflicts.length > 0 ? ` ${conflictWarning}` : ''),
-          completionProblems([], conflicts), 'preview-error');
+          completionProblems([], conflicts, nameOf), 'preview-error');
       }
     }
     return true;
@@ -358,6 +452,9 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   async function complete(): Promise<void> {
     if (!scene || !route) return;
     if (!(await save()) || disposed) return;
+    await loadUsage(route);
+    if (disposed) return;
+    void renderCatalog();
     let reliable = false;
     try {
       const entries = await fetchPlacedHolds(route.zoneId, route.id);
@@ -371,11 +468,12 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     const detached = scene.exportState().holds
       .filter((hold) => hold.physicalState === 'detached')
       .map((hold) => hold.holdId);
-    if (conflicts.length > 0 || detached.length > 0) {
+    const used = usedHoldProblems(scene.exportState().holds.map((hold) => hold.holdId));
+    if (conflicts.length > 0 || detached.length > 0 || used.length > 0) {
       if (conflicts.length > 0) setGhostsVisible(true);
       showNotice('error', 'Impossibile completare la via',
         'La via e salvata ma resta in corso. Correggi questi punti e riprova:',
-        completionProblems(detached, conflicts), 'complete-blocked');
+        [...used, ...completionProblems(detached, conflicts, nameOf)], 'complete-blocked');
       return;
     }
     if (!ghostsReliable) {
@@ -747,7 +845,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     );
     const skippedBox = requiredElement<HTMLElement>(legend, '[data-legend-skipped]');
     skippedBox.hidden = skipped.length === 0;
-    skippedBox.textContent = skipped.length === 0 ? '' : `Prese non mostrate: ${skipped.map((hold) => hold.holdId).join(', ')}.`;
+    skippedBox.textContent = skipped.length === 0 ? '' : `Prese non mostrate: ${skipped.map((hold) => nameOf(hold.holdId)).join(', ')}.`;
   }
 
   /** Mostra le prese della via in sola lettura al posto del catalogo. */
@@ -765,7 +863,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     list.replaceChildren(
       el('p', { className: 'catalog-empty', text: explanation, dataset: { readonlyNote: '' } }),
       ...current.holds.map((hold) => el('div', { className: 'readonly-hold', dataset: { readonlyHold: hold.holdId } }, [
-        el('span', { text: hold.holdId }),
+        el('span', { text: nameOf(hold.holdId) }),
         el('span', { className: 'collider-state', text: hold.physicalState === 'attached' ? 'Agganciata' : 'Non agganciata' }),
       ])),
     );
@@ -773,7 +871,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
 
   /** Disegna il catalogo delle prese disponibili, escluse quelle gia in scena. */
   async function renderCatalog(): Promise<void> {
-    if (disposed || !scene) return;
+    if (disposed || !scene || !catalog) return;
     if (catalogError !== null) {
       count.textContent = '0';
       list.innerHTML = '<p class="catalog-empty">Catalogo non disponibile: ricarica la pagina per riprovare.</p>';
@@ -781,43 +879,62 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       return;
     }
     const activeScene = scene;
-    const holds = await catalog.availableHolds();
+    const activeCatalog = catalog;
+    const free = await activeCatalog.availableHolds();
     if (disposed) return;
+    // Le prese gia in una via completata o montata non si possono usare: non compaiono nel catalogo.
+    const holds = free.filter((hold) => !placedElsewhere(hold.id));
+    const hiddenCount = free.length - holds.length;
     list.replaceChildren();
     count.textContent = holds.length.toString();
     if (holds.length === 0) {
-      list.innerHTML = '<p class="catalog-empty">Tutte le prese sono in scena.</p>';
+      list.append(el('p', { className: 'catalog-empty', text: hiddenCount > 0 ? 'Nessun\'altra presa disponibile.' : 'Tutte le prese sono in scena.' }));
+    }
+    if (hiddenCount > 0) {
+      list.append(el('p', {
+        className: 'catalog-hidden-note',
+        text: `${plural(hiddenCount, 'presa non mostrata: e gia usata', 'prese non mostrate: sono gia usate')} in altre vie.`,
+        dataset: { catalogHiddenHolds: String(hiddenCount) },
+      }));
     }
 
     holds.forEach((hold) => {
       list.append(createHoldCard(
         hold,
-        catalog,
+        activeCatalog,
         async () => {
           // Durante il confronto fra revisioni la via e solo da guardare.
-          if (comparing || !catalog.use(hold.id)) {
+          if (comparing || !activeCatalog.use(hold.id)) {
             return;
           }
-          feedback.textContent = `Caricamento ${hold.id}...`;
+          feedback.textContent = `Caricamento ${holdDisplayName(hold)}...`;
           list.querySelector<HTMLElement>(`[data-hold-id="${CSS.escape(hold.id)}"]`)?.remove();
           count.textContent = String(Math.max(0, Number(count.textContent) - 1));
-          if (Number(count.textContent) === 0) {
-            list.innerHTML = '<p class="catalog-empty">Tutte le prese sono in scena.</p>';
+          if (route) await loadUsage(route);
+          if (disposed) return;
+          const usedBy = placedElsewhere(hold.id);
+          if (usedBy) {
+            // Un'altra sessione ha completato nel frattempo una via con questa presa.
+            activeCatalog.release(hold.id);
+            await renderCatalog();
+            feedback.textContent = `${holdDisplayName(hold)} non e piu disponibile: e usata nella via "${usedBy.routeName}".`;
+            return;
           }
+          if (Number(count.textContent) === 0) await renderCatalog();
           try {
             await activeScene.addHold(hold);
-            if (!disposed) feedback.textContent = `${hold.id} aggiunta alla scena.`;
+            if (!disposed) feedback.textContent = `${holdDisplayName(hold)} aggiunta alla scena.`;
           } catch (error) {
-            catalog.release(hold.id);
+            activeCatalog.release(hold.id);
             if (disposed) return;
             feedback.textContent = reporter.report(error, 'HoldPlacement', 'Impossibile aggiungere la presa.');
             await renderCatalog();
           }
         },
         async () => {
-          feedback.textContent = `Apertura dettagli ${hold.id}...`;
+          feedback.textContent = `Apertura dettagli ${holdDisplayName(hold)}...`;
           try {
-            await details.open(hold);
+            await details.open(hold, { setName: holdSet?.name, setColor: holdSet?.color });
             feedback.textContent = '';
           } catch (error) {
             feedback.textContent = reporter.report(error, 'HoldDetails', 'Impossibile mostrare i dettagli.');
@@ -828,7 +945,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
   }
 
   /** Collega overlay, comandi della scena e listener globali dell'editor. */
-  function wireScene(activeScene: WallSceneController): void {
+  function wireScene(activeScene: WallSceneController, activeCatalog: SessionCatalog): void {
     generateButton.addEventListener('click', async () => {
       if (generateButton.disabled) return;
       generateButton.disabled = true;
@@ -851,21 +968,21 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       if (!selectedId || !activeScene.removeHold(selectedId)) {
         return;
       }
-      catalog.release(selectedId);
-      feedback.textContent = `${selectedId} riportata nel catalogo.`;
+      activeCatalog.release(selectedId);
+      feedback.textContent = `${nameOf(selectedId)} riportata nel catalogo.`;
       void renderCatalog();
     };
     const showSelectedDetails = async (): Promise<void> => {
       const selectedId = activeScene.selectedHoldId();
       if (!selectedId) return;
-      const hold = (await catalog.loadManifest()).find((candidate) => candidate.id === selectedId);
+      const hold = (await activeCatalog.loadManifest()).find((candidate) => candidate.id === selectedId);
       if (!hold) {
         feedback.textContent = 'Dettagli della presa non disponibili.';
         return;
       }
-      feedback.textContent = `Apertura dettagli ${hold.id}...`;
+      feedback.textContent = `Apertura dettagli ${holdDisplayName(hold)}...`;
       try {
-        await details.open(hold);
+        await details.open(hold, { setName: holdSet?.name, setColor: holdSet?.color });
         feedback.textContent = '';
       } catch (error) {
         feedback.textContent = reporter.report(error, 'HoldDetails', 'Impossibile mostrare i dettagli.');
@@ -893,6 +1010,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
     });
     overlay = activeOverlay;
     let lastActionResult = activeScene.interactionSnapshot().lastActionResult;
+    let lastSelectedId: string | null = null;
     cleanups.push(activeScene.onInteractionChange((snapshot) => {
       activeOverlay.update(snapshot);
       if (!document.documentElement.dataset.exporting) generateButton.disabled = snapshot.failed === true || snapshot.dragPreview !== null;
@@ -905,7 +1023,12 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
         lastActionResult = snapshot.lastActionResult;
         if (lastActionResult) feedback.textContent = lastActionResult.message;
       }
-      if (snapshot.selected) feedback.textContent ||= `${snapshot.selected.id} selezionata.`;
+      const selectedId = snapshot.selected?.id ?? null;
+      if (selectedId !== lastSelectedId) {
+        lastSelectedId = selectedId;
+        warnSharedHold(selectedId);
+      }
+      if (snapshot.selected) feedback.textContent ||= `${nameOf(snapshot.selected.id)} selezionata.`;
     }));
     listenWindow('keydown', (event) => {
       if (event.key !== 'Escape') return;
@@ -931,9 +1054,25 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       const physicsConfig = await loadPhysicsConfig();
       if (disposed) return;
       // Il catalogo non blocca la parete: un suo errore viene mostrato nel pannello a scena pronta.
-      const catalogLoading = catalog.loadManifest().then(() => undefined, (error: unknown) => {
-        catalogError = reporter.report(error, 'Catalog', 'Impossibile caricare il catalogo delle prese.');
-      });
+      // Con la via non leggibile non c'e un set da caricare: l'errore e mostrato piu avanti da routeLoading.
+      const catalogLoading = routeLoading.then(async ([detail]) => {
+        if (disposed) return;
+        const setLoading = detail.holdSetId === null ? null : fetchHoldSet(detail.holdSetId).catch((error: unknown) => {
+          reporter.report(error, 'Catalog', 'Impossibile caricare il set di prese.');
+          return null;
+        });
+        const created = new SessionCatalog(routeHoldEndpoints(detail.holdSetId),
+          error => { feedback.textContent = reporter.report(error, 'Catalog'); });
+        catalog = created;
+        const usageLoading = loadUsage(detail);
+        try {
+          manifest = await created.loadManifest();
+        } catch (error) {
+          catalogError = reporter.report(error, 'Catalog', 'Impossibile caricare il catalogo delle prese.');
+        }
+        holdSet = await setLoading;
+        await usageLoading;
+      }, () => undefined);
       const createdScene = await createWallScene(viewport, status, physicsConfig,
         error => { feedback.textContent = reporter.report(error, 'Scene'); });
       if (disposed) {
@@ -943,7 +1082,6 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       scene = createdScene;
       await catalogLoading;
       if (disposed) return;
-      manifest = catalogError === null ? await catalog.loadManifest() : [];
 
       let loaded: [RouteDetail, Revision];
       try {
@@ -962,11 +1100,14 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
         showNotice('error', 'Impossibile aprire la via', message);
         return;
       }
-      if (disposed) return;
+      // Assegnato da catalogLoading: il compilatore non segue le assegnazioni nelle callback.
+      const activeCatalog = catalog as SessionCatalog | null;
+      if (disposed || !activeCatalog) return;
       [route, revision] = loaded;
       version = revision.version;
       renderRouteData(route, true);
       renderRouteActions(route);
+      renderHoldSet(route);
       revisionLabel.textContent = `Revisione ${revision.number}`;
       statusBadge.textContent = STATUS_LABELS[revision.status];
       statusBadge.dataset.status = revision.status;
@@ -982,18 +1123,23 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       if (!restoreBlocked) {
         const result = await scene.restoreState({ camera: revision.camera, holds: revision.holds }, manifest);
         if (disposed) return;
-        result.restored.forEach((id) => catalog.use(id));
+        result.restored.forEach((id) => activeCatalog.use(id));
         skippedHolds = [...result.skipped];
         if (skippedHolds.length > 0) {
           showNotice('warning', 'Prese non caricate',
             editable
               ? 'Queste prese della via non sono disponibili nel catalogo o non sono caricabili. Salvando la via verranno tolte:'
               : 'Queste prese della via non sono disponibili nel catalogo o non sono caricabili:',
-            skippedHolds, 'skipped');
+            skippedHolds.map((id) => nameOf(id)), 'skipped');
         }
       }
       editable = editable && !restoreBlocked;
       workspace.dataset.readOnly = String(!editable);
+      const alreadyUsed = editable ? usedHoldProblems(revision.holds.map((hold) => hold.holdId)) : [];
+      if (alreadyUsed.length > 0 && notice.hidden) {
+        showNotice('warning', 'Prese non piu disponibili',
+          'Queste prese sono state usate da un\'altra via: sostituiscile prima di completare questa.', alreadyUsed, 'holds-used');
+      }
       saveButton.hidden = !editable;
       completeButton.hidden = !editable;
       // Riapertura ammessa solo prima del montaggio, quindi solo per una revisione completata.
@@ -1010,11 +1156,11 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       setGhostsVisible(readGhostPreference(preferences));
       cleanups.push(scene.onGhostConflictsChange(renderConflicts));
 
-      wireScene(scene);
+      wireScene(scene, activeCatalog);
       if (editable) {
         await renderCatalog();
         if (disposed) return;
-        if (catalogError === null) await catalog.watchReadiness(renderCatalog);
+        if (catalogError === null) await activeCatalog.watchReadiness(renderCatalog);
       } else {
         renderReadOnlyPanel(revision);
       }
@@ -1036,7 +1182,7 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       status.dataset.state = 'error';
       feedback.textContent = reporter.report(error, 'Bootstrap', 'Impossibile inizializzare applicazione.');
       workspace.dataset.editorState = 'error';
-      await catalog.dispose();
+      await catalog?.dispose();
     }
   }
 
@@ -1054,7 +1200,8 @@ export function mountEditorView(root: HTMLElement, target: EditorTarget, context
       details.close();
       scene?.dispose();
       scene = null;
-      void catalog.dispose();
+      void catalog?.dispose();
+      detailsDialog.remove();
       delete document.documentElement.dataset.exporting;
     },
     canLeave: async () => {
@@ -1108,7 +1255,7 @@ function createHoldCard(
       </div>
     </div>
   `;
-  requiredElement<HTMLElement>(card, '[data-hold-title]').textContent = hold.id;
+  requiredElement<HTMLElement>(card, '[data-hold-title]').textContent = holdDisplayName(hold);
   const state = requiredElement<HTMLElement>(card, '[data-collider-state]');
   state.dataset.state = hold.colliderStatus.toLowerCase();
   state.textContent = hold.colliderStatus;
@@ -1124,7 +1271,7 @@ function createHoldCard(
     }
     const image = new Image();
     image.src = url;
-    image.alt = `Anteprima ${hold.id}`;
+    image.alt = `Anteprima ${holdDisplayName(hold)}`;
     image.loading = 'eager';
     preview.replaceChildren(image);
   });
@@ -1144,6 +1291,7 @@ const EDITOR_MARKUP = `
         <p class="route-context">
           <span class="chain-badge" data-route-chain hidden></span>
           <span class="route-context-name" data-route-name>Caricamento via...</span>
+          <span class="route-set" data-route-set hidden></span>
           <span data-revision-label></span>
           <span class="status-badge" data-revision-status></span>
           <span class="save-state" data-save-state="loading" aria-live="polite">Caricamento...</span>
@@ -1182,6 +1330,11 @@ const EDITOR_MARKUP = `
           <p data-notice-message></p>
           <ul data-notice-items hidden></ul>
         </section>
+        <section class="route-notice route-notice--shared-hold" data-shared-hold-notice aria-live="polite" hidden>
+          <strong data-shared-hold-title></strong>
+          <p data-shared-hold-message></p>
+          <ul data-shared-hold-items></ul>
+        </section>
         <section class="revision-legend" data-revision-legend aria-live="polite" aria-labelledby="revision-legend-title" hidden>
           <h2 id="revision-legend-title">Confronto revisioni</h2>
           <p class="legend-hint">Una revisione alla volta: scegli quale confrontare con quella in lavorazione.</p>
@@ -1199,6 +1352,7 @@ const EDITOR_MARKUP = `
           <button type="button" class="icon-button" data-route-panel-collapse aria-expanded="true" aria-controls="route-panel-content" aria-label="Comprimi i dati della via">›</button>
         </header>
         <div class="route-panel-content" id="route-panel-content" data-route-panel-content>
+        <p class="route-panel-set"><span>Set di prese</span><span class="route-set" data-route-panel-set hidden></span></p>
         <form class="app-form route-data-form" data-route-form novalidate>
           <label>Nome <input type="text" name="name" maxlength="80" required autocomplete="off"></label>
           <label>Numero catena <input type="text" name="chainNumber" maxlength="${MAX_CHAIN_NUMBER_LENGTH}" autocomplete="off"></label>
@@ -1217,14 +1371,4 @@ const EDITOR_MARKUP = `
       </aside>
     </div>
   </main>
-  <dialog class="details-dialog" data-details-dialog aria-labelledby="details-title">
-    <header>
-      <div>
-        <p class="eyebrow">Anteprima 3D</p>
-        <h2 id="details-title" data-details-title>Dettagli presa</h2>
-      </div>
-      <button type="button" class="icon-button" data-close-details aria-label="Chiudi dettagli">×</button>
-    </header>
-    <div class="details-viewport" data-details-viewport></div>
-  </dialog>
 `;

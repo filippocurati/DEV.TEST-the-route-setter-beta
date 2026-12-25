@@ -37,7 +37,7 @@ test('mostra le miniature del backend in un carosello scorrevole che apre il det
   const section = page.locator(`[data-set-list] [data-set-id="${set.id}"]`);
   await expect(section).toBeVisible();
   await expect(section.locator('[data-open-set]')).toHaveText(set.name);
-  await expect(section.locator('[data-set-hold-count]')).toHaveText('6 prese');
+  await expect(section.locator('[data-set-hold-count]')).toHaveText('6 di 6 disponibili');
   // La sezione porta il colore del set (bordo e sfondo del carosello).
   expect(await section.evaluate((element: HTMLElement) => element.style.getPropertyValue('--set-color'))).toBe('#2FA84F');
 

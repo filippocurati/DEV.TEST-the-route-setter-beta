@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using TheRouteSetter.Api.Models;
 using TheRouteSetter.Api.Services.ConvexHull;
 using TheRouteSetter.Api.Services.HoldSets;
+using TheRouteSetter.Api.Services.Routes;
 
 namespace TheRouteSetter.Api.Controllers;
 
@@ -19,13 +20,15 @@ public sealed class HoldSetsController : ControllerBase
     private const long MaxPreviewRequestBytes = HoldSetRules.MaxPreviewBytes + 1024 * 1024;
 
     private readonly IHoldSetService holdSets;
+    private readonly IRouteStore routes;
 
     /// <summary>
-    /// Inizializza il controller con il servizio dei set di prese.
+    /// Inizializza il controller con il servizio dei set di prese e l'archivio delle vie che li usano.
     /// </summary>
-    public HoldSetsController(IHoldSetService holdSets)
+    public HoldSetsController(IHoldSetService holdSets, IRouteStore routes)
     {
         this.holdSets = holdSets;
+        this.routes = routes;
     }
 
     /// <summary>
@@ -87,11 +90,20 @@ public sealed class HoldSetsController : ControllerBase
     /// <summary>
     /// Elimina un set con tutte le sue prese e i relativi stati collider.
     /// </summary>
+    /// <response code="409">Il set e usato da almeno una via.</response>
     [HttpDelete("{setId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> DeleteSet(string setId, CancellationToken cancellationToken) =>
-        await holdSets.DeleteSetAsync(setId, cancellationToken) ? NoContent() : NotFound();
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteSet(string setId, CancellationToken cancellationToken)
+    {
+        if (await routes.FindRouteUsingHoldSetAsync(setId, null, cancellationToken) is { } routeName)
+        {
+            throw RouteOperationException.Conflict($"Il set e usato dalla via \"{routeName}\": non puo essere eliminato.");
+        }
+
+        return await holdSets.DeleteSetAsync(setId, cancellationToken) ? NoContent() : NotFound();
+    }
 
     /// <summary>
     /// Restituisce il manifest delle prese del set ordinate per numero.
@@ -214,12 +226,22 @@ public sealed class HoldSetsController : ControllerBase
 
     /// <summary>
     /// Elimina una presa del set e il suo stato collider.
+    /// Una presa usata da una via resta: il suo numero verrebbe riassegnato e la via mostrerebbe un'altra presa.
     /// </summary>
+    /// <response code="409">La presa e usata da almeno una revisione di una via.</response>
     [HttpDelete("{setId}/holds/{id}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> DeleteHold(string setId, string id, CancellationToken cancellationToken) =>
-        await holdSets.DeleteHoldAsync(setId, id, cancellationToken) ? NoContent() : NotFound();
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteHold(string setId, string id, CancellationToken cancellationToken)
+    {
+        if (await routes.FindRouteUsingHoldSetAsync(setId, id, cancellationToken) is { } routeName)
+        {
+            throw RouteOperationException.Conflict($"La presa e usata dalla via \"{routeName}\": non puo essere eliminata.");
+        }
+
+        return await holdSets.DeleteHoldAsync(setId, id, cancellationToken) ? NoContent() : NotFound();
+    }
 
     /// <summary>
     /// Scarica il modello GLB di una presa del set.

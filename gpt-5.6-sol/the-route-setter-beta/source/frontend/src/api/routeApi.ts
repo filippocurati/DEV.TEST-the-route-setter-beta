@@ -1,5 +1,6 @@
 import { AppError } from '../errors/AppError';
 import type { CameraPlacement, HoldPlacement, RouteSceneState } from '../routes/routeTypes';
+import { isValidHoldSetId } from './holdApi';
 import { fetchJson, fetchNoContent, type HttpErrorPolicy } from './http';
 
 /** Stato di una revisione come serializzato dal backend. */
@@ -33,6 +34,8 @@ export interface RouteSummary {
   readonly description: string;
   /** Numero della catena; stringa vuota se non indicato. */
   readonly chainNumber: string;
+  /** Set di prese della via; null per le vie storiche sul catalogo legacy. */
+  readonly holdSetId: string | null;
   readonly status: RevisionStatus;
   readonly openRevision: OpenRevisionInfo | null;
   readonly currentRevision: number;
@@ -86,6 +89,8 @@ export interface PlacedHoldsEntry {
   readonly routeName: string;
   readonly revision: number;
   readonly status: RevisionStatus;
+  /** Set in cui risolvere gli id delle prese; null per il catalogo legacy. */
+  readonly holdSetId: string | null;
   readonly holds: readonly HoldPlacement[];
 }
 
@@ -99,6 +104,11 @@ export interface NameDescription {
 export interface RouteWrite extends NameDescription {
   /** Numero della catena, facoltativo (stringa vuota se assente). */
   readonly chainNumber: string;
+}
+
+/** Dati di una nuova via: il set di prese si sceglie qui e non cambia piu. */
+export interface RouteCreate extends RouteWrite {
+  readonly holdSetId: string;
 }
 
 /** Lunghezza massima del numero della catena accettata dal backend. */
@@ -176,7 +186,7 @@ export async function fetchZoneRoutes(zoneId: string, signal?: AbortSignal): Pro
 }
 
 /** Crea una via con la revisione 1 in corso, vuota. */
-export async function createRoute(zoneId: string, input: RouteWrite): Promise<RouteDetail> {
+export async function createRoute(zoneId: string, input: RouteCreate): Promise<RouteDetail> {
   const data = await fetchJson(`/api/zones/${segment(zoneId)}/routes`, 'Impossibile creare la via.', {
     method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(input),
   }, READ_POLICY);
@@ -295,7 +305,7 @@ export function parseZone(value: unknown): Zone | null {
 export function parseRouteSummary(value: unknown): RouteSummary | null {
   const row = record(value);
   if (!row || !isEntityId(row.id) || !isEntityId(row.zoneId) || !isText(row.name) || typeof row.description !== 'string'
-    || !(row.chainNumber === undefined || isChainNumber(row.chainNumber))
+    || !(row.chainNumber === undefined || isChainNumber(row.chainNumber)) || !isOptionalHoldSetId(row.holdSetId)
     || !isStatus(row.status) || !isRevisionNumber(row.currentRevision)
     || !(row.previewUrl === null || isApiResourcePath(row.previewUrl)) || !isCount(row.holdCount)
     || !isTimestamp(row.createdAt) || !isTimestamp(row.updatedAt)) return null;
@@ -307,7 +317,7 @@ export function parseRouteSummary(value: unknown): RouteSummary | null {
   }
   return {
     id: row.id, zoneId: row.zoneId, name: row.name, description: row.description,
-    chainNumber: (row.chainNumber as string | undefined) ?? '', status: row.status, openRevision,
+    chainNumber: (row.chainNumber as string | undefined) ?? '', holdSetId: row.holdSetId ?? null, status: row.status, openRevision,
     currentRevision: row.currentRevision, previewUrl: row.previewUrl as string | null, holdCount: row.holdCount as number,
     createdAt: row.createdAt as string, updatedAt: row.updatedAt as string,
   };
@@ -361,10 +371,11 @@ export function parseRevision(value: unknown): Revision | null {
 /** Valida le prese di un'altra via della zona. */
 export function parsePlacedHoldsEntry(value: unknown): PlacedHoldsEntry | null {
   const row = record(value);
-  if (!row || !isEntityId(row.routeId) || !isText(row.routeName) || !isRevisionNumber(row.revision) || !isStatus(row.status)) return null;
+  if (!row || !isEntityId(row.routeId) || !isText(row.routeName) || !isRevisionNumber(row.revision) || !isStatus(row.status)
+    || !isOptionalHoldSetId(row.holdSetId)) return null;
   const holds = parseHolds(row.holds);
   if (!holds) return null;
-  return { routeId: row.routeId, routeName: row.routeName, revision: row.revision, status: row.status, holds };
+  return { routeId: row.routeId, routeName: row.routeName, revision: row.revision, status: row.status, holdSetId: row.holdSetId ?? null, holds };
 }
 
 /** Valida la struttura di una presa salvata; la verifica geometrica resta alla scena. */
@@ -428,6 +439,11 @@ function isText(value: unknown): value is string {
 /** Numero della catena: testo eventualmente vuoto entro il limite del backend. */
 function isChainNumber(value: unknown): value is string {
   return typeof value === 'string' && value.length <= MAX_CHAIN_NUMBER_LENGTH;
+}
+
+/** Set di prese della via: assente o null per il catalogo legacy. */
+function isOptionalHoldSetId(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || isValidHoldSetId(value);
 }
 
 /** Intero non negativo. */

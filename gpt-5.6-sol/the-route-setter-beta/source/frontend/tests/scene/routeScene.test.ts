@@ -657,6 +657,19 @@ describe('ombre delle altre vie', () => {
     expect(debug().conflictHighlightedHoldIds).toEqual(['Hold1']);
   });
 
+  it('risolve lo stesso id nel catalogo della via dell\'ombra', async () => {
+    const { controller } = await wallScene();
+    const own = { ...manifest('Hold1'), modelUrl: '/api/hold-sets/set-blu/holds/Hold1/model' };
+    await controller.setGhostRoutes([
+      ghostRoute('r2', [attachedAt('Hold1', 0, 0)]),
+      { ...ghostRoute('r3', [attachedAt('Hold1', 3, 0)]), manifest: [own] },
+      { ...ghostRoute('r4', [attachedAt('Hold1', 5, 0)]), manifest: [] },
+    ], HOLDS);
+    expect(models.map((resource) => resource.definition)).toEqual([HOLDS.find((item) => item.id === 'Hold1'), own]);
+    expect(controller.ghostSkipped()).toEqual([{ routeId: 'r4', routeName: 'Via r4', holdId: 'Hold1' }]);
+    controller.dispose();
+  });
+
   it('salta le ombre non caricabili e rilascia i modelli sostituiti o alla chiusura', async () => {
     const { controller } = await wallScene();
     await controller.setGhostRoutes([

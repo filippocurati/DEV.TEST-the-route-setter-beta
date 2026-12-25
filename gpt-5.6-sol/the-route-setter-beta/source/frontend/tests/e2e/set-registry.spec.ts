@@ -71,7 +71,7 @@ test('crea un set con nome obbligatorio e descrizione facoltativa e apre il suo 
   const saved = await (await request.get(`/api/hold-sets/${setId}`)).json() as HoldSetDto;
   expect(saved).toMatchObject({ id: setId, name, description: '', color: '#3366CC', holdCount: 0 });
 
-  await page.locator('.breadcrumbs').getByRole('link', { name: 'Anagrafica set prese' }).click();
+  await page.locator('.breadcrumbs').getByRole('link', { name: 'Magazzino prese' }).click();
   const section = page.locator(`[data-set-list] [data-set-id="${setId}"]`);
   await expect(section.locator('[data-open-set]')).toHaveText(name);
   await expect(section.locator('[data-set-description-text]')).toHaveCount(0);

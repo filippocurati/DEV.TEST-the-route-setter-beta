@@ -1,3 +1,5 @@
+import type { HoldManifest } from '../api/holdApi';
+
 /** Posa serializzata di una presa della via, indipendente da Three.js e Rapier. */
 export interface HoldPlacement {
   readonly holdId: string;
@@ -28,6 +30,8 @@ export interface GhostRoute {
   readonly routeId: string;
   readonly routeName: string;
   readonly holds: readonly HoldPlacement[];
+  /** Catalogo della via, se diverso da quello della via corrente: gli id `HoldN` si ripetono fra i set. */
+  readonly manifest?: readonly HoldManifest[];
 }
 
 /** Prese di un'altra revisione della stessa via mostrate a confronto con un colore proprio. */

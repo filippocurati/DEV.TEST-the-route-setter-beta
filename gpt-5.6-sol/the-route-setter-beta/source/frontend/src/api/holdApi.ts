@@ -50,8 +50,7 @@ export interface HoldCatalogEndpoints {
 }
 
 /**
- * Indirizzi del catalogo legacy `holds` (`/api/holds`), usato dall'editor delle vie: le revisioni salvate
- * fanno riferimento agli id `HoldN` di questo catalogo. La tracciatura con un set usa invece `holdSetEndpoints`.
+ * Indirizzi del catalogo legacy `holds` (`/api/holds`), usato solo dalle vie create prima della scelta del set.
  */
 export const LEGACY_HOLD_ENDPOINTS: HoldCatalogEndpoints = {
   manifestUrl: '/api/holds',
@@ -78,6 +77,11 @@ export function holdSetEndpoints(setId: string): HoldCatalogEndpoints {
     statusUrl: `${base}/status`,
     colliderUrl: (id: string) => `${base}/${id}/collider`,
   };
+}
+
+/** Catalogo in cui valgono gli id `HoldN` di una via: il suo set oppure, per le vie storiche, quello legacy. */
+export function routeHoldEndpoints(holdSetId: string | null): HoldCatalogEndpoints {
+  return holdSetId === null ? LEGACY_HOLD_ENDPOINTS : holdSetEndpoints(holdSetId);
 }
 
 /** Nome da mostrare per una presa: il nome del file se presente, altrimenti l'id. */

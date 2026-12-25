@@ -1,3 +1,5 @@
+import { fetchHoldSets, type HoldSet } from '../api/holdSetApi';
+import { availabilityLabel, fetchHoldUsage, placedHolds, type HoldUsage } from '../api/holdUsageApi';
 import {
   createRoute,
   createZone,
@@ -7,22 +9,23 @@ import {
   validateZonePhoto,
   type Zone,
 } from '../api/routeApi';
-import { el } from '../app/dom';
+import { createColorSwatch, el } from '../app/dom';
+import { formatRoute } from '../app/router';
 import type { AppView, ViewContext } from '../app/view';
 import { toAppError } from '../errors/AppError';
 import { createRegistryPage, placeholderText } from './registryPage';
 
 const NEW_ZONE = '__nuova__';
 
-/** Creazione guidata di una via: zona (esistente o nuova), nome e descrizione, poi apertura dell'editor. */
+/** Creazione guidata di una via: zona (esistente o nuova), set di prese, nome e descrizione, poi apertura dell'editor. */
 export function mountNewRouteView(container: HTMLElement, presetZoneId: string | null, context: ViewContext): AppView {
   const page = createRegistryPage(container, {
     view: 'new-route',
     title: 'Nuova via',
-    breadcrumbs: [{ label: 'Nuova via' }],
+    breadcrumbs: [{ label: 'Tracciatura', route: { view: 'zones' } }, { label: 'Nuova via' }],
   });
   page.subtitle.hidden = false;
-  page.subtitle.textContent = 'Indica dove si trova la via e come si chiama: poi si apre la parete 3D per posizionare le prese.';
+  page.subtitle.textContent = 'Indica zona, set di prese e nome della via: poi si apre la parete 3D per posizionare le prese del set.';
   const controller = new AbortController();
   let disposed = false;
   let previewUrl: string | null = null;
@@ -33,8 +36,8 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
     previewUrl = null;
   }
 
-  /** Disegna il modulo con le zone esistenti. */
-  function render(zones: readonly Zone[]): void {
+  /** Disegna il modulo con le zone e i set esistenti. */
+  function render(zones: readonly Zone[], sets: readonly HoldSet[], usages: readonly HoldUsage[]): void {
     const form = el('form', { className: 'app-form registry-form', attrs: { novalidate: '' }, dataset: { newRouteForm: '' } });
     const zoneSelect = el('select', { attrs: { name: 'zone' } });
     for (const zone of zones) {
@@ -86,6 +89,7 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
       photoPreview.replaceChildren(image);
     });
 
+    const setChoice = holdSetChoice(sets, usages);
     const routeName = el('input', { attrs: { type: 'text', name: 'routeName', maxlength: '80', required: '', autocomplete: 'off' } });
     const chainNumber = el('input', {
       attrs: { type: 'text', name: 'chainNumber', maxlength: String(MAX_CHAIN_NUMBER_LENGTH), autocomplete: 'off' },
@@ -95,6 +99,7 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
     form.append(
       el('label', {}, ['Zona', zoneSelect]),
       newZoneFields,
+      setChoice.element,
       el('label', {}, ['Nome della via', routeName]),
       el('label', {}, ['Numero catena', chainNumber]),
       el('label', {}, ['Descrizione della via', routeDescription]),
@@ -111,6 +116,12 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
         if (wantsNewZone && !zoneName.value.trim()) {
           error.textContent = 'Indica il nome della nuova zona.';
           zoneName.focus();
+          return;
+        }
+        const holdSetId = setChoice.selected();
+        if (holdSetId === null) {
+          error.textContent = 'Scegli il set di prese con cui tracciare la via.';
+          setChoice.focus();
           return;
         }
         if (!name) {
@@ -138,7 +149,7 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
             }
           }
           const route = await createRoute(zoneId, {
-            name, description: routeDescription.value.trim(), chainNumber: chainNumber.value.trim(),
+            name, description: routeDescription.value.trim(), chainNumber: chainNumber.value.trim(), holdSetId,
           });
           if (disposed) return;
           context.navigate({ view: 'editor', routeId: route.id, revision: 1 }, { flash: `Via "${route.name}" creata.` });
@@ -153,16 +164,18 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
     (zones.length === 0 ? zoneName : routeName).focus();
   }
 
-  /** Carica le zone per il selettore. */
+  /** Carica zone e set fra cui scegliere. */
   async function load(): Promise<void> {
-    page.content.replaceChildren(placeholderText('Caricamento zone...'));
+    page.content.replaceChildren(placeholderText('Caricamento zone e set...'));
     try {
-      const zones = await fetchZones(controller.signal);
-      if (!disposed) render(zones);
+      const [zones, sets, usages] = await Promise.all([
+        fetchZones(controller.signal), fetchHoldSets(controller.signal), fetchHoldUsage(undefined, controller.signal),
+      ]);
+      if (!disposed) render(zones, sets, usages);
     } catch (error) {
       if (disposed) return;
-      page.content.replaceChildren(placeholderText('Zone non disponibili.'));
-      page.show(context.reporter.report(error, 'NewRoute', 'Impossibile caricare le zone.'), 'error');
+      page.content.replaceChildren(placeholderText('Zone o set di prese non disponibili.'));
+      page.show(context.reporter.report(error, 'NewRoute', 'Impossibile caricare zone e set di prese.'), 'error');
     }
   }
 
@@ -174,5 +187,46 @@ export function mountNewRouteView(container: HTMLElement, presetZoneId: string |
       revokePreview();
     },
     notify: (message) => page.show(message, 'error'),
+  };
+}
+
+/** Scelta del set di prese della via. */
+interface HoldSetChoice {
+  readonly element: HTMLElement;
+  /** Set scelto, null se nessuno. */
+  selected(): string | null;
+  /** Porta il focus sulla prima opzione utilizzabile. */
+  focus(): void;
+}
+
+/** Elenco dei set come opzioni con colore, nome e prese disponibili; i set senza prese disponibili si vedono ma non si scelgono. */
+function holdSetChoice(sets: readonly HoldSet[], usages: readonly HoldUsage[]): HoldSetChoice {
+  const usedCounts = new Map(sets.map((set) => [set.id, placedHolds(usages, set.id).size]));
+  const usable = sets.filter((set) => set.holdCount > usedCounts.get(set.id)!);
+  const registry = el('a', { text: 'Magazzino prese', dataset: { openRegistry: '' } });
+  registry.href = formatRoute({ view: 'registry' });
+  const radios = sets.map((set) => {
+    const radio = el('input', { attrs: { type: 'radio', name: 'holdSet', value: set.id } });
+    radio.disabled = !usable.includes(set);
+    // Con un solo set utilizzabile non c'e nulla da scegliere.
+    radio.checked = usable.length === 1 && usable[0].id === set.id;
+    return radio;
+  });
+  const element = el('fieldset', { className: 'set-options', dataset: { holdSetChoice: '' } }, [
+    el('legend', { text: 'Set di prese' }),
+    ...sets.map((set, index) => el('label', { className: 'set-option', dataset: { holdSetOption: set.id } }, [
+      radios[index],
+      createColorSwatch(set.color),
+      el('span', { className: 'set-option-name', text: set.name }),
+      el('span', { className: 'card-meta', text: availabilityLabel(set.holdCount, usedCounts.get(set.id)!) }),
+    ])),
+    usable.length === 0
+      ? el('p', { className: 'card-meta set-options-note' }, ['Nessun set con prese disponibili: creane uno o carica altre prese dal ', registry, '.'])
+      : el('p', { className: 'card-meta set-options-note', text: 'La via usera solo le prese di questo set: la scelta non si cambia dopo la creazione.' }),
+  ]);
+  return {
+    element,
+    selected: () => radios.find((radio) => radio.checked)?.value ?? null,
+    focus: () => (radios.find((radio) => !radio.disabled) ?? registry).focus(),
   };
 }

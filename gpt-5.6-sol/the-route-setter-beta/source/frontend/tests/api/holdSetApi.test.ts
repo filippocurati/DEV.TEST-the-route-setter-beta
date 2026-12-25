@@ -104,6 +104,13 @@ describe('API set di prese', () => {
     ]);
   });
 
+  it('spiega perche un set o una presa usati da una via non si eliminano', async () => {
+    const message = 'Il set e usato dalla via "Diedro": non puo essere eliminato.';
+    mockFetch(() => Response.json({ message, requestId }, { status: 409 }));
+    await expect(deleteHoldSet('set-rosso')).rejects.toMatchObject({ publicMessage: message });
+    await expect(deleteHold('set-rosso', 'Hold1')).rejects.toMatchObject({ publicMessage: message });
+  });
+
   it('riconosce un set inesistente e rifiuta identificativi non validi senza richieste', async () => {
     const fetchMock = mockFetch(() => Response.json({ message: 'x', requestId }, { status: 404 }));
     const error = await fetchHoldSet('set-perso').catch((failure: unknown) => failure);

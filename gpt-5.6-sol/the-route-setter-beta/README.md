@@ -4,7 +4,7 @@ Applicazione web per progettare tracciature di arrampicata indoor su una parete 
 
 **Release v0.0.1 CHIUSA per accettazione dell'utente, con limiti noti accettati.** Il riferimento unico per stato, perimetro supportato, evidenze e punti di attenzione e lo [stato della versione](sdd-specs/06-stato-versione-v0.0.1.md). La chiusura non e una certificazione universale; i report delle fasi conservano gli esiti storici. Le correzioni successive alla v0.0.1 (`DEC-030`..`DEC-033`) e i nuovi limiti noti sono nelle sezioni finali dello stesso documento.
 
-Dal `DEC-033` le vie sono salvate dal backend in un'anagrafica di zone, vie e revisioni con stato (`In corso`, `Completata`, `Montata`, `Smontata`): dalla home si traccia una nuova via o si apre l'anagrafica; l'editor delle vie usa il catalogo legacy `holds` (`/api/holds`). I dati sono file JSON nella cartella `RouteStorage.RootPath` (default `routes-data` accanto a `holds`, esclusa da git; variabile `RouteStorage__RootPath`). In produzione usare una cartella persistente, scrivibile dal servizio e inclusa nel backup: dettagli nella [guida applicativa](docs/applicazione.md).
+Dal `DEC-033` le vie sono salvate dal backend in un'anagrafica di zone, vie e revisioni con stato (`In corso`, `Completata`, `Montata`, `Smontata`): dalla scheda `Tracciatura` della home si sceglie una zona, se ne vedono le vie e se ne tracciano di nuove, ciascuna con un set di prese scelto alla creazione. Solo le vie create prima di questa scelta usano ancora il catalogo legacy `holds` (`/api/holds`). I dati sono file JSON nella cartella `RouteStorage.RootPath` (default `routes-data` accanto a `holds`, esclusa da git; variabile `RouteStorage__RootPath`). In produzione usare una cartella persistente, scrivibile dal servizio e inclusa nel backup: dettagli nella [guida applicativa](docs/applicazione.md).
 
 Gli asset devono rispettare le convenzioni descritte nella guida (metri, `Y` verso l'alto, fronte `+Z`, pivot sul retro delle prese, GLB senza compressione Draco/meshopt): l'applicazione segnala gli asset non conformi ma non li corregge.
 
@@ -37,11 +37,13 @@ Aprire `http://127.0.0.1:5173`. Swagger è disponibile su `http://localhost:5080
 
 ## Set Prese
 
-La home propone quattro schede: `Nuova via` e `Anagrafica vie` (sezione precedente) e i due percorsi dei set:
+La home propone due sole schede: `Tracciatura` (`#/zone`, sezione precedente) e `Magazzino prese`, da cui si gestiscono i set:
 
-- **Anagrafica set prese** (`#/anagrafica`): crea, modifica ed elimina i set, ciascuno con nome (obbligatorio), descrizione (facoltativa) e colore indicativo. L'elenco mostra ogni set a tutta larghezza, tinto del suo colore, con un carosello delle miniature delle prese; si filtra per testo (nome e descrizione) e per colore con una tolleranza di somiglianza regolabile. Il clic su una miniatura apre il dettaglio della presa con dati anagrafici, quote 3D e pannello delle misure in millimetri.
+- **Magazzino prese** (`#/anagrafica`): crea, modifica ed elimina i set, ciascuno con nome (obbligatorio), descrizione (facoltativa) e colore indicativo. L'elenco mostra ogni set a tutta larghezza, tinto del suo colore, con le prese disponibili sul totale e un carosello delle miniature in cui sono evidenziate quelle gia usate da una via completata o montata; si filtra per testo (nome e descrizione) e per colore con una tolleranza di somiglianza regolabile. Il clic su una miniatura apre il dettaglio della presa con dati anagrafici, quote 3D e pannello delle misure in millimetri.
 - **Dettaglio set**: il bottone verde `Aggiungi presa` apre un dialog per un GLB alla volta, con anteprima, misure, nome, tipologia e ancoraggio obbligatori (elenchi fissi). Il browser rileva il colore della presa e lo confronta con quello del set: se si discosta compare un avviso non bloccante (`Aggiungi comunque` / `Annulla`). Il colore del set non viene mai applicato alle prese e cambiarlo non modifica prese ne miniature: la conformita delle prese al set resta a cura dell'utente. `Modifica presa` cambia nome, tipologia e ancoraggio; il backend calcola il collider e la griglia ne mostra lo stato fino a `Pronto`.
-- **Tracciatura** (`#/tracciatura`): si sceglie per nome un set con almeno una presa e si apre lo spazio di lavoro 3D, il cui catalogo contiene solo le prese di quel set, ognuna con il proprio colore. `Cambia set` torna alla scelta.
+- **Set in uso**: un set scelto da una via, o una presa posizionata in una sua revisione, non si elimina (409 con il nome della via).
+
+La composizione libera con un set, non salvata (`#/tracciatura`), resta raggiungibile solo dal suo indirizzo.
 
 I dati vivono nella cartella `hold-sets/` della radice asset (`hold-sets/<setId>/set.json` con nome, descrizione e colore, e `holds/Hold<n>/` con GLB, `PREV_<nome>.png`, `hold.json` con l'anagrafica della presa e `collider.json`); la posizione si cambia con `AssetStorage:HoldSetsDirectory` (variabile `AssetStorage__HoldSetsDirectory`). La cartella è ignorata da git. Per rigenerare i set dimostrativi, dalla cartella `tools/hold-generator`:
 

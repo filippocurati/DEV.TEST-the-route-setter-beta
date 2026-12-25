@@ -140,7 +140,7 @@ public sealed class RouteApiIntegrationTests : IAsyncLifetime
 
         using (var document = JsonDocument.Parse(await created.Content.ReadAsStringAsync()))
         {
-            Assert.Equal(new[] { "chainNumber", "createdAt", "currentRevision", "description", "holdCount", "id", "name", "openRevision",
+            Assert.Equal(new[] { "chainNumber", "createdAt", "currentRevision", "description", "holdCount", "holdSetId", "id", "name", "openRevision",
                     "previewUrl", "revisions", "status", "updatedAt", "zoneId" },
                 document.RootElement.EnumerateObject().Select(item => item.Name).Order().ToArray());
             Assert.Equal("InCorso", document.RootElement.GetProperty("status").GetString());
@@ -207,10 +207,148 @@ public sealed class RouteApiIntegrationTests : IAsyncLifetime
         var file = Path.Combine(factory.RouteStorageRoot, "zones", zone.Id, "routes", route.Id, "route.json");
         var node = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
         Assert.True(node.Remove("chainNumber"));
+        Assert.True(node.Remove("holdSetId"));
         await File.WriteAllTextAsync(file, node.ToJsonString());
 
         var legacy = await GetRouteAsync(route.Id);
         Assert.Equal(("Storica", string.Empty), (legacy.Name, legacy.ChainNumber));
+        Assert.Null(legacy.HoldSetId);
+    }
+
+    [Fact]
+    public async Task HoldSet_IsChosenAtCreationReturnedEverywhereAndCannotChange()
+    {
+        var zone = await CreateZoneAsync("Zona");
+        var red = await CreateHoldSetAsync("Rosso");
+        var blue = await CreateHoldSetAsync("Blu");
+        var route = await CreateRouteWithSetAsync(zone.Id, red);
+        Assert.Equal(red, route.HoldSetId);
+        Assert.Equal(red, (await GetRouteAsync(route.Id)).HoldSetId);
+        Assert.Equal(red, Assert.Single((await client.GetFromJsonAsync<RouteSummary[]>($"/api/zones/{zone.Id}/routes", Json))!).HoldSetId);
+
+        var version = (await PutContentAsync(route.Id, 1, 1, [Hold(1)])).Version;
+        await ChangeStatusAsync(route.Id, 1, RevisionStatus.Completata, version);
+        var placed = await client.GetFromJsonAsync<PlacedHoldsEntry[]>($"/api/zones/{zone.Id}/placed-holds", Json);
+        Assert.Equal(red, Assert.Single(placed!).HoldSetId);
+
+        // Il set assente o uguale e accettato e resta quello scelto; un altro set e rifiutato.
+        using (var renamed = await client.PutAsJsonAsync($"/api/routes/{route.Id}", new { name = "Rinominata", description = "" }))
+        {
+            Assert.Equal(red, (await renamed.Content.ReadFromJsonAsync<RouteDetail>(Json))!.HoldSetId);
+        }
+
+        using (var same = await client.PutAsJsonAsync($"/api/routes/{route.Id}", new { name = "Rinominata", description = "", holdSetId = red }))
+        {
+            Assert.Equal(HttpStatusCode.OK, same.StatusCode);
+        }
+
+        await AssertErrorAsync(await client.PutAsJsonAsync($"/api/routes/{route.Id}", new { name = "Altra", description = "", holdSetId = blue }), 409);
+        Assert.Equal(("Rinominata", red), ((await GetRouteAsync(route.Id)).Name, (await GetRouteAsync(route.Id)).HoldSetId));
+
+        // Lo stesso set puo servire piu vie (regola provvisoria REQ-VIE-012).
+        Assert.Equal(red, (await CreateRouteWithSetAsync(zone.Id, red)).HoldSetId);
+    }
+
+    [Theory]
+    [InlineData("set-inesistente")]
+    [InlineData("../routes-data")]
+    [InlineData("")]
+    public async Task HoldSet_UnknownIsRejectedWithoutCreatingTheRoute(string holdSetId)
+    {
+        var zone = await CreateZoneAsync("Zona");
+        await AssertErrorAsync(await client.PostAsJsonAsync($"/api/zones/{zone.Id}/routes", new { name = "Via", holdSetId }), 400);
+        Assert.Empty((await client.GetFromJsonAsync<RouteSummary[]>($"/api/zones/{zone.Id}/routes", Json))!);
+    }
+
+    [Fact]
+    public async Task HoldSet_UsedByARouteCannotLoseItselfOrTheHoldsInUse()
+    {
+        var zone = await CreateZoneAsync("Zona");
+        var setId = await CreateHoldSetAsync("Usato");
+        var free = await CreateHoldSetAsync("Libero");
+        await UploadHoldAsync(setId);
+        await UploadHoldAsync(setId);
+        await UploadHoldAsync(free);
+        var route = await CreateRouteWithSetAsync(zone.Id, setId);
+        await PutContentAsync(route.Id, 1, 1, [Hold(1)]);
+
+        var setError = await AssertErrorAsync(await client.DeleteAsync($"/api/hold-sets/{setId}"), 409);
+        Assert.Contains("Via", setError.Message);
+        await AssertErrorAsync(await client.DeleteAsync($"/api/hold-sets/{setId}/holds/Hold1"), 409);
+
+        // Prese non usate e set di nessuna via si eliminano come prima, anche se l'id della presa coincide.
+        using (var unusedHold = await client.DeleteAsync($"/api/hold-sets/{setId}/holds/Hold2"))
+        using (var otherSet = await client.DeleteAsync($"/api/hold-sets/{free}/holds/Hold1"))
+        using (var unusedSet = await client.DeleteAsync($"/api/hold-sets/{free}"))
+        {
+            Assert.All(new[] { unusedHold, otherSet, unusedSet }, response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode));
+        }
+
+        using var removed = await client.DeleteAsync($"/api/routes/{route.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        using var deleted = await client.DeleteAsync($"/api/hold-sets/{setId}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+    }
+
+    [Fact]
+    public async Task HoldUsage_ListsOpenAndPlacedRevisionsOfAllZonesButNotDismountedOnesOrLegacyRoutes()
+    {
+        var first = await CreateZoneAsync("Prima");
+        var second = await CreateZoneAsync("Seconda");
+        var red = await CreateHoldSetAsync("Rosso");
+        var blue = await CreateHoldSetAsync("Blu");
+        var placed = await CreateRouteWithSetAsync(first.Id, red);
+        await PutContentAsync(placed.Id, 1, 1, [Hold(1)]);
+        await ChangeStatusAsync(placed.Id, 1, RevisionStatus.Completata, 2);
+        var open = await CreateRouteWithSetAsync(second.Id, blue);
+        await PutContentAsync(open.Id, 1, 1, [Hold(1), Hold(2)]);
+        await PutContentAsync((await CreateRouteAsync(first.Id)).Id, 1, 1, [Hold(3)]);
+
+        var all = await GetHoldUsageAsync();
+        Assert.Equal(3, all.Count);
+        var entry = Assert.Single(await GetHoldUsageAsync(red));
+        Assert.Equal(new HoldUsageEntry(red, "Hold1", placed.Id, "Via", first.Id, "Prima", 1, RevisionStatus.Completata), entry);
+        Assert.All(await GetHoldUsageAsync(blue), item => Assert.Equal(("Seconda", RevisionStatus.InCorso), (item.ZoneName, item.Status)));
+
+        await ChangeStatusAsync(placed.Id, 1, RevisionStatus.Montata, 3);
+        Assert.Equal(RevisionStatus.Montata, Assert.Single(await GetHoldUsageAsync(red)).Status);
+        await ChangeStatusAsync(placed.Id, 1, RevisionStatus.Smontata, 4);
+        Assert.Empty(await GetHoldUsageAsync(red));
+    }
+
+    [Fact]
+    public async Task HoldUsage_HoldInACompletedOrMountedRouteBlocksOtherRoutesUntilReleased()
+    {
+        var setId = await CreateHoldSetAsync("Rosso");
+        var first = await CreateRouteWithSetAsync((await CreateZoneAsync("Prima")).Id, setId);
+        var second = await CreateRouteWithSetAsync((await CreateZoneAsync("Seconda")).Id, setId);
+        var otherSet = await CreateRouteWithSetAsync(first.ZoneId, await CreateHoldSetAsync("Blu"));
+
+        // In lavorazione la stessa presa puo stare in piu vie.
+        await PutContentAsync(first.Id, 1, 1, [Hold(1)]);
+        await PutContentAsync(second.Id, 1, 1, [Hold(1), Hold(2)]);
+        await PutContentAsync(otherSet.Id, 1, 1, [Hold(1)]);
+        await ChangeStatusAsync(first.Id, 1, RevisionStatus.Completata, 2);
+        await ChangeStatusAsync(otherSet.Id, 1, RevisionStatus.Completata, 2);
+
+        var completed = await AssertErrorAsync(await PostStatusAsync(second.Id, 1, RevisionStatus.Completata, 2), 409);
+        Assert.Contains("gia usate nella via", completed.Message);
+        Assert.Equal((RevisionStatus.InCorso, 2), ((await GetRevisionAsync(second.Id, 1)).Status, (await GetRevisionAsync(second.Id, 1)).Version));
+
+        // Le revisioni della stessa via non si bloccano fra loro.
+        await ChangeStatusAsync(first.Id, 1, RevisionStatus.Montata, 3);
+        await AssertErrorAsync(await PostStatusAsync(second.Id, 1, RevisionStatus.Completata, 2), 409);
+        using (var revision = await client.PostAsync($"/api/routes/{first.Id}/revisions", null))
+        {
+            Assert.True(revision.IsSuccessStatusCode);
+        }
+
+        await ChangeStatusAsync(first.Id, 2, RevisionStatus.Completata, (await GetRevisionAsync(first.Id, 2)).Version);
+        await ChangeStatusAsync(first.Id, 2, RevisionStatus.Montata, (await GetRevisionAsync(first.Id, 2)).Version);
+
+        // Lo smontaggio libera la presa.
+        await ChangeStatusAsync(first.Id, 2, RevisionStatus.Smontata, (await GetRevisionAsync(first.Id, 2)).Version);
+        Assert.Equal(RevisionStatus.Completata, (await ChangeStatusAsync(second.Id, 1, RevisionStatus.Completata, 2)).Status);
     }
 
     [Fact]
@@ -630,7 +768,7 @@ public sealed class RouteApiIntegrationTests : IAsyncLifetime
             entries.Select(item => (item.RouteId, item.RouteName, item.Revision, item.Status, item.Holds.Single().HoldId)));
         using (var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
         {
-            Assert.Equal(new[] { "holds", "revision", "routeId", "routeName", "status" },
+            Assert.Equal(new[] { "holds", "holdSetId", "revision", "routeId", "routeName", "status" },
                 document.RootElement[0].EnumerateObject().Select(item => item.Name).Order().ToArray());
         }
 
@@ -735,6 +873,37 @@ public sealed class RouteApiIntegrationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<RouteDetail>(Json))!;
     }
+
+    private async Task<string> CreateHoldSetAsync(string name)
+    {
+        using var response = await client.PostAsJsonAsync("/api/hold-sets", new { name, color = "#00FF00" });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<HoldSet>())!.Id;
+    }
+
+    private async Task<RouteDetail> CreateRouteWithSetAsync(string zoneId, string holdSetId)
+    {
+        using var response = await client.PostAsJsonAsync($"/api/zones/{zoneId}/routes", new { name = "Via", description = "", holdSetId });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<RouteDetail>(Json))!;
+    }
+
+    /// <summary>Carica un modello con la sola intestazione GLB valida: basta alle regole dell'archivio.</summary>
+    private async Task UploadHoldAsync(string setId)
+    {
+        byte[] model = [.. "glTF"u8, 2, 0, 0, 0, 12, 0, 0, 0];
+        using var form = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(model), "model", "presa.glb" },
+            { new StringContent("tacca"), "type" },
+            { new StringContent("bullone"), "anchoring" }
+        };
+        using var response = await client.PostAsync($"/api/hold-sets/{setId}/holds", form);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    private async Task<IReadOnlyList<HoldUsageEntry>> GetHoldUsageAsync(string? setId = null) =>
+        (await client.GetFromJsonAsync<HoldUsageEntry[]>("/api/hold-usage" + (setId is null ? "" : $"?setId={setId}"), Json))!;
 
     private async Task<RouteDetail> GetRouteAsync(string routeId) =>
         (await client.GetFromJsonAsync<RouteDetail>($"/api/routes/{routeId}", Json))!;

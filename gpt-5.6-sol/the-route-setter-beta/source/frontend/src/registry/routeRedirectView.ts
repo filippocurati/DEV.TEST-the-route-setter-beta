@@ -12,7 +12,7 @@ export function mountRouteRedirectView(container: HTMLElement, routeId: string, 
   const page = createRegistryPage(container, {
     view: 'route',
     title: 'Via',
-    breadcrumbs: [{ label: 'Zone', route: { view: 'zones' } }, { label: 'Via' }],
+    breadcrumbs: [{ label: 'Tracciatura', route: { view: 'zones' } }, { label: 'Via' }],
   });
   const controller = new AbortController();
   let disposed = false;

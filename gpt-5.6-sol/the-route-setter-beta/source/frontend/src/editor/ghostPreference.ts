@@ -1,4 +1,5 @@
 import type { GhostConflict, GhostRoute } from '../routes/routeTypes';
+import type { HoldManifest } from '../api/holdApi';
 import type { PlacedHoldsEntry } from '../api/routeApi';
 
 /** Chiave localStorage della preferenza "Mostra altre vie". */
@@ -39,19 +40,37 @@ export function browserPreferenceStorage(): PreferenceStorage | null {
   }
 }
 
-/** Converte le prese delle altre vie nelle ombre della scena, escludendo la via corrente. */
-export function toGhostRoutes(entries: readonly PlacedHoldsEntry[], currentRouteId: string): GhostRoute[] {
+/**
+ * Converte le prese delle altre vie nelle ombre della scena, escludendo la via corrente.
+ * `manifests` associa a ogni set (null = catalogo legacy) le sue prese; una via il cui set manca nella mappa
+ * usa il catalogo della via corrente.
+ */
+export function toGhostRoutes(
+  entries: readonly PlacedHoldsEntry[],
+  currentRouteId: string,
+  manifests: ReadonlyMap<string | null, readonly HoldManifest[]> = new Map(),
+): GhostRoute[] {
   return entries
     .filter((entry) => entry.routeId !== currentRouteId && entry.holds.length > 0)
-    .map((entry) => ({ routeId: entry.routeId, routeName: entry.routeName, holds: entry.holds }));
+    .map((entry) => {
+      const manifest = manifests.get(entry.holdSetId);
+      return { routeId: entry.routeId, routeName: entry.routeName, holds: entry.holds, ...(manifest ? { manifest } : {}) };
+    });
 }
 
+/** Nome leggibile di una presa; `ghostRouteId` indica la via dell'ombra, assente per la via corrente. */
+export type HoldNamer = (holdId: string, ghostRouteId?: string) => string;
+
 /** Righe leggibili che spiegano perche il passaggio a Completata e bloccato. */
-export function completionProblems(detachedHoldIds: readonly string[], conflicts: readonly GhostConflict[]): string[] {
+export function completionProblems(
+  detachedHoldIds: readonly string[],
+  conflicts: readonly GhostConflict[],
+  nameOf: HoldNamer = (holdId) => holdId,
+): string[] {
   return [
-    ...detachedHoldIds.map((holdId) => `${holdId}: non agganciata alla parete.`),
+    ...detachedHoldIds.map((holdId) => `${nameOf(holdId)}: non agganciata alla parete.`),
     ...conflicts.map((conflict) =>
-      `${conflict.holdId}: compenetra ${conflict.ghostHoldId} della via "${conflict.ghostRouteName}".`),
+      `${nameOf(conflict.holdId)}: compenetra ${nameOf(conflict.ghostHoldId, conflict.ghostRouteId)} della via "${conflict.ghostRouteName}".`),
   ];
 }
 

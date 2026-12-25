@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { BASE_SET_ID, BASE_SET_NAME, holdName } from './support/holdSets';
 import {
   addHoldFromCatalog,
   attachSelectedAtCenter,
@@ -84,10 +85,9 @@ test('flusso completo: home, nuova zona con foto, nuova via con catena, prese ag
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Cosa vuoi fare?' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Nuova via' })).toBeVisible();
   await screenshot(page, '01-home');
-  await page.getByRole('link', { name: 'Anagrafica vie' }).click();
-  await expect(page.getByRole('heading', { name: 'Anagrafica vie' })).toBeVisible();
+  await page.getByRole('link', { name: 'Tracciatura' }).click();
+  await expect(page.getByRole('heading', { name: 'Tracciatura' })).toBeVisible();
 
   // Nuova zona con foto: anteprima locale prima dell'invio, poi scheda con la foto servita dal backend.
   await page.locator('[data-new-zone]').click();
@@ -118,6 +118,7 @@ test('flusso completo: home, nuova zona con foto, nuova via con catena, prese ag
   await expect(form.locator('select[name="zone"]')).toHaveValue(/^[a-f\d]{32}$/);
   await expect(form.locator('select[name="zone"] option:checked')).toHaveText(zoneName);
   await expect(form.locator('[data-new-zone-fields]')).toBeHidden();
+  await form.getByRole('radio', { name: BASE_SET_NAME }).check();
   await form.getByLabel('Nome della via').fill(routeName);
   await form.getByLabel('Numero catena').fill(' 12A ');
   await form.getByLabel('Descrizione della via').fill('Sequenza di prese grandi sul diedro.');
@@ -127,6 +128,9 @@ test('flusso completo: home, nuova zona con foto, nuova via con catena, prese ag
   await waitEditorReady(page);
   await expect(page.locator('[data-route-name]')).toHaveText(routeName);
   await expect(page.locator('[data-route-chain]')).toHaveText('Catena 12A');
+  await expect(page.locator('[data-route-set]')).toHaveText(BASE_SET_NAME);
+  await expect(page.locator('[data-route-panel-set]')).toHaveText(BASE_SET_NAME);
+  await expect(page.locator('[data-catalog-list] h3')).toHaveText([holdName('Hold1'), holdName('Hold2')]);
   await expect(page.locator('[data-revision-status]')).toHaveText('In corso');
   await expect(page.locator('[data-save-state]')).toHaveText('Tutto salvato');
   const routeId = /#\/vie\/([a-f\d]{32})\/revisioni\/1$/.exec(page.url())![1];
@@ -137,9 +141,9 @@ test('flusso completo: home, nuova zona con foto, nuova via con catena, prese ag
     const path = new URL(request.url()).pathname;
     if (path.startsWith('/api/routes') || path.startsWith('/api/zones')) routeRequests.push(`${request.method()} ${path}`);
   });
-  await addHoldFromCatalog(page, 'Hold1');
+  await addHoldFromCatalog(page, 'Hold1', holdName('Hold1'));
   await attachSelectedAtCenter(page, 'Hold1');
-  await addHoldFromCatalog(page, 'Hold2');
+  await addHoldFromCatalog(page, 'Hold2', holdName('Hold2'));
   await expect(page.locator('[data-save-state]')).toHaveText('Modifiche non salvate');
   expect(routeRequests).toEqual([]);
   await screenshot(page, '05-editor');
@@ -169,6 +173,7 @@ test('flusso completo: home, nuova zona con foto, nuova via con catena, prese ag
   await expect(routeCard.locator('[data-chain-number]')).toHaveText('Catena 12A');
   await expect(routeCard).toContainText('In corso');
   await expect(routeCard).toContainText('2 prese');
+  await expect(routeCard.locator(`[data-route-set="${BASE_SET_ID}"]`)).toHaveText(BASE_SET_NAME);
   await expectImageLoaded(page, `[data-route-id="${routeId}"] img`);
   expect(await routeCard.locator('img').getAttribute('src')).toMatch(new RegExp(`^/api/routes/${routeId}/revisions/1/preview\\?v=`));
   // Via in corso con una sola revisione: nessuna nuova revisione ne revisioni precedenti.

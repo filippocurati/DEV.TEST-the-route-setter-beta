@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using TheRouteSetter.Api.Models;
+using TheRouteSetter.Api.Services.HoldSets;
 using TheRouteSetter.Api.Services.Routes;
 
 namespace TheRouteSetter.Api.Controllers;
@@ -12,13 +13,15 @@ namespace TheRouteSetter.Api.Controllers;
 public sealed class ZonesController : ControllerBase
 {
     private readonly IRouteStore store;
+    private readonly IHoldSetService holdSets;
 
     /// <summary>
-    /// Inizializza il controller con l'archivio delle vie.
+    /// Inizializza il controller con l'archivio delle vie e i set di prese fra cui scegliere.
     /// </summary>
-    public ZonesController(IRouteStore store)
+    public ZonesController(IRouteStore store, IHoldSetService holdSets)
     {
         this.store = store;
+        this.holdSets = holdSets;
     }
 
     /// <summary>
@@ -124,7 +127,7 @@ public sealed class ZonesController : ControllerBase
     /// Crea una via nella zona con la revisione 1 InCorso vuota.
     /// </summary>
     /// <response code="201">Via creata; restituisce il dettaglio.</response>
-    /// <response code="400">Nome o descrizione non validi.</response>
+    /// <response code="400">Nome, descrizione o numero della catena non validi, oppure set di prese inesistente.</response>
     [HttpPost("{zoneId}/routes")]
     [ProducesResponseType<RouteDetail>(StatusCodes.Status201Created)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest)]
@@ -134,6 +137,11 @@ public sealed class ZonesController : ControllerBase
         [FromBody] RouteWriteRequest request,
         CancellationToken cancellationToken)
     {
+        if (request.HoldSetId is not null && holdSets.GetSet(request.HoldSetId) is null)
+        {
+            throw RouteOperationException.BadRequest("Il set di prese scelto non esiste piu: sceglierne un altro.");
+        }
+
         var route = await store.CreateRouteAsync(zoneId, request, cancellationToken);
         return Created($"/api/routes/{route.Id}", route);
     }

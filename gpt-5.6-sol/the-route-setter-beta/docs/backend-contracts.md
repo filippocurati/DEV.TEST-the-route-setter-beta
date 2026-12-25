@@ -76,13 +76,13 @@ hold-sets/<setId>/holds/Hold<n>/collider.json   generato dal worker
 | `POST /api/hold-sets` `{ name, description, color }` | 201 con il set e `Location`; 400 se `name` (trim) non e 1..80 caratteri, `description` (trim, facoltativa: `null`/assente = `""`) supera 500 caratteri o `color` non e `#RRGGBB` (salvato maiuscolo). |
 | `GET /api/hold-sets/{setId}` | 200 set; 404. |
 | `PUT /api/hold-sets/{setId}` `{ name, description, color }` | 200 set aggiornato (`id` e `createdAt` invariati, prese non toccate); 400; 404. |
-| `DELETE /api/hold-sets/{setId}` | 204, rimuove cartella e stati collider delle prese; 404. |
+| `DELETE /api/hold-sets/{setId}` | 204, rimuove cartella e stati collider delle prese; 404; 409 se una via usa il set. |
 | `GET /api/hold-sets/{setId}/holds` | 200 manifest legacy piu `name` (da `hold.json`, altrimenti nome GLB senza estensione), `type`, `anchoring`, `color` (code/`#RRGGBB` o `null`), ordinati per numero; `optionalAssetUrls` sempre `[]`; URL `/api/hold-sets/{setId}/holds/{id}/model\|preview\|collider`; 404. |
 | `GET /api/hold-sets/{setId}/holds/status` | 200 `[{ id, colliderStatus, colliderUrl, colliderFailureReason }]`; `no-store`; 404. |
 | `POST /api/hold-sets/{setId}/holds` multipart `model` (+ `preview`), `type`, `anchoring` (+ `name`, `color`) | 201 manifest (tipicamente `Pending`); 400; 404; 415 se il body non e un form. |
 | `PUT /api/hold-sets/{setId}/holds/{id}` `{ name, type, anchoring }` | 200 manifest aggiornato; tutti obbligatori (stesse regole dell'upload); `color` conservato, `hold.json` creato se mancante; 400; 404. |
 | `PUT /api/hold-sets/{setId}/holds/{id}/preview` multipart `preview` | 204; 400; 404. |
-| `DELETE /api/hold-sets/{setId}/holds/{id}` | 204; 404. |
+| `DELETE /api/hold-sets/{setId}/holds/{id}` | 204; 404; 409 se la presa compare in una revisione di una via (il numero verrebbe riassegnato a un'altra presa). |
 | `GET /api/hold-sets/{setId}/holds/{id}/model\|preview\|collider` | Come il legacy: range, `ETag`, `no-cache`; collider solo con stato `Ready`. |
 
 Le GET JSON per singolo set e lista prese sono anch'esse `no-store`, perche i set cambiano a runtime.
@@ -128,22 +128,24 @@ Introdotta da `DEC-033`. I servizi sono `ZonesController` e `RoutesController` s
 | Oggetto | Campi |
 |---|---|
 | Zona | `id`, `name` (1..80 caratteri dopo trim), `description` (0..2000), `photoUrl` o null, `routeCount`, `createdAt`, `updatedAt`. |
-| Sommario via | `id`, `zoneId`, `name`, `description`, `chainNumber` (0..20 caratteri dopo trim, stringa vuota se assente; vie salvate prima del campo restituite con stringa vuota), `status`, `openRevision` (`number`, `status`) o null, `currentRevision`, `previewUrl` o null, `holdCount`, `createdAt`, `updatedAt`. |
+| Sommario via | `id`, `zoneId`, `name`, `description`, `chainNumber` (0..20 caratteri dopo trim, stringa vuota se assente; vie salvate prima del campo restituite con stringa vuota), `holdSetId` (set di prese, null per le vie sul catalogo legacy), `status`, `openRevision` (`number`, `status`) o null, `currentRevision`, `previewUrl` o null, `holdCount`, `createdAt`, `updatedAt`. |
 | Dettaglio via | Sommario piu `revisions[]` con `number`, `status`, `version`, `holdCount`, `previewUrl`, `supersededBy`, `createdAt`, `updatedAt`, `statusHistory[]` (`status`, `at`). |
 | Revisione | `routeId`, `number`, `status`, `version`, date, `statusHistory`, `supersededBy`, `camera` (`position`, `target`) o null, `holds[]`. |
 | Presa salvata | `holdId` (`HoldN`, unico nella revisione), `physicalState` (`detached`/`attached`), `position[3]`, `rotation[4]` (quaternione x,y,z,w), `attachmentNormal[3]`/`contactPoint[3]`/`contactFeatureId` o null, `twistRadians`. Numeri finiti, massimo 500 prese; altrimenti 400. |
-| Prese posate | `placed-holds`: `routeId`, `routeName`, `revision`, `status`, `holds[]` delle revisioni `Completata`/`Montata` delle altre vie della zona; `no-store`. |
+| Prese posate | `placed-holds`: `routeId`, `routeName`, `revision`, `status`, `holdSetId` (catalogo in cui risolvere gli id), `holds[]` delle revisioni `Completata`/`Montata` delle altre vie della zona; `no-store`. |
+| Uso delle prese | `GET /api/hold-usage?setId=` (`setId` facoltativo): elenco di `setId`, `holdId`, `routeId`, `routeName`, `zoneId`, `zoneName`, `revision`, `status` per ogni presa delle revisioni `InCorso`, `Completata` e `Montata` di tutte le zone; vie senza set escluse. Con `Completata` o `Montata` la presa e usata, quindi non disponibile. `no-store`. |
 
 `status` della via e quello della revisione montata se esiste, altrimenti dell'ultima revisione; `holdCount` e `previewUrl` si riferiscono alla revisione aperta se esiste. Gli URL di foto e anteprime sono percorsi relativi `/api/...` con query di cache busting.
 
 Regole applicate dal server, con 409 e messaggio italiano sicuro in caso di violazione:
 
 - transizioni ammesse soltanto `InCorso -> Completata` (rifiutata se una presa e `detached`), `Completata -> InCorso`, `Completata -> Montata` (la precedente montata diventa `Smontata` con `supersededBy`), `Montata -> Smontata` (rifiutata se esiste una revisione aperta);
+- passaggio a `Completata` o `Montata` rifiutato se una presa del set e gia in una revisione `Completata` o `Montata` di un'altra via, in qualunque zona (le vie senza set sono escluse); il salvataggio in corso resta ammesso;
 - solo una revisione `InCorso` accetta contenuto e anteprima;
 - nuova revisione solo da una via con revisione `Montata` e senza revisioni aperte: nasce `InCorso` copiando contenuto e anteprima della montata;
 - eliminazione di vie mai montate, di revisioni aperte con numero maggiore di 1 e di zone senza vie.
 
-Creazione e modifica di una via (`POST /api/zones/{zoneId}/routes`, `PUT /api/routes/{routeId}`) accettano `name`, `description` e `chainNumber` opzionale: assente o null vale stringa vuota, oltre 20 caratteri risponde 400; il PUT sostituisce tutti e tre i dati.
+Creazione e modifica di una via (`POST /api/zones/{zoneId}/routes`, `PUT /api/routes/{routeId}`) accettano `name`, `description` e `chainNumber` opzionale: assente o null vale stringa vuota, oltre 20 caratteri risponde 400; il PUT sostituisce tutti e tre i dati. Alla creazione `holdSetId` indica il set di prese: se non esiste risponde 400, se assente o null la via usa il catalogo legacy (l'interfaccia lo invia sempre). Nel PUT e facoltativo e non modificabile: un set diverso da quello della via risponde 409.
 
 Concorrenza ottimistica: ogni PUT di contenuto e ogni cambio di stato richiedono `expectedVersion`; la `version` della revisione aumenta di 1 a ogni scrittura del contenuto e a ogni cambio di stato, non al PUT dell'anteprima. Ordine dei controlli sul contenuto: 404, 400, 409 di stato, 409 di versione. Limiti: contenuto 2 MB, anteprima JPEG 1 MB, foto zona JPEG/PNG/WebP 10 MB con tipo verificato dai magic byte (400 se non riconosciuto, 413 oltre il limite). PUT foto restituisce la zona aggiornata, PUT anteprima il sommario della revisione.
 

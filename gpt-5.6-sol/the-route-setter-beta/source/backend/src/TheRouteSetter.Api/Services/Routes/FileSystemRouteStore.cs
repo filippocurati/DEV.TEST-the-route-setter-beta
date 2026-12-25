@@ -26,6 +26,7 @@ internal sealed record ZoneRecord(string Id, string Name, string Description, Da
 /// <param name="CreatedAt">Istante di creazione (UTC).</param>
 /// <param name="UpdatedAt">Istante dell'ultima modifica dei dati anagrafici (UTC).</param>
 /// <param name="ChainNumber">Numero della catena; assente nei file salvati prima della sua introduzione.</param>
+/// <param name="HoldSetId">Set di prese della via; assente nelle vie sul catalogo legacy.</param>
 internal sealed record RouteRecord(
     string Id,
     string ZoneId,
@@ -33,7 +34,8 @@ internal sealed record RouteRecord(
     string Description,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? ChainNumber = null);
+    string? ChainNumber = null,
+    string? HoldSetId = null);
 
 /// <summary>
 /// Archivio su file JSON: zones/{zoneId}/zone.json e photo.&lt;ext&gt;,
@@ -221,7 +223,7 @@ public sealed class FileSystemRouteStore : IRouteStore, IDisposable
             var (name, description) = RouteValidation.NormalizeText(request.Name, request.Description);
             var chainNumber = RouteValidation.NormalizeChainNumber(request.ChainNumber);
             var now = DateTimeOffset.UtcNow;
-            var route = new RouteRecord(NewId(), zone.Id, name, description, now, now, chainNumber);
+            var route = new RouteRecord(NewId(), zone.Id, name, description, now, now, chainNumber, request.HoldSetId);
             var routeDirectory = RouteDirectory(zone.Id, route.Id);
             var first = new Revision(route.Id, 1, RevisionStatus.InCorso, 1, now, now,
                 [new StatusChange(RevisionStatus.InCorso, now)], null, null, []);
@@ -256,12 +258,88 @@ public sealed class FileSystemRouteStore : IRouteStore, IDisposable
             {
                 if (revision.Status is RevisionStatus.Completata or RevisionStatus.Montata)
                 {
-                    entries.Add(new PlacedHoldsEntry(route.Record.Id, route.Record.Name, revision.Number, revision.Status, revision.Holds));
+                    entries.Add(new PlacedHoldsEntry(route.Record.Id, route.Record.Name, revision.Number, revision.Status,
+                        revision.Holds, route.Record.HoldSetId));
                 }
             }
         }
 
         return entries;
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> FindRouteUsingHoldSetAsync(string setId, string? holdId, CancellationToken cancellationToken)
+    {
+        foreach (var zoneId in ChildIds(zonesDirectory))
+        {
+            foreach (var route in await LoadRoutesAsync(zoneId, cancellationToken))
+            {
+                if (!string.Equals(route.Record.HoldSetId, setId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (holdId is null || (await LoadRevisionsAsync(route.Directory, cancellationToken))
+                    .Any(revision => revision.Holds.Any(hold => string.Equals(hold.HoldId, holdId, StringComparison.Ordinal))))
+                {
+                    return route.Record.Name;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<HoldUsageEntry>> ListHoldUsageAsync(string? setId, CancellationToken cancellationToken)
+    {
+        var entries = new List<HoldUsageEntry>();
+        foreach (var zone in await ListZonesAsync(cancellationToken))
+        {
+            foreach (var route in await LoadRoutesAsync(zone.Id, cancellationToken))
+            {
+                if (route.Record.HoldSetId is not { } routeSetId
+                    || (setId is not null && !string.Equals(routeSetId, setId, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                foreach (var revision in await LoadRevisionsAsync(route.Directory, cancellationToken))
+                {
+                    if (revision.Status == RevisionStatus.Smontata)
+                    {
+                        continue;
+                    }
+
+                    entries.AddRange(revision.Holds.Select(hold => new HoldUsageEntry(
+                        routeSetId, hold.HoldId, route.Record.Id, route.Record.Name, zone.Id, zone.Name, revision.Number, revision.Status)));
+                }
+            }
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// Rifiuta il passaggio se una presa del set e gia in una revisione completata o montata di un'altra via.
+    /// Le vie sul catalogo legacy non hanno un set e restano escluse.
+    /// </summary>
+    private async Task EnsureHoldsAvailableAsync(RouteRecord route, Revision revision, CancellationToken cancellationToken)
+    {
+        if (route.HoldSetId is null || revision.Holds.Count == 0)
+        {
+            return;
+        }
+
+        var holdIds = revision.Holds.Select(hold => hold.HoldId).ToHashSet(StringComparer.Ordinal);
+        var conflict = (await ListHoldUsageAsync(route.HoldSetId, cancellationToken)).FirstOrDefault(entry =>
+            entry.RouteId != route.Id
+            && entry.Status is RevisionStatus.Completata or RevisionStatus.Montata
+            && holdIds.Contains(entry.HoldId));
+        if (conflict is not null)
+        {
+            throw RouteOperationException.Conflict($"Alcune prese sono gia usate nella via \"{conflict.RouteName}\": sostituirle prima di continuare.");
+        }
     }
 
     /// <inheritdoc />
@@ -279,6 +357,11 @@ public sealed class FileSystemRouteStore : IRouteStore, IDisposable
         {
             var route = await FindRouteAsync(routeId, cancellationToken);
             var (name, description) = RouteValidation.NormalizeText(request.Name, request.Description);
+            if (request.HoldSetId is not null && !string.Equals(request.HoldSetId, route.Record.HoldSetId, StringComparison.Ordinal))
+            {
+                throw RouteOperationException.Conflict("Il set di prese si sceglie alla creazione della via e non si puo cambiare.");
+            }
+
             var chainNumber = RouteValidation.NormalizeChainNumber(request.ChainNumber);
             var updated = route.Record with
             {
@@ -495,10 +578,13 @@ public sealed class FileSystemRouteStore : IRouteStore, IDisposable
                         throw RouteOperationException.Conflict("Agganciare alla parete tutte le prese prima di completare la via.");
                     }
 
+                    await EnsureHoldsAvailableAsync(route.Record, revision, cancellationToken);
                     break;
                 case (RevisionStatus.Completata, RevisionStatus.InCorso):
                     break;
                 case (RevisionStatus.Completata, RevisionStatus.Montata):
+                    // Copre le vie completate prima dell'introduzione della regola.
+                    await EnsureHoldsAvailableAsync(route.Record, revision, cancellationToken);
                     superseded = revisions.FirstOrDefault(item => item.Status == RevisionStatus.Montata && item.Number != number);
                     break;
                 case (RevisionStatus.Montata, RevisionStatus.Smontata):
@@ -725,12 +811,14 @@ public sealed class FileSystemRouteStore : IRouteStore, IDisposable
             route.CreatedAt,
             updatedAt,
             revisions.Select(item => ToRevisionSummary(route.Id, routeDirectory, item)).ToArray(),
-            route.ChainNumber ?? string.Empty);
+            route.ChainNumber ?? string.Empty,
+            route.HoldSetId);
     }
 
     private static RouteSummary ToSummary(RouteDetail detail) => new(
         detail.Id, detail.ZoneId, detail.Name, detail.Description, detail.Status, detail.OpenRevision,
-        detail.CurrentRevision, detail.PreviewUrl, detail.HoldCount, detail.CreatedAt, detail.UpdatedAt, detail.ChainNumber);
+        detail.CurrentRevision, detail.PreviewUrl, detail.HoldCount, detail.CreatedAt, detail.UpdatedAt, detail.ChainNumber,
+        detail.HoldSetId);
 
     private async Task<T?> ReadJsonAsync<T>(string path, CancellationToken cancellationToken) where T : class
     {

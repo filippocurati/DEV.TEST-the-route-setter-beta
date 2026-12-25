@@ -15,6 +15,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { colliderStatusLabel, holdDisplayName, type HoldManifest } from '../api/holdApi';
 import { fetchHoldOptions, optionLabel, type HoldOptions } from '../api/holdSetApi';
+import type { HoldUsage } from '../api/holdUsageApi';
 import { formatMillimeters, measureHold } from '../holds/holdMeasurements';
 import { loadHoldModel, normalizeForPreview, type HoldModelResource } from '../holds/holdResources';
 import { createMeasurementGuides, type MeasureAxis, type MeasurementGuides } from './measurementGuides';
@@ -23,6 +24,8 @@ import { createMeasurementGuides, type MeasureAxis, type MeasurementGuides } fro
 export interface HoldDetailsContext {
   readonly setName?: string | null;
   readonly setColor?: string | null;
+  /** Via che usa la presa, null se disponibile; assente se la disponibilita non e nota. */
+  readonly usage?: HoldUsage | null;
 }
 
 /** Direzione iniziale della camera: vista di tre quarti per leggere le tre quote. */
@@ -101,6 +104,7 @@ export class HoldDetailsModal {
       this.title.textContent = holdDisplayName(hold);
       this.viewport.textContent = 'Caricamento modello...';
       this.renderRegistry(hold, context, null);
+      this.renderAvailability(context.usage);
       this.renderMeasures(null);
       this.dialog.showModal();
       void fetchHoldOptions().then(
@@ -186,6 +190,15 @@ export class HoldDetailsModal {
       this.close();
       throw error;
     }
+  }
+
+  /** Mostra se la presa e disponibile o in quale via e zona e usata. */
+  private renderAvailability(usage: HoldUsage | null | undefined): void {
+    const value = this.dialog.querySelector<HTMLElement>('[data-details-availability]');
+    if (!value) return;
+    value.parentElement!.hidden = usage === undefined;
+    value.textContent = usage ? `In uso: ${usage.routeName} (${usage.zoneName})` : 'Disponibile';
+    value.dataset.holdAvailability = usage ? 'used' : 'available';
   }
 
   /** Chiude il dialog e libera renderer, controlli e modello. */
@@ -304,6 +317,7 @@ export function createHoldDetailsDialog(): HTMLDialogElement {
           <h3 id="details-registry-title">Dati anagrafici</h3>
           <dl class="details-list">
             <div><dt>Set</dt><dd class="details-swatch-value" data-details-set></dd></div>
+            <div hidden><dt>Disponibilità</dt><dd class="hold-availability" data-details-availability></dd></div>
             <div><dt>Tipologia</dt><dd data-details-type></dd></div>
             <div><dt>Ancoraggio</dt><dd data-details-anchoring></dd></div>
             <div><dt>Colore rilevato</dt><dd class="details-swatch-value details-mono" data-details-color></dd></div>

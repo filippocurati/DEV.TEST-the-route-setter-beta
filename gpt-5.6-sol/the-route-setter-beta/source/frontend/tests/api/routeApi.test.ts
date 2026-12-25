@@ -112,9 +112,9 @@ describe('numero della catena', () => {
 
   it('lo invia in creazione e modifica della via', async () => {
     const created = respond({ ...routeDetail, chainNumber: '3' });
-    await createRoute(zoneId, { name: 'Diedro', description: '', chainNumber: '3' });
+    await createRoute(zoneId, { name: 'Diedro', description: '', chainNumber: '3', holdSetId: 'set-rosso' });
     expect(created.mock.calls[0][0]).toBe(`/api/zones/${zoneId}/routes`);
-    expect(JSON.parse(created.mock.calls[0][1].body)).toEqual({ name: 'Diedro', description: '', chainNumber: '3' });
+    expect(JSON.parse(created.mock.calls[0][1].body)).toEqual({ name: 'Diedro', description: '', chainNumber: '3', holdSetId: 'set-rosso' });
     const updated = respond(routeDetail);
     await updateRoute(routeId, { name: 'Diedro', description: 'x', chainNumber: '' });
     expect(updated.mock.calls[0][1].method).toBe('PUT');
@@ -123,6 +123,22 @@ describe('numero della catena', () => {
 
   it.each([12, null, 'x'.repeat(21)])('rifiuta un numero della catena malformato: %j', (chainNumber) => {
     expect(parseRouteDetail({ ...routeDetail, chainNumber })).toBeNull();
+  });
+});
+
+describe('set di prese della via', () => {
+  it('lo legge da vie e prese delle altre vie; null per le vie sul catalogo legacy', async () => {
+    respond({ ...routeDetail, holdSetId: 'set-rosso' });
+    await expect(fetchRoute(routeId)).resolves.toMatchObject({ holdSetId: 'set-rosso' });
+    respond(routeDetail);
+    await expect(fetchRoute(routeId)).resolves.toMatchObject({ holdSetId: null });
+    const entry = { routeId, routeName: 'Diedro', revision: 1, status: 'Montata', holds: [hold] };
+    respond([{ ...entry, holdSetId: 'set-blu' }, { ...entry, holdSetId: null }]);
+    expect((await fetchPlacedHolds(zoneId)).map((item) => item.holdSetId)).toEqual(['set-blu', null]);
+  });
+
+  it.each([7, '', '../holds', 'Set Rosso'])('rifiuta un set malformato: %j', (holdSetId) => {
+    expect(parseRouteDetail({ ...routeDetail, holdSetId })).toBeNull();
   });
 });
 

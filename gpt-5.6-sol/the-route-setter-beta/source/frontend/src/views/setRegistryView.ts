@@ -1,5 +1,6 @@
 import { createElement, formatSetDate, holdCountLabel } from '../app/dom';
 import type { ViewContext } from '../app/view';
+import { availabilityLabel, fetchHoldUsage, placedHolds, type HoldUsage } from '../api/holdUsageApi';
 import { ViewErrors } from '../app/viewErrors';
 import type { HoldManifest } from '../api/holdApi';
 import { fetchHoldOptions, fetchHoldSets, fetchSetHolds, type HoldOptions, type HoldSet } from '../api/holdSetApi';
@@ -34,15 +35,17 @@ export function mountSetRegistryView(root: HTMLElement, context: ViewContext): (
   let disposed = false;
   let busy = false;
   let sets: readonly HoldSet[] = [];
+  /** Uso delle prese di tutti i set; null se non e stato possibile leggerlo. */
+  let usages: readonly HoldUsage[] | null = null;
   let sections = new Map<string, SetSection>();
   let criteria: SetFilterCriteria = loadStoredFilters();
   let holdOptions: HoldOptions | null = null;
   const holdsCache = new Map<string, Promise<readonly HoldManifest[]>>();
   const shell = createPageShell(root, {
     view: 'registry',
-    eyebrow: 'Anagrafica',
+    eyebrow: 'Magazzino prese',
     title: 'Set prese',
-    crumbs: [{ label: 'Home', href: '#/' }, { label: 'Anagrafica set prese' }],
+    crumbs: [{ label: 'Home', href: '#/' }, { label: 'Magazzino prese' }],
     lead: 'Ogni set raccoglie prese affini sotto un nome, una descrizione e un colore indicativo.',
   });
   showFlash(shell.notice, context.notice);
@@ -79,6 +82,9 @@ export function mountSetRegistryView(root: HTMLElement, context: ViewContext): (
       .forEach((button) => { button.disabled = value; });
   };
 
+  /** Prese usate di un set, null se la disponibilita non e nota. */
+  const usedHolds = (setId: string): Map<string, HoldUsage> | null => (usages ? placedHolds(usages, setId) : null);
+
   /** Carica (una volta per set) le prese del carosello. */
   const loadCarousel = async (section: SetSection): Promise<void> => {
     const { set, carousel } = section;
@@ -96,7 +102,7 @@ export function mountSetRegistryView(root: HTMLElement, context: ViewContext): (
     try {
       const holds = await request;
       if (disposed || sections.get(set.id) !== section) return;
-      carousel.showHolds(holds, holdOptions);
+      carousel.showHolds(holds, holdOptions, usedHolds(set.id));
     } catch (error) {
       if (disposed || sections.get(set.id) !== section) return;
       carousel.showError(errors.message(error, 'HoldSetRegistry', 'Prese non disponibili.'));
@@ -128,8 +134,11 @@ export function mountSetRegistryView(root: HTMLElement, context: ViewContext): (
       ident.append(description);
     }
     const meta = createElement('p', 'set-showcase-meta');
-    const count = createElement('span', 'meta-pill', holdCountLabel(set.holdCount));
+    const used = usedHolds(set.id);
+    const count = createElement('span', 'meta-pill meta-pill--availability',
+      used ? availabilityLabel(set.holdCount, used.size) : holdCountLabel(set.holdCount));
     count.dataset.setHoldCount = String(set.holdCount);
+    if (used) count.dataset.setAvailableCount = String(Math.max(0, set.holdCount - used.size));
     const color = createElement('span', 'meta-pill meta-pill--mono', set.color.toUpperCase());
     color.dataset.setColorValue = '';
     meta.append(count, color);
@@ -181,7 +190,8 @@ export function mountSetRegistryView(root: HTMLElement, context: ViewContext): (
   /** Apre il modale 3D di una presa del carosello. */
   const openDetails = async (set: HoldSet, hold: HoldManifest): Promise<void> => {
     try {
-      await details.open(hold, { setName: set.name, setColor: set.color });
+      const used = usedHolds(set.id);
+      await details.open(hold, { setName: set.name, setColor: set.color, ...(used ? { usage: used.get(hold.id) ?? null } : {}) });
     } catch (error) {
       showNotice(shell.notice, errors.message(error, 'HoldDetails', 'Impossibile mostrare i dettagli.'), 'error');
     }
@@ -240,10 +250,20 @@ export function mountSetRegistryView(root: HTMLElement, context: ViewContext): (
   /** Ricarica l'elenco dal backend e lo ridisegna. */
   const reload = async (): Promise<void> => {
     try {
-      const loaded = await fetchHoldSets();
+      let usageError: string | null = null;
+      const [loaded, loadedUsages] = await Promise.all([
+        fetchHoldSets(),
+        // Senza disponibilita i set restano consultabili.
+        fetchHoldUsage().catch((error: unknown) => {
+          usageError = errors.message(error, 'HoldSetRegistry', 'Impossibile verificare le prese gia usate.');
+          return null;
+        }),
+      ]);
       if (disposed) return;
       sets = loaded;
+      usages = loadedUsages;
       rebuild();
+      if (usageError) showNotice(shell.notice, usageError, 'error');
     } catch (error) {
       if (disposed) return;
       list.replaceChildren(createElement('p', 'empty-state', 'Elenco non disponibile: riprova più tardi.'));
@@ -283,7 +303,7 @@ export function mountSetRegistryView(root: HTMLElement, context: ViewContext): (
     sections.forEach((section) => {
       const cached = holdsCache.get(section.set.id);
       if (cached && section.element.querySelector('[data-carousel-hold]')) {
-        void cached.then((holds) => { if (!disposed) section.carousel.showHolds(holds, options); }, () => {});
+        void cached.then((holds) => { if (!disposed) section.carousel.showHolds(holds, options, usedHolds(section.set.id)); }, () => {});
       }
     });
   }, () => { /* Senza elenchi le tipologie restano "Non specificato". */ });

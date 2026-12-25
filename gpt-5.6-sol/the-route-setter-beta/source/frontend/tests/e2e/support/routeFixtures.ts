@@ -24,9 +24,11 @@ export async function createZoneApi(request: APIRequestContext, name = uniqueNam
   return await response.json() as { id: string; name: string; routeCount: number; photoUrl: string | null };
 }
 
-/** Crea una via (revisione 1 in corso, vuota) tramite API. */
-export async function createRouteApi(request: APIRequestContext, zoneId: string, name = uniqueName('Via E2E'), description = '') {
-  const response = await request.post(`/api/zones/${zoneId}/routes`, { data: { name, description } });
+/** Crea una via (revisione 1 in corso, vuota) tramite API; senza set usa il catalogo legacy. */
+export async function createRouteApi(
+  request: APIRequestContext, zoneId: string, name = uniqueName('Via E2E'), description = '', holdSetId: string | null = null,
+) {
+  const response = await request.post(`/api/zones/${zoneId}/routes`, { data: { name, description, holdSetId } });
   expect(response.status(), 'creazione via di test').toBe(201);
   return await response.json() as RouteDetailJson;
 }
@@ -78,9 +80,9 @@ export async function sceneState(page: Page): Promise<WallSceneDebug> {
 }
 
 /** Aggiunge una presa dal catalogo e attende la conferma. */
-export async function addHoldFromCatalog(page: Page, holdId: string): Promise<void> {
+export async function addHoldFromCatalog(page: Page, holdId: string, name = holdId): Promise<void> {
   await page.locator(`[data-hold-id="${holdId}"]`).getByRole('button', { name: 'Utilizza' }).click();
-  await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${holdId} aggiunta alla scena.`, { timeout: 120_000 });
+  await expect(page.locator('[data-catalog-feedback]')).toHaveText(`${name} aggiunta alla scena.`, { timeout: 120_000 });
 }
 
 /** Aggancia la presa selezionata al centro del canvas. */

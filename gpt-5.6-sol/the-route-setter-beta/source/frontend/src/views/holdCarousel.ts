@@ -1,6 +1,7 @@
 import { createElement } from '../app/dom';
 import { holdDisplayName, type HoldManifest } from '../api/holdApi';
 import { optionLabel, type HoldOptions, type HoldSet } from '../api/holdSetApi';
+import { usageLabel, type HoldUsage } from '../api/holdUsageApi';
 import { versionedPreviewUrl } from '../holds/previewVersions';
 
 /** Comandi del carosello verso la vista che lo ospita. */
@@ -64,14 +65,17 @@ export class HoldCarousel {
     this.updateArrows();
   }
 
-  /** Mostra le miniature delle prese e la card finale verso il dettaglio del set. */
-  showHolds(holds: readonly HoldManifest[], options: HoldOptions | null): void {
+  /**
+   * Mostra le miniature delle prese e la card finale verso il dettaglio del set.
+   * `used` elenca le prese usate da vie completate o montate; null se la disponibilita non e nota.
+   */
+  showHolds(holds: readonly HoldManifest[], options: HoldOptions | null, used: ReadonlyMap<string, HoldUsage> | null): void {
     this.element.removeAttribute('aria-busy');
     if (holds.length === 0) {
       this.showEmpty();
       return;
     }
-    const slides = holds.map((hold, index) => this.slide(hold, index, holds.length, options));
+    const slides = holds.map((hold, index) => this.slide(hold, index, holds.length, options, used));
     slides.push(this.moreSlide('Aggiungi presa', 'Apri il set per gestire le prese'));
     this.track.replaceChildren(...slides);
     this.track.scrollLeft = 0;
@@ -128,7 +132,9 @@ export class HoldCarousel {
   }
 
   /** Crea la card di una presa. */
-  private slide(hold: HoldManifest, index: number, total: number, options: HoldOptions | null): HTMLLIElement {
+  private slide(
+    hold: HoldManifest, index: number, total: number, options: HoldOptions | null, used: ReadonlyMap<string, HoldUsage> | null,
+  ): HTMLLIElement {
     const name = holdDisplayName(hold);
     const typeLabel = optionLabel(options?.holdTypes, hold.type);
     const item = createElement('li', 'carousel-slide');
@@ -137,7 +143,9 @@ export class HoldCarousel {
     const card = createElement('button', 'carousel-card');
     card.type = 'button';
     card.dataset.carouselHold = hold.id;
-    card.setAttribute('aria-label', `Dettagli ${name}, ${typeLabel}`);
+    const availability = used ? availabilityBadge(used.get(hold.id)) : null;
+    if (used) card.dataset.holdUsed = String(used.has(hold.id));
+    card.setAttribute('aria-label', [`Dettagli ${name}`, typeLabel, availability?.textContent].filter(Boolean).join(', '));
     const media = createElement('span', 'carousel-card-media');
     if (hold.previewUrl) {
       const image = createElement('img');
@@ -160,6 +168,7 @@ export class HoldCarousel {
     const type = createElement('span', 'carousel-card-type', typeLabel);
     type.dataset.holdType = hold.type ?? '';
     body.append(title, type);
+    if (availability) body.append(availability);
     card.append(media, body);
     card.addEventListener('click', (event) => {
       if (this.suppressClick) {
@@ -267,6 +276,14 @@ export class HoldCarousel {
       }
     }, true);
   }
+}
+
+/** Etichetta di disponibilita di una presa: libera, oppure in uso con il nome della via. */
+export function availabilityBadge(usage: HoldUsage | undefined): HTMLElement {
+  const badge = createElement('span', 'hold-availability', usage ? usageLabel(usage) : 'Disponibile');
+  badge.dataset.holdAvailability = usage ? 'used' : 'available';
+  if (usage) badge.title = `Via "${usage.routeName}", zona "${usage.zoneName}"`;
+  return badge;
 }
 
 /** Scorrimento animato salvo preferenza per il movimento ridotto. */

@@ -58,7 +58,8 @@ export async function deleteTemporarySets(request: APIRequestContext): Promise<v
   for (const set of await listSets(request)) {
     if (set.id === BASE_SET_ID || !set.name.startsWith(TEMPORARY_SET_PREFIX)) continue;
     const response = await request.delete(`/api/hold-sets/${set.id}`);
-    expect([204, 404]).toContain(response.status());
+    // 409: il set e ancora usato da una via lasciata da un test interrotto.
+    expect([204, 404, 409]).toContain(response.status());
   }
 }
 

@@ -9,8 +9,10 @@ import {
 import {
   deleteHold, fetchHoldOptions, fetchHoldSet, fetchSetHolds, isNotFoundError, optionLabel, type HoldOptions, type HoldSet,
 } from '../api/holdSetApi';
+import { availabilityLabel, fetchHoldUsage, placedHolds, type HoldUsage } from '../api/holdUsageApi';
 import { createHoldDetailsDialog, HoldDetailsModal } from '../catalog/holdDetailsModal';
 import { versionedPreviewUrl } from '../holds/previewVersions';
+import { availabilityBadge } from './holdCarousel';
 import { addHoldDialog, editHoldDialog } from './holdDialogs';
 import { createPageShell, showFlash, showNotice, type PageShell } from './pageShell';
 import { deleteSetFlow, editSetFlow } from './setActions';
@@ -31,11 +33,11 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     view: 'set-detail',
     eyebrow: 'Set prese',
     title: 'Caricamento set...',
-    crumbs: [{ label: 'Home', href: '#/' }, { label: 'Anagrafica set prese', href: '#/anagrafica' }, { label: 'Dettaglio set' }],
+    crumbs: [{ label: 'Home', href: '#/' }, { label: 'Magazzino prese', href: '#/anagrafica' }, { label: 'Dettaglio set' }],
   });
   showFlash(shell.notice, context.notice);
   const state: DetailState = {
-    set: null, holds: [], options: null, disposed: false, busy: false,
+    set: null, holds: [], used: null, options: null, disposed: false, busy: false,
     pollTimer: undefined, pollController: undefined, pollFailures: 0,
   };
   const ui = buildDetailLayout(shell);
@@ -55,7 +57,8 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     const current = shell.page.querySelector<HTMLElement>('.breadcrumbs [aria-current="page"]');
     if (current) current.textContent = set.name;
     ui.meta.replaceChildren(
-      createElement('span', 'meta-pill', holdCountLabel(state.holds.length)),
+      createElement('span', 'meta-pill meta-pill--availability',
+        state.used ? availabilityLabel(state.holds.length, state.used.size) : holdCountLabel(state.holds.length)),
       createElement('span', 'meta-pill meta-pill--mono', `Colore ${set.color.toUpperCase()}`),
     );
     shell.page.style.setProperty('--set-color', set.color);
@@ -136,7 +139,12 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
     const failure = createElement('p', 'collider-failure', hold.colliderFailureReason ?? 'Motivo non disponibile.');
     failure.dataset.colliderFailure = '';
     failure.hidden = hold.colliderStatus !== 'Failed';
-    body.append(row, tags, status, failure);
+    body.append(row, tags);
+    if (state.used) {
+      tile.dataset.holdUsed = String(state.used.has(hold.id));
+      body.append(availabilityBadge(state.used.get(hold.id)));
+    }
+    body.append(status, failure);
     tile.append(thumb, tools, body);
 
     thumb.addEventListener('click', () => void openDetails(hold));
@@ -166,7 +174,9 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
   /** Apre il modale 3D della presa con i dati del set. */
   const openDetails = async (hold: HoldManifest): Promise<void> => {
     try {
-      await details.open(hold, { setName: state.set?.name, setColor: state.set?.color });
+      await details.open(hold, {
+        setName: state.set?.name, setColor: state.set?.color, ...(state.used ? { usage: state.used.get(hold.id) ?? null } : {}),
+      });
     } catch (error) {
       showNotice(shell.notice, errors.message(error, 'HoldDetails', 'Impossibile mostrare i dettagli.'), 'error');
     }
@@ -297,10 +307,19 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
   const load = async (): Promise<void> => {
     setControlsDisabled(true);
     try {
-      const [set, holds] = await Promise.all([fetchHoldSet(setId), fetchSetHolds(setId)]);
+      const [set, holds, usages] = await Promise.all([
+        fetchHoldSet(setId),
+        fetchSetHolds(setId),
+        // Senza disponibilita il set resta gestibile.
+        fetchHoldUsage(setId).catch((error: unknown) => {
+          if (!state.disposed) showNotice(shell.notice, errors.message(error, 'HoldSetDetail', 'Impossibile verificare le prese gia usate.'), 'error');
+          return null;
+        }),
+      ]);
       if (state.disposed) return;
       state.set = set;
       state.holds = [...holds];
+      state.used = usages ? placedHolds(usages, setId) : null;
       ui.workArea.hidden = false;
       renderGrid();
       setControlsDisabled(false);
@@ -348,6 +367,8 @@ export function mountSetDetailView(root: HTMLElement, setId: string, context: Vi
 interface DetailState {
   set: HoldSet | null;
   holds: HoldManifest[];
+  /** Prese usate da vie completate o montate; null se la disponibilita non e nota. */
+  used: ReadonlyMap<string, HoldUsage> | null;
   options: HoldOptions | null;
   disposed: boolean;
   busy: boolean;

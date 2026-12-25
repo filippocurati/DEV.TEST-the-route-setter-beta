@@ -13,11 +13,11 @@ import { cardMedia, cardSection, createRegistryPage, placeholderText } from './r
 export function mountZonesView(container: HTMLElement, context: ViewContext): AppView {
   const page = createRegistryPage(container, {
     view: 'zones',
-    title: 'Anagrafica vie',
-    breadcrumbs: [{ label: 'Zone' }],
+    title: 'Tracciatura',
+    breadcrumbs: [{ label: 'Tracciatura' }],
   });
   page.subtitle.hidden = false;
-  page.subtitle.textContent = 'Le zone sono le pareti della palestra. Entra in una zona per vedere le sue vie.';
+  page.subtitle.textContent = 'Scegli la zona della palestra: vedrai tutte le sue vie e potrai tracciarne di nuove.';
   const controller = new AbortController();
   let disposed = false;
 
