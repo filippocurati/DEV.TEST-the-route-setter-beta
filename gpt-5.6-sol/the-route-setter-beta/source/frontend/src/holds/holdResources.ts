@@ -2,6 +2,7 @@ import { Box3, Group, LoadingManager, Material, Mesh, Object3D, Texture, Vector3
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fetchBinaryAsset, type HoldManifest } from '../api/holdApi';
 import { AppError, toAppError } from '../errors/AppError';
+import { applyGlossReflections, isGlossEnvironment } from './glossEnvironment';
 import { compareModelFingerprint, computeModelFingerprint } from './modelFingerprint';
 
 /** Modello catalogo riutilizzabile, separato dalle trasformazioni delle istanze in scena. */
@@ -55,6 +56,7 @@ export async function loadHoldModel(definition: HoldManifest): Promise<HoldModel
         disposeObject3D(gltf.scene);
         throw new AppError('Impossibile caricare le risorse del modello della presa.', { category: 'AssetLoad' });
       }
+      applyGlossReflections(gltf.scene);
       return { template: gltf.scene, sourceFingerprint, references: 0 };
     }).catch((error) => {
       evictCachedModel(cacheKey, entry);
@@ -141,7 +143,7 @@ export function disposeObject3D(root: Object3D): void {
 /** Rilascia un materiale e le texture eventualmente referenziate. */
 function disposeMaterial(material: Material): void {
   for (const value of Object.values(material)) {
-    if (value instanceof Texture) {
+    if (value instanceof Texture && !isGlossEnvironment(value)) {
       value.dispose();
     }
   }

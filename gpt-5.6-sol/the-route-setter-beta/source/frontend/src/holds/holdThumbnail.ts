@@ -12,6 +12,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { addPreviewLights } from '../catalog/holdDetailsModal';
 import { AppError, toAppError } from '../errors/AppError';
+import { applyGlossReflections } from './glossEnvironment';
 import { assertSupportedGlb, disposeObject3D, normalizeForPreview } from './holdResources';
 
 /** Dimensioni delle miniature PNG, in linea con il rapporto 4:3 delle card. */
@@ -122,6 +123,7 @@ export async function parseHoldGlb(bytes: ArrayBuffer): Promise<Group> {
   const manager = new LoadingManager();
   manager.onError = () => {};
   const gltf = await new GLTFLoader(manager).parseAsync(bytes.slice(0), '');
+  applyGlossReflections(gltf.scene);
   return gltf.scene;
 }
 
